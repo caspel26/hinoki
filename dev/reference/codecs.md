@@ -32,4 +32,6 @@ A renderer may also add headers to the successful answer it wrote: override `Ren
 
 - `hinoki.renderers.BytesRenderer(media_type: 'str' = 'application/octet-stream', *, allow_json: 'bool' = False) -> 'None'`: A handler that returns ``bytes`` (or an object whose ``body`` attribute is ``bytes``) answers with those raw bytes under ``media_type`` (default…. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.BytesRenderer)
 
+- `hinoki.renderers.RedirectRenderer(location: 'str | LocationFactory', *, media_type: 'str' = '', status: 'int' = 307, headers: 'ResponseHeaders' = (), allow_external: 'bool' = False) -> 'None'`: Answer with an HTTP redirect (307 by default) instead of a rendered body. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.RedirectRenderer)
+
 - `hinoki.renderers.XMLRenderer(root: 'str' = 'response', item: 'str' = 'item') -> 'None'`: The result as XML (UTF-8, with an XML declaration), written by the Rust encoder, which accepts what the JSON encoder accepts. [reference](https://hinoki.caspel.dev/dev/reference/codecs/#hinoki.renderers.XMLRenderer)

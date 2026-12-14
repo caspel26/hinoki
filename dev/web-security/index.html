@@ -553,8 +553,8 @@
           <h1 id="restrict-hosts-origins-and-https">Restrict hosts, origins and HTTPS<a class="headerlink" href="#restrict-hosts-origins-and-https" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
-            <span>22 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>23 min read</span>
           </p>
           
         </header>
@@ -798,20 +798,27 @@ until you set them.</p>
 <li><strong>Security trade-off.</strong> Without <code>X-Frame-Options</code> the answer can be framed, and without <code>Referrer-Policy</code> the browser's default applies to links on it; both matter only for a route that a browser renders. Use the option on machine-read routes, never on one that returns HTML. <code>nosniff</code> and HSTS stay because they protect the host and the content type, not one probe. Without the request-id header a client report cannot be matched to a log line from the answer alone (the log and the error body still carry the ID), and the <a href="../parity/">parity tool</a>'s <code>x-request-id = "present"</code> property fails for such a route. Neither option touches the host check, CORS, access policies, rate limits or the error formatter.</li>
 </ul>
 <p><a href="../inspect/#check"><code>hinoki check</code></a> and <a href="../inspect/#routes"><code>hinoki routes</code></a> list the actions that opt out.</p>
-<h4 id="security-header-exclusions">Leave headers out by scope: <code>excluded_headers</code>, <code>Mount</code> and status<a class="headerlink" href="#security-header-exclusions" title="Permanent link">&para;</a></h4>
-<p>Three scopes can name the policy headers an answer leaves out, by their lowercase wire names (<code>settings.SecurityHeader</code>: <code>x-frame-options</code>, <code>referrer-policy</code>, <code>x-content-type-options</code>, <code>strict-transport-security</code>). The nearest scope that names a set decides it, replacing the wider ones:</p>
+<h4 id="security-header-exclusions">Leave headers out by scope: <code>host_refusal_excluded_headers</code>, status, <code>Mount</code> and <code>excluded_headers</code><a class="headerlink" href="#security-header-exclusions" title="Permanent link">&para;</a></h4>
+<p>Four scopes can name the policy headers an answer leaves out, by their lowercase wire names (<code>settings.SecurityHeader</code>: <code>x-frame-options</code>, <code>referrer-policy</code>, <code>x-content-type-options</code>, <code>strict-transport-security</code>). The nearest scope that names a set decides it, replacing the wider ones:</p>
 <ol>
+<li><code>security.host_refusal_excluded_headers</code> on a <code>400 disallowed_host</code> answer only (when non-empty);</li>
 <li>a status listed in <code>security.status_exclusions</code>: the answer leaves out <code>security.status_excluded_headers</code>;</li>
 <li>otherwise, the innermost <code>Mount(..., excluded_security_headers=...)</code> that holds the action;</li>
 <li>otherwise, <code>security.excluded_headers</code>.</li>
 </ol>
-<p>Nothing is excluded by default. A status rule is the only scope that reaches answers given before an action is chosen, such as <code>400 disallowed_host</code>, <code>bad_host</code> or an unmatched <code>404</code> or <code>405</code>, because no <code>Mount</code> is known there yet. This keeps <code>X-Frame-Options</code> on normal answers while the rejected-host answer goes without it:</p>
+<p>Nothing is excluded by default. Use <code>host_refusal_excluded_headers</code> to leave headers such as <code>X-Frame-Options</code> out of <code>400 disallowed_host</code> refusals without removing them from <code>400</code> answers returned by your own actions (on both Kiso and ASGI):</p>
 <div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
 <span class="k">[security]</span>
-<span class="n">status_exclusions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">400</span><span class="p">]</span>
+<span class="n">host_refusal_excluded_headers</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"x-frame-options"</span><span class="p">]</span>
+</code></pre></div>
+<p>In the environment: <code>NOTES_SECURITY__HOST_REFUSAL_EXCLUDED_HEADERS=x-frame-options</code>.</p>
+<p>A status rule reaches every answer with a listed status, including pre-routing answers such as <code>bad_host</code> or an unmatched <code>404</code> or <code>405</code> (where no <code>Mount</code> is known yet) as well as answers an action gives:</p>
+<div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
+<span class="k">[security]</span>
+<span class="n">status_exclusions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="mi">404</span><span class="p">]</span>
 <span class="n">status_excluded_headers</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"x-frame-options"</span><span class="p">]</span>
 </code></pre></div>
-<p>In the environment the lists are comma separated: <code>NOTES_SECURITY__STATUS_EXCLUSIONS=400,404</code> and <code>NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options</code>. A status rule covers every answer with that status, also those an action gives. Listing statuses with an empty <code>status_excluded_headers</code> sends every configured header on them, even where a <code>Mount</code> or <code>excluded_headers</code> leaves some out.</p>
+<p>In the environment the lists are comma separated: <code>NOTES_SECURITY__STATUS_EXCLUSIONS=400,404</code> and <code>NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options</code>. Listing statuses with an empty <code>status_excluded_headers</code> sends every configured header on them, even where a <code>Mount</code> or <code>excluded_headers</code> leaves some out.</p>
 <p>A <code>Mount</code> scopes the set for the actions it holds; an inner <code>Mount</code> that names its own replaces the outer one, and <code>()</code> sends every configured header again:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/routes.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">Mount</span>
@@ -923,7 +930,7 @@ until you set them.</p>
             <ul><li><a href="#check_host">Probes and health checks: check_host=False</a></li></ul>
           </li><li><a href="#cors">cors</a></li><li><a href="#cors-per-route">Per-route CORS</a></li></ul>
           </li><li><a href="#browser-security-headers-and-https">Security headers and HTTPS</a>
-            <ul><li><a href="#route-header-opt-out">Probes: security_headers=False and request_id=False</a></li><li><a href="#security-header-exclusions">Leave headers out by scope: excluded_headers, Mount and status</a></li></ul>
+            <ul><li><a href="#route-header-opt-out">Probes: security_headers=False and request_id=False</a></li><li><a href="#security-header-exclusions">Leave headers out by scope: host_refusal_excluded_headers, status, Mount and excluded_headers</a></li></ul>
           </li><li><a href="#reverse-proxies-and-request-ids">Reverse proxies and request IDs</a>
             <ul><li><a href="#forwarded-host">Forwarded host</a></li><li><a href="#the-forwarded-header">The Forwarded header</a></li></ul>
           </li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
@@ -932,7 +939,7 @@ until you set them.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/web-security.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

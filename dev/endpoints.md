@@ -71,6 +71,7 @@ from typing import Annotated
 from hinoki import Field
 from hinoki.http import XML, Form, Query, Request, UploadedFile
 from hinoki.parsers import MultiPartParser
+from hinoki.schema import Coerce
 ```
 
 ## Read with a body: `@http.query`
@@ -117,7 +118,7 @@ async def invoice_label(request: Request, invoice_id: UUID) -> InvoiceLabel:
     return InvoiceLabel(id=invoice_id, locale=locale)
 ```
 
-Request path, query and body values are validated before the handler runs; a `Schema` body uses `Schema.validate()` and reports nested field errors with its parameter prefix. Discriminated request variants belong in a wrapper `Schema` field (`Annotated[Cat | Dog, Field(discriminator="kind")]`); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in `Query[...]`, [`Form[...]`](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies) and [`XML[...]`](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies).
+Request path, query and body values are validated before the handler runs; a `Schema` body uses `Schema.validate()` and reports nested field errors with its parameter prefix. Discriminated request variants belong in a wrapper `Schema` field (`Annotated[Cat | Dog, Field(discriminator="kind")]`); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in `Query[...]`, [`Form[...]`](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies), [`XML[...]`](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies) and [lax query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters).
 
 Return a `Schema` built from the row: `InvoiceOut.from_model(row)` or `InvoiceOut.from_models(rows)` ([model schemas](https://hinoki.caspel.dev/dev/model-schemas.md)). A returned `dict` or `Model` where a `Schema` is declared is a `500 internal_error` ([the response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation)). Use a wrapper `Schema` for a discriminated response union too; bare union return annotations are rejected by OpenAPI generation.
 
@@ -169,6 +170,29 @@ async def lookup_invoices(
 * `Field(alias=...)`, `discriminator` and `default_factory`, and `Field(...)` written as the default (`q: str = Field(...)`), raise `RegistrationError` when the routes are declared; so do other types.
 * A path parameter takes neither `| None` nor `Field(...)`: nothing would enforce it. The path and query parameters of a [WebSocket](https://hinoki.caspel.dev/dev/websockets.md) route take no `Field(...)` either; validate inside the handler.
 * OpenAPI describes the constraints on the parameter. On [Kiso](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python), a route with a `Field(...)` on a query parameter, even one with only a `description`, is served by the Python pipeline (`hinoki routes --lanes` shows `constrained_query_parameter`).
+
+### Read loose query parameters
+
+Query parameters are strict by default: `?limit=+5` and `?paid=yes` are `422`. `query_coerce=Coerce.LAX` (`from hinoki.schema import Coerce`) reads the bare `int`, `float`, `bool` and `UUID` query parameters of an action with the rules of a [lax `Schema`](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax). A `RouteGroup`, an `API` class and `Hinoki(...)` take the option too; the nearest scope wins (route, then group or class, then application), and `query_coerce=Coerce.STRICT` on an action keeps it strict inside a lax group.
+
+```python
+# notes/apps/billing/api.py (continued)
+@invoices.get("/legacy", query_coerce=Coerce.LAX)
+async def legacy_invoices(
+    paid: bool | None = None, limit: Annotated[int, Field(ge=1, le=100)] = 20
+) -> list[InvoiceOut]:
+    rows = Invoice.all() if paid is None else Invoice.filter(paid=paid)
+    return InvoiceOut.from_models(await rows.limit(limit))  # ?paid=YES&limit=%2B5
+```
+
+| Declared | Also accepted |
+| --- | --- |
+| `int` | an optional `+` sign and surrounding spaces: `%205%20`, `%2B5` |
+| `float` | an optional `+` sign, surrounding spaces and an exponent: `%2B1.5`, `1e3` |
+| `bool` | `true`, `false`, `yes`, `no`, `on`, `off`, `t`, `f`, `y`, `n`, `1`, `0` in any case, surrounding spaces trimmed |
+| `UUID` | any form of UUID text: plain hex, braces, `urn:uuid:`, upper case, surrounding spaces |
+
+Anything else is refused as in strict mode, with the same problem: `5.0`, `1_000` and `0x1` for an `int`, `2` for a `bool`, `nan` and `inf` for a `float`. `Field(...)` constraints run on the converted value. `str` parameters, path parameters and `Query[...]` schemas (which follow their own `Schema` config) are not affected. On [Kiso](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python) a lax action is served by the Python pipeline (`hinoki routes --lanes` shows `lax_query_parameter`).
 
 ### Refuse specific query keys
 

@@ -77,7 +77,14 @@ one makes every create pass the value. Opt in to
 
 * **One primary key.** `pk()` declares it; pass `default` or
   `default_factory` when the constructor may omit it. A nullable key
-  (`int | None`) raises `RegistrationError` when the class is defined.
+  (`int | None`) raises `RegistrationError` when the class is defined. Because
+  Hinoki writes every column on insert and does not auto-increment integer keys
+  in the database, use a Python-generated key for new models — especially with
+  `crud()`: `id: UUID = uuid_pk()`, `id: UUID = uuid_pk(version=7)`, inherit
+  from `UUIDModel`, or pass `pk(default_factory=...)`. A bare
+  `id: int = pk()` (or `field(primary_key=True)`) without a default requires
+  every `create`/`acreate` (and `crud()` via `create`/`assign`) to supply `id`
+  explicitly.
 * **Keyword-only constructor.** `Invoice(reference="INV-1", customer_id=c.id)`.
 * **Indexes.** `field(index=True)` indexes one column; it cannot be combined
   with `unique=True` or `pk()`, which are already indexed. A `foreign_key` has

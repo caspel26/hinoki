@@ -553,8 +553,8 @@
           <h1 id="schemas">Schemas<a class="headerlink" href="#schemas" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:57:02 UTC">December 6, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>8 min read</span>
           </p>
           
         </header>
@@ -743,6 +743,25 @@ signatures; each nested <code>Schema</code> uses its own configuration. The Open
 document marks the schema <code>additionalProperties: true</code>.</p>
 <p><code>SchemaConfig(coerce=Coerce.LAX)</code> reads loose input (<code>"5"</code> as <code>5</code>, <code>"yes"</code> as
 <code>True</code>); see <a href="../schema-validation/#read-loose-input-coercelax">read loose input</a>.</p>
+<p><code>SchemaConfig(datetime_utc="Z", datetime_precision="ms")</code> and
+<code>Field(datetime_utc=..., datetime_precision=...)</code> override the application's
+datetime wire format for one schema or one field (nearest wins: field over
+schema over <code>ResponseSettings</code>). Both <code>Schema.dump()</code> and HTTP JSON responses
+follow the override while OpenAPI keeps <code>format: "date-time"</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">SchemaConfig</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">AuditEvent</span><span class="p">(</span><span class="n">Schema</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">SchemaConfig</span><span class="p">(</span><span class="n">datetime_utc</span><span class="o">=</span><span class="s2">"Z"</span><span class="p">)):</span>
+    <span class="n">recorded_at</span><span class="p">:</span> <span class="n">datetime</span>
+    <span class="n">expires_at</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+        <span class="n">datetime</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">datetime_utc</span><span class="o">=</span><span class="s2">"+00:00"</span><span class="p">,</span> <span class="n">datetime_precision</span><span class="o">=</span><span class="s2">"ms"</span><span class="p">)</span>
+    <span class="p">]</span>
+</code></pre></div>
+<p>Fields that are not <code>datetime</code>, <code>time</code> (<code>datetime_precision</code> only), or a
+container/nested <code>Schema</code> refuse these options with <code>RegistrationError</code>.</p>
 <h2 id="generic-schemas">Generic schemas<a class="headerlink" href="#generic-schemas" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
 
@@ -817,7 +836,7 @@ following are intentionally out of scope:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:57:02 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schemas.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

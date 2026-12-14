@@ -152,8 +152,27 @@ The envelope callable receives the page and must have a concrete return annotati
 * Leaving `page_size`/`limit` or `max_page_size`/`max_limit` as `None` takes `settings.pagination.page_size` and `settings.pagination.max_page_size` when the action is included (`20` and `100` without settings). Pass `max_page_size=` or `max_limit=` explicitly on the strategy to raise or lower the ceiling for one action, or pass `max_page_size=MAX_NUMBER` / `max_limit=MAX_NUMBER` (`from hinoki.pagination import MAX_NUMBER`) to lift the cap to the engine's integer limit (`1_000_000_000`, which keeps SQL offsets within signed 64-bit integers). Pass `max_number=` (between `1` and `MAX_NUMBER`) to lower the ceiling accepted for `page` or `offset`.
 * `PageNumberPagination` also accepts `cap_page_size=True` (clamping `page_size` to `max_page_size` before computing `offset`) and `envelope=callable` (reshaping the page response).
 * On `LimitOffsetPagination`, `cap_limit=True` clamps `limit` to `max_limit` instead of raising `422`.
+* Both strategies accept `on_overflow="reject" | "clamp"` (default `"reject"`). With `on_overflow="clamp"`:
+  * A `page` or `offset` above `max_number` (including values that would exceed signed 64-bit SQL offsets) answers `200` with an empty `items` list and the real `total` (`count`) without sending an overflowing `OFFSET` to the database. `Page` keeps `pages` from `total` and `page_size`; `OffsetPage` keeps `total`, `limit`, and the clamped `offset` (or any custom `envelope=` fields built from them).
+  * A `page_size` above `max_page_size` or a `limit` above `max_limit` is clamped to the maximum instead of answering `422`. Non-integer values and values below `1` (or below `0` for `offset`) still answer `422`.
+  * Works on handwritten routes and on `crud(..., pagination=PageNumberPagination(on_overflow="clamp"))` alike.
+
+```python
+from hinoki import http
+from hinoki.pagination import Page, PageNumberPagination, PageParams
+from notes.apps.notes.models import Note
+from notes.apps.notes.schemas import NoteOut
+
+
+@http.get(
+    "/notes", pagination=PageNumberPagination(max_page_size=100, on_overflow="clamp")
+)
+async def list_notes_clamped(page: PageParams) -> Page[NoteOut]:
+    return (await Note.all().apaginate(page)).map(NoteOut.from_model)
+```
+
 * Both read only plain digits by default. `coerce=Coerce.LAX` (`from hinoki.schema import Coerce`), as in `LimitOffsetPagination(coerce=Coerce.LAX)`, also reads the integers a [lax `Schema`](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax) reads: `?limit=%202%20` and `?limit=%2B2` are `2`, while `2.0` and `two` stay a `422`. The bounds are the same.
-* In generated `crud(...)` routes, plain `PageNumberPagination` without `envelope=`, `cap_page_size=True`, `stable=False` or a custom `max_number=` uses Kiso's native CRUD lane (`wire_list_rows`). Setting any of those options or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
+* In generated `crud(...)` routes, plain `PageNumberPagination` without `envelope=`, `cap_page_size=True`, `on_overflow="clamp"`, `stable=False` or a custom `max_number=` uses Kiso's native CRUD lane (`wire_list_rows`). Setting any of those options or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
 * Page and offset lists append the primary key as a final tie-breaker by default (`stable=True`) so pages stay stable. Pass `stable=False` on `PageNumberPagination(stable=False)` or `LimitOffsetPagination(stable=False)` (on a route or in `crud(pagination=...)`), or `stable=False` directly to `QuerySet.apaginate(...)` / `QuerySet.apaginate_offset(...)`, or `stable_order=False` to `crud(...)`, to preserve the queryset's own `ORDER BY` without appending the primary key; see [Customizing generated paths](https://hinoki.caspel.dev/dev/crud.md#customizing-generated-paths-schemas-filters-and-responses). When tie-breaking is off and the `ORDER BY` is not unique (or omitted), rows with equal sort keys may repeat or be skipped across pages.
 
 ### Ordering modes example

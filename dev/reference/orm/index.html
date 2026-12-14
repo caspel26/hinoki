@@ -6029,7 +6029,12 @@ column across one forward relation (<code>author__plan</code>), <code>TruncDay</
   </span>
 
 <a href="#hinoki.pagination.PageParams" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PageParams</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PageParams</span><span class="p">(</span>
+    <span class="n">page</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">overflow</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
@@ -6361,6 +6366,7 @@ encoder writes them itself, so its wire options reach their datetimes.</p>
     <span class="n">coerce</span><span class="p">:</span> <span class="n">Coerce</span> <span class="o">=</span> <span class="n">Coerce</span><span class="o">.</span><span class="n">STRICT</span><span class="p">,</span>
     <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">max_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">MAX_NUMBER</span><span class="p">,</span>
+    <span class="n">on_overflow</span><span class="p">:</span> <span class="n">OverflowAction</span> <span class="o">=</span> <span class="s2">"reject"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -6374,6 +6380,9 @@ settings when the action is included, and from 20 / 100 without settings.
 A size given here always wins; pass <code>max_page_size=MAX_NUMBER</code> to lift
 the size ceiling to the engine's integer limit (1 000 000 000).
 <code>max_number</code> bounds <code>page</code> (defaults to <code>MAX_NUMBER</code>).
+<code>on_overflow="clamp"</code> clamps <code>page_size</code> above <code>max_page_size</code> to
+<code>max_page_size</code> and answers an empty <code>200</code> page when <code>page</code> exceeds
+<code>max_number</code> without sending an overflowing offset to the database.
 <code>stable=False</code> leaves the queryset's <code>ORDER BY</code> as-is instead of
 appending the primary key as a tie-breaker. <code>coerce=Coerce.LAX</code> also
 reads the integers a lax <code>Schema</code> reads, such as <code>" 2 "</code> and <code>"+2"</code>.</p>

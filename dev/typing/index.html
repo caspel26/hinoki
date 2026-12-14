@@ -553,7 +553,7 @@
           <h1 id="type-checking-hinoki-applications">Type checking Hinoki applications<a class="headerlink" href="#type-checking-hinoki-applications" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -599,17 +599,34 @@ group:</p>
 </tbody>
 </table>
 <p>Hinoki separates three checks: a preserved handler signature for the type checker, statically known fields on explicitly annotated <code>Schema</code> classes, and registration-time validation of the route contract when <code>Hinoki</code> builds its routes.</p>
-<h2 id="orm-method-signatures">ORM method signatures<a class="headerlink" href="#orm-method-signatures" title="Permanent link">&para;</a></h2>
-<p>Model construction and common instance operations are typed. The keyword arguments of the write methods (<code>acreate</code>, <code>aupdate</code>, <code>assign</code> and similar) and the plain <code>field=value</code> conditions of <code>filter</code>, <code>aget</code> and similar are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field:</p>
+<h2 id="orm-method-signatures-and-mypy-plugin">ORM method signatures and mypy plugin<a class="headerlink" href="#orm-method-signatures-and-mypy-plugin" title="Permanent link">&para;</a></h2>
+<p>Model construction and common instance operations are typed. The keyword arguments of the write methods (<code>acreate</code>, <code>create</code>, <code>aupdate</code>, <code>update</code>, <code>assign</code>, <code>aupdate_from</code>, <code>update_from</code>, <code>from_schema</code>, <code>aupdate_within</code>) and the plain <code>field=value</code> conditions of filter methods (<code>filter</code>, <code>exclude</code>, <code>aget</code>, <code>aget_or_none</code>, <code>aget_as</code>, <code>aget_or_none_as</code>, <code>adelete</code>, <code>get</code>, <code>get_or_none</code>, <code>get_as</code>, <code>get_or_none_as</code>, <code>delete</code>) are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field.</p>
+<p>Enable the plugin in <code>pyproject.toml</code>:</p>
 <div class="language-toml highlight"><pre><span></span><code><span class="k">[tool.mypy]</span>
 <span class="n">plugins</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"hinoki.mypy_plugin"</span><span class="p">]</span>
 </code></pre></div>
-<div class="language-python highlight"><pre><span></span><code><span class="n">task</span> <span class="o">=</span> <span class="n">Task</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"Write docs"</span><span class="p">)</span>  <span class="c1"># constructor fields and values are checked</span>
-<span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">asave</span><span class="p">()</span>
-<span class="k">await</span> <span class="n">Task</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">titel</span><span class="o">=</span><span class="s2">"x"</span><span class="p">)</span>  <span class="c1"># with the plugin: Unexpected field "titel" for "Task"</span>
-<span class="k">await</span> <span class="n">Task</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>  <span class="c1"># with the plugin: incompatible type, expected "str"</span>
+<p>Or in <code>mypy.ini</code>:</p>
+<div class="language-ini highlight"><pre><span></span><code><span class="k">[mypy]</span>
+<span class="na">plugins</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">hinoki.mypy_plugin</span>
 </code></pre></div>
-<p>The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for <code>Any</code> and <code>object</code> values, for query expressions such as <code>F("views") + 1</code>, for lookups (<code>title__contains</code>) and for relation names, since reverse relations are not known statically. <code>returning</code> is accepted on the write methods.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">pk</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Task</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">pk</span><span class="p">()</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">50</span><span class="p">)</span>
+    <span class="n">done</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">example</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">task</span> <span class="o">=</span> <span class="n">Task</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"Write docs"</span><span class="p">)</span>  <span class="c1"># constructor fields and values are checked</span>
+    <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">asave</span><span class="p">()</span>
+    <span class="k">await</span> <span class="n">Task</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span>
+        <span class="n">titel</span><span class="o">=</span><span class="s2">"x"</span>
+    <span class="p">)</span>  <span class="c1"># with the plugin: Unexpected field "titel" for "Task"</span>
+    <span class="k">await</span> <span class="n">Task</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>  <span class="c1"># with the plugin: incompatible type, expected "str"</span>
+</code></pre></div>
+<p>The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for <code>Any</code> and <code>object</code> values, for unparameterized <code>type[Model]</code> helpers, for query expressions such as <code>F("views") + 1</code>, for lookups (<code>title__contains</code>) and for relation names, since reverse relations are not known statically. <code>returning</code> is accepted on the write methods.</p>
 <p>Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.</p>
 <p>Without the plugin, use the constructor plus <code>asave()</code> for field-level checking on insertion. Runtime validation of model fields and database constraints applies either way. A dictionary unpacks into <code>acreate</code>, <code>create</code>, <code>aupdate</code> and <code>update</code> whatever its value type (<code>dict[str, str]</code>, <code>dict[str, object]</code>), and a <code>returning=</code> argument that is not a <code>bool</code> is not reported as an error.</p>
 <p>The return types of the write methods are checked: <code>aupdate</code> returns the model, <code>aupdate_where</code> and <code>QuerySet.aupdate</code> a list of it, and with a literal <code>returning=False</code> each returns <code>int</code> (<a href="../queries/#writes-that-do-not-read-the-row-back">writes that do not read the row back</a>). A <code>returning</code> value that is a plain <code>bool</code> gives the union of both. <code>acreate</code> and <code>insert</code> return the model either way. <code>QuerySet.aupdate</code> and <code>QuerySet.update</code> accept any <code>Mapping[str, Any]</code> (including <code>dict[str, str]</code> and <code>dict[str, object]</code>). Because a dictionary could hold <code>returning</code>, unpacking a <code>dict[str, str]</code> or <code>dict[str, object]</code> into <code>aupdate</code> or <code>update</code> gives the model or <code>int</code>, and so does a <code>returning=</code> that is not a <code>bool</code>; unpacking a <code>dict[str, Any]</code> (or <code>**kwargs: Any</code>) gives <code>Any</code>. Pass <code>returning=True</code> explicitly to get the model type.</p>
@@ -686,13 +703,13 @@ and <code>Unset</code> natively in mypy (on both <code>if</code>/<code>else</cod
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#typed-surfaces">Typed surfaces</a></li><li><a href="#orm-method-signatures">ORM method signatures</a></li><li><a href="#generic-helpers">Generic helpers</a></li><li><a href="#narrowing-unset-fields">Narrowing Unset fields</a></li></ul>
+            <ul><li><a href="#typed-surfaces">Typed surfaces</a></li><li><a href="#orm-method-signatures-and-mypy-plugin">ORM method signatures and mypy plugin</a></li><li><a href="#generic-helpers">Generic helpers</a></li><li><a href="#narrowing-unset-fields">Narrowing Unset fields</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/typing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

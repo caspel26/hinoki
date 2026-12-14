@@ -273,6 +273,15 @@ class PostAdmin(admin.ModelAdmin[Post]):
 * The title (up to 200 characters) and body (up to 2,000) are plain text; the admin escapes both. Anything else is a `ValueError`.
 * The function runs only when the confirmation page is shown, inside a savepoint. The signed `_confirmed` token binds what it binds for a fixed text (caller, CSRF nonce, action and the exact selection), so changing the selection after confirming still answers `403`; the text is never read back from the `POST`.
 * An exception in the function is logged and answered with `409` and "This confirmation could not be prepared.", without details; `Refusal("...")` answers `409` with its own message, and `NotFound` answers `404`. A function that returns something other than a `Confirmation` is refused the same way. The restore and hard-delete confirmations keep their fixed text.
+* **Where the user lands after confirming**: a bulk action redirects back to the model's list URL with its current filter/page query and `?done=...`. When a request posts a safe relative `return_to` path inside the mounted admin (for example `return_to="/admin/posts?q=draft"`), the confirmation page keeps `return_to` in a hidden field, uses it for the **Cancel** link, and redirects there with `?done=...` merged after confirming; external URLs, protocol-relative URLs and paths outside the admin fall back to the model list.
+
+### Protected and restricted deletes
+
+Before showing a delete confirmation or running a physical delete (single-row delete, bulk delete on a non-soft-delete model, or bulk `hard-delete`), the admin checks every `OnDelete.PROTECT` and `OnDelete.RESTRICT` foreign key referencing the model. When dependent rows exist, the admin answers `409` with a refusal page and a **Back** link (no delete form or `_confirmed` token) instead of failing with a database error:
+
+* For related models that are registered and viewable by the caller (`can(principal, "view")`), the page lists the dependent model's plural label, count, and up to 20 visible dependent rows (linked when editable).
+* Dependent rows outside the caller's `queryset` or on models the caller may not view still block deletion, without revealing hidden model names, counts or titles.
+* Soft-deleting a `@db.soft_delete()` row does not remove the row physically and is unaffected; `hard-delete` performs the check.
 
 ## Add a page
 
@@ -782,6 +791,45 @@ async def remove_member(
 * **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. `confirm=` on `@site.action` cannot be combined with `form=` or file parameters, and because the signed token is valid for its 10-minute lifetime rather than single-use, confirmed handlers should be idempotent. `confirm=` also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation`, as for [bulk actions](https://hinoki.caspel.dev/dev/admin-customize.md#build-the-confirmation-from-the-rows): it has no `rows`, its typed path parameters are in `context.params`, and `await context.row(Model, key)` reads a row the way `action.row` does (`404` when it is out of scope). `ActionButton(confirm=)` stays text, built by the page that shows the button. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
+### Confirm an action and return with `return_to`
+
+Combine a dynamic `confirm=` callback with `page.button(..., return_to=...)` and `action.return_to(fallback)` so the confirmation page names the exact record, the **Cancel** link returns to `return_to`, and confirming lands back on `return_to` with the action's notice:
+
+```python
+@site.page("/dashboard", title="Dashboard")
+async def dashboard(page: admin.PageRequest[None]) -> admin.Page:
+    return admin.Page(
+        page.button(
+            "Purge item",
+            purge,
+            key=1,
+            tone=admin.Tone.DANGER,
+            return_to=page.admin_url("dashboard", tab="done"),
+        )
+    )
+
+
+async def confirm_purge(
+    context: admin.ConfirmContext[Item],
+) -> admin.Confirmation:
+    row = await context.row(Item, context.params["key"])
+    return admin.Confirmation(f"Purge {row.name}", f"Permanently purge {row.name}?")
+
+
+@site.action(
+    "/items/{key}/purge",
+    confirm=confirm_purge,
+    notices={"purged": "Item purged."},
+)
+async def purge(action: admin.ActionRequest[None], key: int) -> admin.Redirect:
+    row = await action.row(Item, key, "delete")
+    await row.adelete()
+    dest = action.return_to(action.admin_url("dashboard"))
+    return admin.Redirect(to=dest, notice="purged")
+```
+
+The first `POST` without `_confirmed` runs `confirm_purge`, renders the confirmation page (`200`) with a signed `_confirmed` token and a hidden `return_to` input (safe admin paths only), and sets **Cancel** to `return_to` (or the admin root if `return_to` was omitted or unsafe). Submitting that form verifies the signed token and runs `purge`, which redirects (`303`) to `dest` with `?done=...` merged into its query string.
+
 ## Show a row's history
 
 `Admin(history=read)` adds a **History** link to each row's edit page and a page at `/<model>/<key>/history`. `read` is an `async` function `(target_type, target_id, limit)` returning the newest [`AuditEntry`](https://hinoki.caspel.dev/dev/admin-customize.md#add-a-mutating-action) records of that row first, from wherever your `audit=` sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the `view` grant on the row and answers `404` otherwise, or when no `history=` is set:
@@ -957,7 +1005,13 @@ The foreign key to the parent is set by the admin and is never read from the for
 admin.Inline(Review, fields=("body",), fk="author_id")
 ```
 
-One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows; edit the others on the child model's own list. Inlines do not nest, and `fields` takes the child's own columns, without its primary key or many-to-many fields.
+One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows (`limit=50`, configurable from `1` to `50`); edit the others on the child model's own list. Pass `readonly=True` to view child rows on the parent's edit page without edit inputs, blank add rows, delete checkboxes or hidden row keys (forged inline fields on a `POST` are refused, and a read-only inline is omitted on the add page):
+
+```python
+admin.Inline(AccessLog, fields=("ip_address", "created_at"), readonly=True, limit=10)
+```
+
+Inlines do not nest, and `fields` takes the child's own columns, without its primary key or many-to-many fields.
 
 ## Replace the HTML or the stylesheet
 

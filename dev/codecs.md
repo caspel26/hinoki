@@ -16,9 +16,10 @@ A **parser** turns a request body into Python data; a **renderer** turns a handl
 | `JSONRenderer` | Encodes `dict`, `list`, `Schema`, UUID, datetime and `dump()` objects | `prepare(value, request)` and `default` callbacks run in Python; `indent`, `sort_keys`, `media_type`, and the [byte-form options](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes) |
 | `HTMLRenderer`, `TextRenderer` | — | Type-check and UTF-8 encode strings in Python; `media_type` |
 | `BytesRenderer` | — | Sends raw `bytes` (or an object with a `bytes` `.body`) unchanged under `media_type` (default `application/octet-stream`); refuses JSON media types unless `allow_json=True` |
+| `RedirectRenderer` | — | Answers with a `307` redirect (configurable `status`, `headers`, `allow_external`) when matched in `renderers=` or configured as `on_not_acceptable=` |
 | `XMLRenderer` | Encodes what `JSONRenderer` encodes (`dict`, `list`, `Schema`, UUID, datetime, `dump()` objects) as UTF-8 XML, with the GIL held; ASCII element names, U+FFFD for characters XML 1.0 forbids, depth limit 200 | `root`, `item` |
 
-Content negotiation (`Accept`, quality values, wildcards) also runs in Rust; with nothing acceptable the answer is 406 before the handler runs.
+Content negotiation (`Accept`, quality values, wildcards) also runs in Rust; with nothing acceptable the answer is 406 before the handler runs (unless the route declares `on_not_acceptable=`). If a matched renderer cannot encode the handler's return value (for example, `HTMLRenderer` or `ui.PageRenderer` matched `Accept: text/*` on a handler that returns a `dict` or `Schema`), Hinoki re-negotiates across the route's compatible renderers and falls back to one that fits `Accept`, runs `on_not_acceptable=` if set, or answers `406 Not Acceptable` with the available media types instead of `500`.
 
 ## Upload files
 
@@ -80,6 +81,42 @@ async def invoice_pdf(invoice_id: int) -> bytes:
 
 * `media_type` must be a valid `type/subtype` token pair (at most 127 characters, no wildcards, whitespace or parameters) and is normalized to lower case. JSON media types (`*/json` and `*/*+json`) are refused with `ValueError` unless `allow_json=True` is passed explicitly.
 * The OpenAPI document describes each `BytesRenderer` media type with `{"type": "string", "format": "binary"}`.
+
+## Redirect when `Accept` does not match
+
+When a JSON endpoint should redirect clients that ask for another media type (such as `Accept: image/png` or a browser `Accept: text/html`) instead of answering `406 Not Acceptable`, pass `on_not_acceptable=` on the route decorator or include a `RedirectRenderer` in `renderers=`:
+
+```python
+from hinoki import Schema, http
+from hinoki.renderers import JSONRenderer, RedirectRenderer
+
+
+class ImageLink(Schema):
+    image_id: str
+    url: str
+
+
+@http.get(
+    "/images/{image_id}",
+    renderers=[JSONRenderer()],
+    on_not_acceptable=RedirectRenderer(
+        lambda result, _request: result.url,
+        status=307,
+        headers={"Cache-Control": "no-store"},
+        allow_external=True,
+    ),
+)
+async def image_link(image_id: str) -> ImageLink:
+    return ImageLink(
+        image_id=image_id,
+        url=f"https://cdn.example/images/{image_id}.png",
+    )
+```
+
+* `on_not_acceptable=` accepts a `RedirectRenderer` (static URL or callable `(value, request) -> str`) or a static `http.Redirect("/path", status=307)`. Static redirects short-circuit before running the handler; callable targets run the handler first and compute `Location` from its result and `Request`.
+* `RedirectRenderer` defaults to `status=307` and validates targets with the same rules as `http.Redirect`: only relative paths are permitted unless `allow_external=True` is passed, and spaces, backslashes and control characters are refused.
+* Include `RedirectRenderer(location, media_type="text/html")` in `renderers=` when only a specific `Accept` media type should redirect while unmatched types still answer `406`.
+* Redirect answers carry `Vary: accept`, return an empty body for both `GET` and `HEAD`, work identically on ASGI and Kiso, and are documented as 3xx responses with a `Location` header in OpenAPI.
 
 ## Answer XML
 
@@ -146,6 +183,7 @@ With these settings `{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "
 * `ensure_ascii=True` escapes every non-ASCII character, as `json.dumps` does by default.
 * `json_charset=True` changes only the `Content-Type` header of JSON answers. Content negotiation, the OpenAPI document and `204` answers (which have no content type) are unchanged.
 * The same options are keywords of `JSONRenderer` (`JSONRenderer(datetime_utc="Z", json_charset=True)`), for one route or for `Hinoki(renderers=[...])`; a route or an application that lists its own renderers keeps them as given. `core.encode_json(value, wire=core.JsonWire(spaced=True, utc_z=True, millis=True))` writes the same forms for a value outside a route.
+* To choose `datetime_utc` or `datetime_precision` for a single schema, field, or error class rather than the whole app, set them on [`SchemaConfig`](https://hinoki.caspel.dev/dev/schemas.md#class-configuration), `Field(...)`, or an [`APIError`](https://hinoki.caspel.dev/dev/errors.md#typed-error-details) subclass (nearest wins: field over schema/error over `ResponseSettings`).
 * A schema class that overrides `dump()` writes the text its own `dump()` returns, so a datetime inside it keeps the default form. Server-sent events, `/openapi.json`, the `startup_url` probe, the MCP endpoint and the key order of every object are unchanged.
 
 A route that uses these options leaves the native generated-CRUD lane and the row-wire encoder, which write the default form only: `hinoki routes --lanes` shows the reason `response_options`. The answer is the same; the Python lane writes it. Leaving the settings at their defaults changes nothing, byte for byte and lane for lane.

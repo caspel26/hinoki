@@ -2153,7 +2153,14 @@ one makes every create pass the value. Opt in to
 
 * **One primary key.** `pk()` declares it; pass `default` or
   `default_factory` when the constructor may omit it. A nullable key
-  (`int | None`) raises `RegistrationError` when the class is defined.
+  (`int | None`) raises `RegistrationError` when the class is defined. Because
+  Hinoki writes every column on insert and does not auto-increment integer keys
+  in the database, use a Python-generated key for new models — especially with
+  `crud()`: `id: UUID = uuid_pk()`, `id: UUID = uuid_pk(version=7)`, inherit
+  from `UUIDModel`, or pass `pk(default_factory=...)`. A bare
+  `id: int = pk()` (or `field(primary_key=True)`) without a default requires
+  every `create`/`acreate` (and `crud()` via `create`/`assign`) to supply `id`
+  explicitly.
 * **Keyword-only constructor.** `Invoice(reference="INV-1", customer_id=c.id)`.
 * **Indexes.** `field(index=True)` indexes one column; it cannot be combined
   with `unique=True` or `pk()`, which are already indexed. A `foreign_key` has
@@ -3651,13 +3658,14 @@ column by the calendar day or the hour in a named IANA zone. Pass a
 
 ```python
 from datetime import datetime
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from hinoki.orm import Count, Model, TruncDay, TruncHour, field
+from hinoki.orm import Count, Model, TruncDay, TruncHour, uuid_pk
 
 
 class Order(Model, table="orders"):
-    id: int = field(primary_key=True)
+    id: UUID = uuid_pk()
     created_at: datetime
 
 
@@ -4705,6 +4713,29 @@ document marks the schema `additionalProperties: true`.
 `SchemaConfig(coerce=Coerce.LAX)` reads loose input (`"5"` as `5`, `"yes"` as
 `True`); see [read loose input](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax).
 
+`SchemaConfig(datetime_utc="Z", datetime_precision="ms")` and
+`Field(datetime_utc=..., datetime_precision=...)` override the application's
+datetime wire format for one schema or one field (nearest wins: field over
+schema over `ResponseSettings`). Both `Schema.dump()` and HTTP JSON responses
+follow the override while OpenAPI keeps `format: "date-time"`:
+
+```python
+from datetime import datetime
+from typing import Annotated
+
+from hinoki.schema import Field, Schema, SchemaConfig
+
+
+class AuditEvent(Schema, config=SchemaConfig(datetime_utc="Z")):
+    recorded_at: datetime
+    expires_at: Annotated[
+        datetime, Field(datetime_utc="+00:00", datetime_precision="ms")
+    ]
+```
+
+Fields that are not `datetime`, `time` (`datetime_precision` only), or a
+container/nested `Schema` refuse these options with `RegistrationError`.
+
 ## Generic schemas
 
 ```python
@@ -5391,7 +5422,7 @@ A number is never read as text, and a value that does not convert (`5.5` for an 
 Notes:
 
 * Laxness is a property of the schema, not of the app: a schema is a contract shared by the docs, MCP and the admin. The base class is the per-project switch. Nested schemas keep their own config, and the OpenAPI schema of a lax class carries `x-hinoki-coerce: lax`.
-* A plain scalar parameter (`limit: int`) stays strict; use `Query[LaxQuery]` for loose query input.
+* A plain scalar parameter (`limit: int`) stays strict; use `Query[LaxQuery]`, or [`query_coerce=Coerce.LAX`](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters) on the action, its group or the application, for loose query input.
 * A lax schema does not take the one-pass JSON body reader or the GIL-free validator: `Schema.validate_json` returns `None` and the ordinary decode and validate run, with the coercion pass in front. `Schema(...)` stays strict, since lax is for input only. A generated `crud(...)` whose `read`, `create` or `update` schema is lax leaves the native plan with the reason `lax_schema`.
 * A value of a `UUID`, `datetime` or `int` field inside a union is not coerced.
 
@@ -6577,6 +6608,7 @@ from typing import Annotated
 from hinoki import Field
 from hinoki.http import XML, Form, Query, Request, UploadedFile
 from hinoki.parsers import MultiPartParser
+from hinoki.schema import Coerce
 ```
 
 ## Read with a body: `@http.query`
@@ -6623,7 +6655,7 @@ async def invoice_label(request: Request, invoice_id: UUID) -> InvoiceLabel:
     return InvoiceLabel(id=invoice_id, locale=locale)
 ```
 
-Request path, query and body values are validated before the handler runs; a `Schema` body uses `Schema.validate()` and reports nested field errors with its parameter prefix. Discriminated request variants belong in a wrapper `Schema` field (`Annotated[Cat | Dog, Field(discriminator="kind")]`); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in `Query[...]`, [`Form[...]`](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies) and [`XML[...]`](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies).
+Request path, query and body values are validated before the handler runs; a `Schema` body uses `Schema.validate()` and reports nested field errors with its parameter prefix. Discriminated request variants belong in a wrapper `Schema` field (`Annotated[Cat | Dog, Field(discriminator="kind")]`); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in `Query[...]`, [`Form[...]`](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies), [`XML[...]`](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies) and [lax query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters).
 
 Return a `Schema` built from the row: `InvoiceOut.from_model(row)` or `InvoiceOut.from_models(rows)` ([model schemas](https://hinoki.caspel.dev/dev/model-schemas.md)). A returned `dict` or `Model` where a `Schema` is declared is a `500 internal_error` ([the response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation)). Use a wrapper `Schema` for a discriminated response union too; bare union return annotations are rejected by OpenAPI generation.
 
@@ -6675,6 +6707,29 @@ async def lookup_invoices(
 * `Field(alias=...)`, `discriminator` and `default_factory`, and `Field(...)` written as the default (`q: str = Field(...)`), raise `RegistrationError` when the routes are declared; so do other types.
 * A path parameter takes neither `| None` nor `Field(...)`: nothing would enforce it. The path and query parameters of a [WebSocket](https://hinoki.caspel.dev/dev/websockets.md) route take no `Field(...)` either; validate inside the handler.
 * OpenAPI describes the constraints on the parameter. On [Kiso](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python), a route with a `Field(...)` on a query parameter, even one with only a `description`, is served by the Python pipeline (`hinoki routes --lanes` shows `constrained_query_parameter`).
+
+### Read loose query parameters
+
+Query parameters are strict by default: `?limit=+5` and `?paid=yes` are `422`. `query_coerce=Coerce.LAX` (`from hinoki.schema import Coerce`) reads the bare `int`, `float`, `bool` and `UUID` query parameters of an action with the rules of a [lax `Schema`](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax). A `RouteGroup`, an `API` class and `Hinoki(...)` take the option too; the nearest scope wins (route, then group or class, then application), and `query_coerce=Coerce.STRICT` on an action keeps it strict inside a lax group.
+
+```python
+# notes/apps/billing/api.py (continued)
+@invoices.get("/legacy", query_coerce=Coerce.LAX)
+async def legacy_invoices(
+    paid: bool | None = None, limit: Annotated[int, Field(ge=1, le=100)] = 20
+) -> list[InvoiceOut]:
+    rows = Invoice.all() if paid is None else Invoice.filter(paid=paid)
+    return InvoiceOut.from_models(await rows.limit(limit))  # ?paid=YES&limit=%2B5
+```
+
+| Declared | Also accepted |
+| --- | --- |
+| `int` | an optional `+` sign and surrounding spaces: `%205%20`, `%2B5` |
+| `float` | an optional `+` sign, surrounding spaces and an exponent: `%2B1.5`, `1e3` |
+| `bool` | `true`, `false`, `yes`, `no`, `on`, `off`, `t`, `f`, `y`, `n`, `1`, `0` in any case, surrounding spaces trimmed |
+| `UUID` | any form of UUID text: plain hex, braces, `urn:uuid:`, upper case, surrounding spaces |
+
+Anything else is refused as in strict mode, with the same problem: `5.0`, `1_000` and `0x1` for an `int`, `2` for a `bool`, `nan` and `inf` for a `float`. `Field(...)` constraints run on the converted value. `str` parameters, path parameters and `Query[...]` schemas (which follow their own `Schema` config) are not affected. On [Kiso](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python) a lax action is served by the Python pipeline (`hinoki routes --lanes` shows `lax_query_parameter`).
 
 ### Refuse specific query keys
 
@@ -7906,17 +7961,16 @@ The answer (default formatter), as run:
 `errors.define("InvoiceLocked", code=..., status=409, message=..., details=LockInfo)` is the one-call form. The class form is canonical: `define` returns `type[APIError]`, so mypy cannot check the `details=` argument of a `define` result, and the runtime check below does.
 
 * `details` stays optional: `InvoiceLocked()` answers without a `details` key.
-* Only an instance of exactly `details_schema` is accepted (a subclass could carry fields the document does not list). A dict, an instance of another schema or a non-sequence raises `TypeError` when the error is created, which the client sees as `500 internal_error` without text. Mypy rejects a `details=` that is not a `Schema`, a sequence of them or a list of dicts. On a class without `details_schema`, a `Schema` instance is a `TypeError` too: it would be written without being narrowed to declared fields.
+* Only an instance of exactly `details_schema` is accepted (a subclass could carry fields the document does not list). A dict, an instance of another schema or a non-sequence raises `TypeError` when the error is created, which the client sees as `500 internal_error` without text. Mypy rejects a `details=` that is not a `Schema`, a sequence of them, a list/tuple, or a mapping (such as a bare string). On a class without `details_schema`, a `Schema` instance is a `TypeError` too: it would be written without being narrowed to declared fields.
 * The dumped details are encoded as JSON when the error is created: a value the encoder refuses (an object inside a `dict[str, Any]` field) is a `TypeError`, so every server answers `500 internal_error` instead of failing while the answer is written. Building the item is your code: `LockInfo(locked_by=user_input)` that fails validation raises a `ValidationError` before the error exists, and the framework answers it as it answers any `ValidationError` from an action (`422 validation_error`, naming the fields of the item). Build items from values you trust, or catch the `ValidationError` and raise another error.
 * `details_schema` that is not a `Schema` subclass raises `TypeError` when the class is created (or when `define` is called). A class without `details_schema` takes `details` as given, as before.
 * A generated CRUD resource cannot map validation to a class that has a `details_schema`: the problems are its details, so `crud(...)` refuses it with a `RegistrationError`.
-* `datetime` fields inside typed `details` follow the application's [`ResponseSettings`](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes) (`datetime_utc="+00:00"` by default; set `ResponseSettings(datetime_utc="Z")` to write UTC offsets with `Z` and `datetime_precision="ms"` to truncate fractional seconds to milliseconds). Non-UTC offsets and naive datetimes keep their text unchanged. This applies to `APIError` subclasses, `errors.define`, `errors.define_many`, and the `event.details` passed to a custom `error_formatter`:
+* `datetime` fields inside typed `details` follow the application's [`ResponseSettings`](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes) (`datetime_utc="+00:00"` by default; set `ResponseSettings(datetime_utc="Z")` to write UTC offsets with `Z` and `datetime_precision="ms"` to truncate fractional seconds to milliseconds). Non-UTC offsets and naive datetimes keep their text unchanged. To override the format for one error class without changing the rest of the app, set `datetime_utc` and/or `datetime_precision` on the `APIError` subclass (or pass them to `errors.define(...)` / `ErrorSpec(...)`); nearest wins (`Field` over `SchemaConfig` over `APIError` over `ResponseSettings`). This applies to `APIError` subclasses, `errors.define`, `errors.define_many`, and the `event.details` passed to a custom `error_formatter`:
 
 ```python
 from datetime import UTC, datetime
 
 from hinoki import Hinoki, Schema, errors, http
-from hinoki.settings import AppSettings, ResponseSettings
 
 
 class LockInfo(Schema):
@@ -7926,10 +7980,7 @@ class LockInfo(Schema):
 class InvoiceLocked(errors.Conflict):
     code = "invoice_locked"
     details_schema = LockInfo
-
-
-class Settings(AppSettings):
-    response: ResponseSettings = ResponseSettings(datetime_utc="Z")
+    datetime_utc = "Z"
 
 
 @http.post("/invoices/lock", errors=(InvoiceLocked,))
@@ -7939,8 +7990,9 @@ async def lock_invoice() -> dict[str, str]:
     )
 
 
-app = Hinoki(settings=Settings(), include=[lock_invoice])
+app = Hinoki(include=[lock_invoice])
 # details[0]["locked_at"] is written as "2026-01-02T03:04:05Z"
+# while normal routes keep the app default "+00:00"
 ```
 
 The OpenAPI document lists the typed details only for the actions that declare the error (see [below](https://hinoki.caspel.dev/dev/errors.md#describe-the-error-body-in-openapi)), and an MCP tool description names the schema and its fields: `409 invoice_locked (details: list of LockInfo with invoice_id, locked_by)`. With [`rules.Actions.require_consistent_errors()`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-consistent-error-codes) (`HNK-API-004`) `hinoki check` reports two declared errors that share a code but not a status or a `details_schema`.
@@ -8210,6 +8262,148 @@ orders = RouteGroup(
 - The class is an `APIError` subclass with a `4XX` status and no `details_schema`; anything else raises `TypeError`. A `ValidationError` the action raises itself is not remapped.
 - The OpenAPI document lists each class under its status with the problems as `details`, and drops the default `422` when every source is mapped. `ASGIClient(..., strict_errors=True)` accepts these codes.
 - A generated CRUD action takes `input_errors=` from its `Mount` or the application; its own [`CrudErrors(validation=...)`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) wins for the body of a write. On [Kiso](https://hinoki.caspel.dev/dev/kiso.md) a hand-written action keeps its lane; a generated CRUD plan with `input_errors=` or `forbidden_query=` runs in Python (reason `input_errors` or `forbidden_query`).
+
+### Decide the answer from all the problems
+
+`input_errors=` also takes a function. It receives every problem of the request at once, as a tuple of `errors.InputProblem`, and returns the `APIError` to answer, or `None` to fall back to the classes of `InputErrors(...)` and then to `422 validation_error`. Pass the function itself, or `errors.InputErrors(answer=..., declares=(...))` to combine it with per-source classes and to list the classes it can return in the OpenAPI document. Here one body answers `422` for problems of shape (a missing field, a wrong type, a bad UUID) and for parameter problems, and `400` when only the body's values are wrong:
+
+```python
+# notes/apps/orders/api.py
+from typing import Annotated, Literal
+
+from hinoki import Schema, errors
+from hinoki.errors import InputProblem, ValidationType
+from hinoki.routing import RouteGroup
+from hinoki.schema import Field
+
+
+class InvalidRequest(errors.APIError):
+    status = 422
+    code = "invalid_request"
+    message = "Invalid request."
+
+
+class InvalidPayload(errors.APIError):
+    status = 400
+    code = "invalid_payload"
+    message = "Invalid payload."
+
+
+SHAPE = {ValidationType.REQUIRED, ValidationType.TYPE, ValidationType.UUID}
+
+
+def entry(problem: InputProblem) -> dict[str, object]:
+    return {"loc": list(problem.loc), "type": str(problem.type), "msg": problem.msg}
+
+
+def answer(problems: tuple[InputProblem, ...]) -> errors.APIError:
+    shape = [p for p in problems if p.type in SHAPE or p.source != "body"]
+    if shape:
+        return InvalidRequest(details=[entry(p) for p in shape])
+    return InvalidPayload(details=[entry(p) for p in problems])
+
+
+orders = RouteGroup(
+    "/orders",
+    input_errors=errors.InputErrors(
+        answer=answer, declares=(InvalidRequest, InvalidPayload)
+    ),
+)
+
+
+class OrderIn(Schema):
+    count: int
+    name: Annotated[str, Field(min_length=1, max_length=5)]
+    kind: Literal["a", "b"] = "a"
+
+
+@orders.post("/")
+async def create_order(
+    order: OrderIn, limit: Annotated[int, Field(ge=1)] = 10
+) -> dict[str, int]:
+    return {"count": order.count}
+```
+
+`{"name": ""}` answers `422 invalid_request` with only the `required` problem of `count`; `{"count": 1, "name": "", "kind": "c"}` answers `400 invalid_payload` with the `min_length` and `one_of` problems; `?limit=0` answers `422` whatever the body holds.
+
+`InputProblem` has these fields; none of them holds the rejected input:
+
+| Field | Meaning |
+| --- | --- |
+| `source` | `"path"`, `"query"` or `"body"` (`None` when it cannot be told) |
+| `loc` | the source, the parameter and the path inside it: `("body", "order", "name")`, `("query", "limit")` |
+| `field` | the last name in `loc`: `"name"` |
+| `path` | the dotted path of the default `details`: `"order.name"` |
+| `type` | an `errors.ValidationType`; the code a custom validator raises itself arrives as plain text |
+| `msg` | Hinoki's message: `"must be at least 1 characters"` |
+| `ctx` | the bound that was broken (`{"min_length": 1}`), or `None` |
+| `detail` | the `ErrorDetail` behind it |
+
+`ValidationType` is a `StrEnum` whose values are the `code` of the default `details`, a stable part of the API: `required`, `type`, `null`, `nul`, `finite`, `uuid`, `datetime`, `date`, `time`, `time_tz`, `duration`, `decimal`, `bytes`, `path`, `ipv4`, `ipv6`, `ipv4network`, `ipv6network`, `one_of` (a `Literal`, an `Enum` or `choices`), `pattern`, `min_length`, `max_length`, `ge`, `le`, `gt`, `lt` (number and date bounds alike), `multiple_of`, `union`, `discriminator_unknown`, `discriminator_required`, `discriminator_type`, `key_min_length`, `key_max_length`, `key_pattern`, `duplicate`, `duplicate_field`, `extra_forbidden`, `unknown`, `depth`, `too_deep` and `invalid_input`.
+
+- The function is synchronous: it runs where the request is refused, on Kiso and on ASGI alike. An `async def` raises `TypeError` when it is passed, and a function that returns anything other than `None` or an `APIError` with a `4XX` status that does not commit is a `500 internal_error`.
+- The function sees every problem of the request, so it decides the precedence; branch on `source` and `type` rather than on the order. The `details` it passes are the answer's `details`.
+- A function that can return `None` keeps the default `422` in the OpenAPI document; pass `default=` too when it never falls back that far. `declares=` lists the classes it returns; the document shows them under their statuses, and `ASGIClient(..., strict_errors=True)` accepts their codes.
+- The same scopes apply as for the classes: route, `RouteGroup` or `API` class, `Mount`, application.
+
+## Database constraint errors on handwritten routes
+
+By default, Hinoki translates `UniqueViolation` and `ProtectedError` to `409`, while `ForeignKeyViolation`, `CheckViolation` and `NotNullViolation` stay unhandled `500` server errors. Pass `db_errors=errors.DbErrors(...)` on an action (`@http.post(..., db_errors=...)`), a `RouteGroup`, an `API` class, a `Mount` or `Hinoki(...)` to map database constraint failures declaratively on handwritten routes:
+
+```python
+from hinoki import Schema, errors, http
+from notes.apps.billing.models import Invoice
+
+DuplicateNumber = errors.define(
+    "DuplicateNumber",
+    code="duplicate_number",
+    status=400,
+    message="An invoice with that number already exists.",
+)
+InvalidAccount = errors.define(
+    "InvalidAccount",
+    code="invalid_account",
+    status=409,
+    message="The referenced account does not exist.",
+)
+
+
+class InvoiceIn(Schema):
+    number: str
+    account_id: int
+
+
+@http.post(
+    "/invoices",
+    atomic=True,
+    db_errors=errors.DbErrors(unique=DuplicateNumber, foreign_key=InvalidAccount),
+)
+async def create_invoice(payload: InvoiceIn) -> dict[str, str]:
+    row = await Invoice.acreate(number=payload.number, account_id=payload.account_id)
+    return {"number": row.number}
+```
+
+* `errors.DbErrors` accepts `unique`, `foreign_key`, `check`, `not_null` and `protected`. Each option takes a `4XX` `APIError` subclass (with `commit=False`), a `4XX` HTTP status integer (which uses the built-in `UniqueConflict`, `ForeignKeyConflict`, `CheckConflict`, `NotNullConflict` or `ProtectedConflict` code at that status), or `None` to leave that failure unmapped. `unique` defaults to `errors.UniqueConflict` (`409`).
+* When an `atomic=True` action raises a database error, Hinoki rolls the transaction back before translating the exception into the HTTP error. Key values, constraint names and SQL statements are never included in the response body.
+* Mapped classes are listed in OpenAPI and accepted by `ASGIClient(..., strict_errors=True)`. On generated `crud(...)` routes, [`CrudErrors`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) takes precedence over `db_errors=`.
+
+### Choose the duplicate error for one write
+
+Use `errors.on_duplicate(...)` around a single insert or update when one action needs a specific status (`400` or `409`) and error code for a `UniqueViolation`:
+
+```python
+@http.post("/invoices/import", atomic=True)
+async def import_invoice(payload: InvoiceIn) -> dict[str, str]:
+    with errors.on_duplicate(
+        status=400, code="duplicate_number", message="Already imported."
+    ):
+        row = await Invoice.acreate(
+            number=payload.number, account_id=payload.account_id
+        )
+    return {"number": row.number}
+```
+
+Pass either a `4XX` `APIError` subclass (`with errors.on_duplicate(DuplicateNumber):`) or `status=` (default `409`), `code=` and `message=`. Because the raised `APIError` never commits, any enclosing `atomic=True` or `db.atomic()` transaction rolls back before the error response is sent, and no key values or SQL reach the client.
 
 When `security.redirect_https` is enabled, a plain HTTP request receives `308` with an HTTPS `Location` before routing or body parsing. The redirect requires an explicit `allowed_hosts` list and preserves the request method and target. A target that is not a path, such as `OPTIONS *`, is not redirected. See [browser security settings](https://hinoki.caspel.dev/dev/web-security.md#browser-security-headers-and-https).
 
@@ -11118,8 +11312,27 @@ The envelope callable receives the page and must have a concrete return annotati
 * Leaving `page_size`/`limit` or `max_page_size`/`max_limit` as `None` takes `settings.pagination.page_size` and `settings.pagination.max_page_size` when the action is included (`20` and `100` without settings). Pass `max_page_size=` or `max_limit=` explicitly on the strategy to raise or lower the ceiling for one action, or pass `max_page_size=MAX_NUMBER` / `max_limit=MAX_NUMBER` (`from hinoki.pagination import MAX_NUMBER`) to lift the cap to the engine's integer limit (`1_000_000_000`, which keeps SQL offsets within signed 64-bit integers). Pass `max_number=` (between `1` and `MAX_NUMBER`) to lower the ceiling accepted for `page` or `offset`.
 * `PageNumberPagination` also accepts `cap_page_size=True` (clamping `page_size` to `max_page_size` before computing `offset`) and `envelope=callable` (reshaping the page response).
 * On `LimitOffsetPagination`, `cap_limit=True` clamps `limit` to `max_limit` instead of raising `422`.
+* Both strategies accept `on_overflow="reject" | "clamp"` (default `"reject"`). With `on_overflow="clamp"`:
+  * A `page` or `offset` above `max_number` (including values that would exceed signed 64-bit SQL offsets) answers `200` with an empty `items` list and the real `total` (`count`) without sending an overflowing `OFFSET` to the database. `Page` keeps `pages` from `total` and `page_size`; `OffsetPage` keeps `total`, `limit`, and the clamped `offset` (or any custom `envelope=` fields built from them).
+  * A `page_size` above `max_page_size` or a `limit` above `max_limit` is clamped to the maximum instead of answering `422`. Non-integer values and values below `1` (or below `0` for `offset`) still answer `422`.
+  * Works on handwritten routes and on `crud(..., pagination=PageNumberPagination(on_overflow="clamp"))` alike.
+
+```python
+from hinoki import http
+from hinoki.pagination import Page, PageNumberPagination, PageParams
+from notes.apps.notes.models import Note
+from notes.apps.notes.schemas import NoteOut
+
+
+@http.get(
+    "/notes", pagination=PageNumberPagination(max_page_size=100, on_overflow="clamp")
+)
+async def list_notes_clamped(page: PageParams) -> Page[NoteOut]:
+    return (await Note.all().apaginate(page)).map(NoteOut.from_model)
+```
+
 * Both read only plain digits by default. `coerce=Coerce.LAX` (`from hinoki.schema import Coerce`), as in `LimitOffsetPagination(coerce=Coerce.LAX)`, also reads the integers a [lax `Schema`](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax) reads: `?limit=%202%20` and `?limit=%2B2` are `2`, while `2.0` and `two` stay a `422`. The bounds are the same.
-* In generated `crud(...)` routes, plain `PageNumberPagination` without `envelope=`, `cap_page_size=True`, `stable=False` or a custom `max_number=` uses Kiso's native CRUD lane (`wire_list_rows`). Setting any of those options or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
+* In generated `crud(...)` routes, plain `PageNumberPagination` without `envelope=`, `cap_page_size=True`, `on_overflow="clamp"`, `stable=False` or a custom `max_number=` uses Kiso's native CRUD lane (`wire_list_rows`). Setting any of those options or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
 * Page and offset lists append the primary key as a final tie-breaker by default (`stable=True`) so pages stay stable. Pass `stable=False` on `PageNumberPagination(stable=False)` or `LimitOffsetPagination(stable=False)` (on a route or in `crud(pagination=...)`), or `stable=False` directly to `QuerySet.apaginate(...)` / `QuerySet.apaginate_offset(...)`, or `stable_order=False` to `crud(...)`, to preserve the queryset's own `ORDER BY` without appending the primary key; see [Customizing generated paths](https://hinoki.caspel.dev/dev/crud.md#customizing-generated-paths-schemas-filters-and-responses). When tie-breaking is off and the `ORDER BY` is not unique (or omitted), rows with equal sort keys may repeat or be skipped across pages.
 
 ### Ordering modes example
@@ -11191,9 +11404,10 @@ A **parser** turns a request body into Python data; a **renderer** turns a handl
 | `JSONRenderer` | Encodes `dict`, `list`, `Schema`, UUID, datetime and `dump()` objects | `prepare(value, request)` and `default` callbacks run in Python; `indent`, `sort_keys`, `media_type`, and the [byte-form options](https://hinoki.caspel.dev/dev/codecs.md#match-another-stacks-json-bytes) |
 | `HTMLRenderer`, `TextRenderer` | — | Type-check and UTF-8 encode strings in Python; `media_type` |
 | `BytesRenderer` | — | Sends raw `bytes` (or an object with a `bytes` `.body`) unchanged under `media_type` (default `application/octet-stream`); refuses JSON media types unless `allow_json=True` |
+| `RedirectRenderer` | — | Answers with a `307` redirect (configurable `status`, `headers`, `allow_external`) when matched in `renderers=` or configured as `on_not_acceptable=` |
 | `XMLRenderer` | Encodes what `JSONRenderer` encodes (`dict`, `list`, `Schema`, UUID, datetime, `dump()` objects) as UTF-8 XML, with the GIL held; ASCII element names, U+FFFD for characters XML 1.0 forbids, depth limit 200 | `root`, `item` |
 
-Content negotiation (`Accept`, quality values, wildcards) also runs in Rust; with nothing acceptable the answer is 406 before the handler runs.
+Content negotiation (`Accept`, quality values, wildcards) also runs in Rust; with nothing acceptable the answer is 406 before the handler runs (unless the route declares `on_not_acceptable=`). If a matched renderer cannot encode the handler's return value (for example, `HTMLRenderer` or `ui.PageRenderer` matched `Accept: text/*` on a handler that returns a `dict` or `Schema`), Hinoki re-negotiates across the route's compatible renderers and falls back to one that fits `Accept`, runs `on_not_acceptable=` if set, or answers `406 Not Acceptable` with the available media types instead of `500`.
 
 ## Upload files
 
@@ -11255,6 +11469,42 @@ async def invoice_pdf(invoice_id: int) -> bytes:
 
 * `media_type` must be a valid `type/subtype` token pair (at most 127 characters, no wildcards, whitespace or parameters) and is normalized to lower case. JSON media types (`*/json` and `*/*+json`) are refused with `ValueError` unless `allow_json=True` is passed explicitly.
 * The OpenAPI document describes each `BytesRenderer` media type with `{"type": "string", "format": "binary"}`.
+
+## Redirect when `Accept` does not match
+
+When a JSON endpoint should redirect clients that ask for another media type (such as `Accept: image/png` or a browser `Accept: text/html`) instead of answering `406 Not Acceptable`, pass `on_not_acceptable=` on the route decorator or include a `RedirectRenderer` in `renderers=`:
+
+```python
+from hinoki import Schema, http
+from hinoki.renderers import JSONRenderer, RedirectRenderer
+
+
+class ImageLink(Schema):
+    image_id: str
+    url: str
+
+
+@http.get(
+    "/images/{image_id}",
+    renderers=[JSONRenderer()],
+    on_not_acceptable=RedirectRenderer(
+        lambda result, _request: result.url,
+        status=307,
+        headers={"Cache-Control": "no-store"},
+        allow_external=True,
+    ),
+)
+async def image_link(image_id: str) -> ImageLink:
+    return ImageLink(
+        image_id=image_id,
+        url=f"https://cdn.example/images/{image_id}.png",
+    )
+```
+
+* `on_not_acceptable=` accepts a `RedirectRenderer` (static URL or callable `(value, request) -> str`) or a static `http.Redirect("/path", status=307)`. Static redirects short-circuit before running the handler; callable targets run the handler first and compute `Location` from its result and `Request`.
+* `RedirectRenderer` defaults to `status=307` and validates targets with the same rules as `http.Redirect`: only relative paths are permitted unless `allow_external=True` is passed, and spaces, backslashes and control characters are refused.
+* Include `RedirectRenderer(location, media_type="text/html")` in `renderers=` when only a specific `Accept` media type should redirect while unmatched types still answer `406`.
+* Redirect answers carry `Vary: accept`, return an empty body for both `GET` and `HEAD`, work identically on ASGI and Kiso, and are documented as 3xx responses with a `Location` header in OpenAPI.
 
 ## Answer XML
 
@@ -11321,6 +11571,7 @@ With these settings `{"at": datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC), "
 * `ensure_ascii=True` escapes every non-ASCII character, as `json.dumps` does by default.
 * `json_charset=True` changes only the `Content-Type` header of JSON answers. Content negotiation, the OpenAPI document and `204` answers (which have no content type) are unchanged.
 * The same options are keywords of `JSONRenderer` (`JSONRenderer(datetime_utc="Z", json_charset=True)`), for one route or for `Hinoki(renderers=[...])`; a route or an application that lists its own renderers keeps them as given. `core.encode_json(value, wire=core.JsonWire(spaced=True, utc_z=True, millis=True))` writes the same forms for a value outside a route.
+* To choose `datetime_utc` or `datetime_precision` for a single schema, field, or error class rather than the whole app, set them on [`SchemaConfig`](https://hinoki.caspel.dev/dev/schemas.md#class-configuration), `Field(...)`, or an [`APIError`](https://hinoki.caspel.dev/dev/errors.md#typed-error-details) subclass (nearest wins: field over schema/error over `ResponseSettings`).
 * A schema class that overrides `dump()` writes the text its own `dump()` returns, so a datetime inside it keeps the default form. Server-sent events, `/openapi.json`, the `startup_url` probe, the MCP endpoint and the key order of every object are unchanged.
 
 A route that uses these options leaves the native generated-CRUD lane and the row-wire encoder, which write the default form only: `hinoki routes --lanes` shows the reason `response_options`. The answer is the same; the Python lane writes it. Leaving the settings at their defaults changes nothing, byte for byte and lane for lane.
@@ -11443,7 +11694,7 @@ Readers of a 3.1 document that look only at the standard method fields do not se
 * The first line of the handler docstring becomes `summary`; the remaining lines become `description`.
 * Path, query and pagination parameters come from the bound handler signature. A list with [`filters=`](https://hinoki.caspel.dev/dev/crud.md#filter-order-and-search-the-list) documents one typed query parameter per filter: `boolean`, `integer`, `number` or `string` schemas (with `format` for dates, instants, UUIDs and decimals, and an `enum` for a `Literal`), `name.from` and `name.to` for a `Range`, `name.null` for a nullable field, a comma-separated array (`style: form`, `explode: false`, `maxItems`) for `In`, `search` with its length limit, and `ordering` as an array whose `enum` is each declared key and its `-` form. The same parameters appear in 3.1 and 3.2 documents. Body fields and successful response fields come from `Schema` annotations. Parser and renderer media types supply the content types.
 * Typed `UploadedFile` parameters generate a `multipart/form-data` request body with binary file properties. Repeated files use an array of binary items; optional single-file bindings are not required in the body or property list. A `Form[Schema]` body next to files is documented as one object holding the schema's fields and the file properties, with the schema's `additionalProperties` and both lists of required names. Text keys read dynamically through `request.POST` are not inferred or listed.
-* A declared `errors=(...)` adds response entries for those `APIError` classes; an error with a `details_schema` also documents its `details` ([typed error details](https://hinoki.caspel.dev/dev/errors.md#typed-error-details)). Request binding and schema validation errors are documented as `422` where the action has request inputs; with [`input_errors=`](https://hinoki.caspel.dev/dev/errors.md#answer-validation-failures-with-your-own-error) the chosen classes are documented under their statuses instead, and the `422` stays only for a source left on the default.
+* A declared `errors=(...)` adds response entries for those `APIError` classes; an error with a `details_schema` also documents its `details` ([typed error details](https://hinoki.caspel.dev/dev/errors.md#typed-error-details)). Request binding and schema validation errors are documented as `422` where the action has request inputs; with [`input_errors=`](https://hinoki.caspel.dev/dev/errors.md#answer-validation-failures-with-your-own-error) the chosen classes, and the ones an answer function [`declares=`](https://hinoki.caspel.dev/dev/errors.md#decide-the-answer-from-all-the-problems), are documented under their statuses instead, and the `422` stays only for a source left on the default.
 * The statuses of [`responses=`](https://hinoki.caspel.dev/dev/endpoints.md#answer-several-statuses) are documented with their bodies, headers and descriptions.
 * `access=...` adds a security requirement when its authentication provider supplies an OpenAPI scheme. Authentication responses are included in the operation.
 * Admin HTML routes marked `hide_from_docs` are omitted.
@@ -13285,24 +13536,35 @@ def create_app() -> Hinoki:
 
 [`hinoki check`](https://hinoki.caspel.dev/dev/inspect.md#check) and [`hinoki routes`](https://hinoki.caspel.dev/dev/inspect.md#routes) list the actions that opt out.
 
-#### Leave headers out by scope: `excluded_headers`, `Mount` and status {#security-header-exclusions}
+#### Leave headers out by scope: `host_refusal_excluded_headers`, status, `Mount` and `excluded_headers` {#security-header-exclusions}
 
-Three scopes can name the policy headers an answer leaves out, by their lowercase wire names (`settings.SecurityHeader`: `x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`). The nearest scope that names a set decides it, replacing the wider ones:
+Four scopes can name the policy headers an answer leaves out, by their lowercase wire names (`settings.SecurityHeader`: `x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`). The nearest scope that names a set decides it, replacing the wider ones:
 
-1. a status listed in `security.status_exclusions`: the answer leaves out `security.status_excluded_headers`;
-2. otherwise, the innermost `Mount(..., excluded_security_headers=...)` that holds the action;
-3. otherwise, `security.excluded_headers`.
+1. `security.host_refusal_excluded_headers` on a `400 disallowed_host` answer only (when non-empty);
+2. a status listed in `security.status_exclusions`: the answer leaves out `security.status_excluded_headers`;
+3. otherwise, the innermost `Mount(..., excluded_security_headers=...)` that holds the action;
+4. otherwise, `security.excluded_headers`.
 
-Nothing is excluded by default. A status rule is the only scope that reaches answers given before an action is chosen, such as `400 disallowed_host`, `bad_host` or an unmatched `404` or `405`, because no `Mount` is known there yet. This keeps `X-Frame-Options` on normal answers while the rejected-host answer goes without it:
+Nothing is excluded by default. Use `host_refusal_excluded_headers` to leave headers such as `X-Frame-Options` out of `400 disallowed_host` refusals without removing them from `400` answers returned by your own actions (on both Kiso and ASGI):
 
 ```toml
 # settings.toml
 [security]
-status_exclusions = [400]
+host_refusal_excluded_headers = ["x-frame-options"]
+```
+
+In the environment: `NOTES_SECURITY__HOST_REFUSAL_EXCLUDED_HEADERS=x-frame-options`.
+
+A status rule reaches every answer with a listed status, including pre-routing answers such as `bad_host` or an unmatched `404` or `405` (where no `Mount` is known yet) as well as answers an action gives:
+
+```toml
+# settings.toml
+[security]
+status_exclusions = [404]
 status_excluded_headers = ["x-frame-options"]
 ```
 
-In the environment the lists are comma separated: `NOTES_SECURITY__STATUS_EXCLUSIONS=400,404` and `NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options`. A status rule covers every answer with that status, also those an action gives. Listing statuses with an empty `status_excluded_headers` sends every configured header on them, even where a `Mount` or `excluded_headers` leaves some out.
+In the environment the lists are comma separated: `NOTES_SECURITY__STATUS_EXCLUSIONS=400,404` and `NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options`. Listing statuses with an empty `status_excluded_headers` sends every configured header on them, even where a `Mount` or `excluded_headers` leaves some out.
 
 A `Mount` scopes the set for the actions it holds; an inner `Mount` that names its own replaces the outer one, and `()` sends every configured header again:
 
@@ -13464,7 +13726,7 @@ Check it at any time:
 hinoki check
 ```
 
-## The fifteen rules
+## The sixteen rules
 
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
@@ -13474,6 +13736,7 @@ hinoki check
 | `HNK-API-002` | `rules.Actions.require_return_type(match="*", except_=())` | startup | every action annotates a concrete return type (not missing, `Any` or `object`; `None` is fine for a `204`) |
 | `HNK-API-003` | `rules.Actions.require_pagination(match="*", except_=())` | startup | a `GET` action never returns a plain `list[...]` (alone or in a union): it returns a `Page` |
 | `HNK-API-004` | `rules.Actions.require_consistent_errors()` | startup | every error code declared in `errors=(...)` across all actions has one status and one `details_schema`; the diagnostic names both classes and routes (opt-in, see [below](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-consistent-error-codes)) |
+| `HNK-SEC-001` | `rules.Actions.require_security_headers(match="*", except_=())` | startup | matching actions keep response security headers and request id enabled (no `security_headers=False`, `request_id=False`, `Mount(..., excluded_security_headers=...)`, `SecuritySettings.excluded_headers`, `SecuritySettings.frame_options=None`, or `SecuritySettings.status_exclusions`); default settings produce no findings (opt-in, see [below](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-security-headers-and-request-id)) |
 | `HNK-TXN-001` | `rules.Transactions.require_atomic(methods=("POST", "PUT", "PATCH", "DELETE"), match="*", except_=())` | startup | state-changing actions are atomic: they declare `atomic=True`, or take it from their `RouteGroup` or `API` class (the effective value is checked), or state why not with [`atomic=db.NoTransaction("reason")`](https://hinoki.caspel.dev/dev/transactions.md#hold-no-transaction-on-purpose), which `hinoki check` lists |
 | `HNK-SCH-001` | `rules.Schemas.forbid_exposure(*fields)` | startup | the named fields never appear in a response `Schema`: nested, in a subclass, in a union variant, as a field, an alias or a computed field; an action returning an arbitrary `dict` is reported as unverifiable (`hinoki.schema.JsonObject` and `dict[str, JsonValue]` are accepted as explicit dynamic JSON object returns) |
 | `HNK-SCH-002` | `rules.Schemas.require_string_limits()` | startup | every text field a client sends (nested, in containers, `dict` values and union variants included) has `max_length` or `one_of`; `Enum` and `Literal` fields pass |
@@ -13497,6 +13760,26 @@ routes, which open their own short transactions.
 from hinoki.rules import Actions, RuleSet
 
 rules = RuleSet(Actions.require_consistent_errors())
+```
+
+## An opt-in rule: security headers and request id
+
+`Actions.require_security_headers(match="*", except_=())` (`HNK-SEC-001`, phase `startup`) runs when you add it to your `RuleSet`. Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) and request id (`X-Request-Id`) are enabled by default in Hinoki, so an application using the defaults reports zero findings. The rule reports a violation only when a route, a `Mount`, or `SecuritySettings` actively disables them (`security_headers=False`, `request_id=False`, `Mount(..., excluded_security_headers=...)`, `SecuritySettings.excluded_headers`, `SecuritySettings.frame_options=None`, or `SecuritySettings.status_exclusions` with `status_excluded_headers`), with a fix hint naming the exact option to change. A `Mount(..., excluded_security_headers=())` that restores all headers overrides `SecuritySettings.excluded_headers` for its routes and passes.
+
+```python
+from hinoki import Hinoki, http
+from hinoki.rules import Actions, RuleSet
+
+
+@http.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+app = Hinoki(
+    include=[health],
+    rules=RuleSet(Actions.require_security_headers()),
+)
 ```
 
 ## An opt-in rule: email templates
@@ -13694,6 +13977,7 @@ The fix line each rule prints:
 | `HNK-API-002` | annotate the action's return type (a Schema, or None for status 204) |
 | `HNK-API-003` | return Page[Item] or CursorPage[Item] and paginate the action |
 | `HNK-API-004` | give the error classes that share a code the same status and the same details_schema, or give each its own code |
+| `HNK-SEC-001` | names the exact option to restore: remove `security_headers=False` / `request_id=False` from the action, clear `Mount(..., excluded_security_headers=...)`, or remove exclusions from `SecuritySettings` (`excluded_headers`, `frame_options=None`, `status_exclusions`) |
 | `HNK-TXN-001` | add atomic=True to the action, or declare it on its RouteGroup(..., atomic=True) or API class; an action that must not hold a transaction says why with atomic=db.NoTransaction("reason") (except_ also exempts it) |
 | `HNK-SCH-001` | remove the field from the response Schema, or return a Schema that does not carry it |
 | `HNK-SCH-002` | bound the field: Annotated[str, Field(max_length=...)] or one_of=... |
@@ -15335,6 +15619,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `security` | `excluded_headers` | `()` | `settings.SecurityHeader` names (`x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`) every answer leaves out unless a `Mount` or a status rule says otherwise ([exclusions](https://hinoki.caspel.dev/dev/web-security.md#security-header-exclusions)) |
 | `security` | `status_exclusions` | `()` | Statuses (`100` to `599`) whose answers leave out `status_excluded_headers` instead, before routing too (`400 disallowed_host`, unmatched `404`) |
 | `security` | `status_excluded_headers` | `()` | The `settings.SecurityHeader` names left out of the `status_exclusions` answers; needs `status_exclusions` |
+| `security` | `host_refusal_excluded_headers` | `()` | The `settings.SecurityHeader` names left out of `400 disallowed_host` refusals only, leaving valid action `400` answers untouched; takes precedence over `status_exclusions` and `excluded_headers` |
 | (top level) | `timezone` | `UTC` | IANA timezone name used by `app.now()` |
 | (top level) | `debug` | `false` | Adds exception details to `500` answers; development only |
 | (top level) | `allowed_hosts` | `*` | Host names, `.domain` or `*`; other `Host` values receive `400` (except on [`check_host=False`](https://hinoki.caspel.dev/dev/web-security.md#check_host) actions); `*` with `debug` off refuses to start an app that includes the admin or a WebSocket route; with `debug` on, such an app accepts loopback hosts only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) |
@@ -15952,7 +16237,7 @@ Routes with a [many-to-many ids field](https://hinoki.caspel.dev/dev/crud.md#man
 
 ## Streamed responses
 
-An action that refuses [query keys](https://hinoki.caspel.dev/dev/endpoints.md#refuse-specific-query-keys) (`lane_reason` `forbidden_query`) or whose annotation names [`http.Answer`](https://hinoki.caspel.dev/dev/endpoints.md#answer-several-statuses) (`lane_reason` `typed_answers`) is served by the Python pipeline. An action that returns `Stream`, `EventStream` or `File` is never served by the native handler lane (`lane_reason` `streamed_response`): its handler and its iterator run in Python, and each piece crosses to Rust as a Python `bytes`. After that the server frames the body (`transfer-encoding: chunked` on HTTP/1.1), keeps a bounded queue of 8 pieces so a slow client slows the iterator down, checks a declared `content-length`, applies `execution.stream_idle_timeout` to a `Stream`, sends a keep-alive comment to an event stream every `execution.sse_keepalive` seconds, and ends an event stream normally on shutdown. A `File` is opened and sent by the server, and its bytes never enter Python.
+An action that refuses [query keys](https://hinoki.caspel.dev/dev/endpoints.md#refuse-specific-query-keys) (`lane_reason` `forbidden_query`), one that reads [loose query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters) (`lane_reason` `lax_query_parameter`) or whose annotation names [`http.Answer`](https://hinoki.caspel.dev/dev/endpoints.md#answer-several-statuses) (`lane_reason` `typed_answers`) is served by the Python pipeline. An action that returns `Stream`, `EventStream` or `File` is never served by the native handler lane (`lane_reason` `streamed_response`): its handler and its iterator run in Python, and each piece crosses to Rust as a Python `bytes`. After that the server frames the body (`transfer-encoding: chunked` on HTTP/1.1), keeps a bounded queue of 8 pieces so a slow client slows the iterator down, checks a declared `content-length`, applies `execution.stream_idle_timeout` to a `Stream`, sends a keep-alive comment to an event stream every `execution.sse_keepalive` seconds, and ends an event stream normally on shutdown. A `File` is opened and sent by the server, and its bytes never enter Python.
 
 A client that leaves is noticed when the server next writes to it, so a stream that keeps producing is closed at once, while a silent one is closed at its next keep-alive or idle timeout. A body that fails after the head is cut instead of ending as complete, and the access log keeps the status of the head. See [stream a response](https://hinoki.caspel.dev/dev/streaming.md).
 
@@ -17512,23 +17797,44 @@ uv run mypy notes
 
 Hinoki separates three checks: a preserved handler signature for the type checker, statically known fields on explicitly annotated `Schema` classes, and registration-time validation of the route contract when `Hinoki` builds its routes.
 
-## ORM method signatures
+## ORM method signatures and mypy plugin
 
-Model construction and common instance operations are typed. The keyword arguments of the write methods (`acreate`, `aupdate`, `assign` and similar) and the plain `field=value` conditions of `filter`, `aget` and similar are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field:
+Model construction and common instance operations are typed. The keyword arguments of the write methods (`acreate`, `create`, `aupdate`, `update`, `assign`, `aupdate_from`, `update_from`, `from_schema`, `aupdate_within`) and the plain `field=value` conditions of filter methods (`filter`, `exclude`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `adelete`, `get`, `get_or_none`, `get_as`, `get_or_none_as`, `delete`) are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field.
+
+Enable the plugin in `pyproject.toml`:
 
 ```toml
 [tool.mypy]
 plugins = ["hinoki.mypy_plugin"]
 ```
 
-```python
-task = Task(title="Write docs")  # constructor fields and values are checked
-await task.asave()
-await Task.acreate(titel="x")  # with the plugin: Unexpected field "titel" for "Task"
-await Task.aget(title=3)  # with the plugin: incompatible type, expected "str"
+Or in `mypy.ini`:
+
+```ini
+[mypy]
+plugins = hinoki.mypy_plugin
 ```
 
-The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for `Any` and `object` values, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
+```python
+from hinoki.orm import Model, field, pk
+
+
+class Task(Model):
+    id: int = pk()
+    title: str = field(max_length=50)
+    done: bool = False
+
+
+async def example() -> None:
+    task = Task(title="Write docs")  # constructor fields and values are checked
+    await task.asave()
+    await Task.acreate(
+        titel="x"
+    )  # with the plugin: Unexpected field "titel" for "Task"
+    await Task.aget(title=3)  # with the plugin: incompatible type, expected "str"
+```
+
+The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for `Any` and `object` values, for unparameterized `type[Model]` helpers, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
 
 Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.
 
@@ -17850,16 +18156,16 @@ An IPv6 address counts by its /64. An IPv4-mapped IPv6 address such as `::ffff:2
 
 The `Mount` prefix decides where the admin lives; links, assets and the cookie path follow it. `Mount("/ops", site)` serves it at `/ops`. `Admin(prefix="/staff")` adds a path of its own after the mount (`/ops/staff`). An admin included without a `Mount` is served at `/admin`; `Admin(prefix="")` serves it at the root of its mount.
 
-`Admin(trailing_slash=True)` serves every admin page at its path with a trailing slash instead: the sign-in page at `/admin/login/`, the overview at `/admin/`, a list at `/admin/posts/`, a row at `/admin/posts/7/`, and pages and actions you add the same way. The path without the slash then answers `404` like any unknown path, with no redirect. Links, form targets, `Location` headers and `site.url(...)` end with `/`; the stylesheet and other files under `/admin/static/` keep their file paths, and the cookie path stays `/admin`. The option is off by default:
+`Admin(trailing_slash=True)` serves every admin page at its path with a trailing slash instead: the sign-in page at `/admin/login/`, the overview at `/admin/`, a list at `/admin/posts/`, a row at `/admin/posts/7/`, and pages and actions you add the same way. Canonical trailing-slash paths answer directly with no redirect. A `GET` (or `HEAD` when enabled) to a slashless admin path such as `/admin` or `/admin/login` answers `308 Permanent Redirect` to the matching trailing-slash URL, preserving query parameters; `POST` to a slashless path answers `405`. This works both standalone and under `Mount("/admin", site)` (a `Mount` prefix itself never ends with `/`). Links, form targets, `Location` headers and `site.url(...)` end with `/`; the stylesheet and other files under `/admin/static/` keep their file paths, and the cookie path stays `/admin`. The option is off by default:
 
 ```python
-from hinoki import Hinoki, admin
+from hinoki import Hinoki, Mount, admin
 
 site = admin.Admin(site="Blog Studio", trailing_slash=True)
-app = Hinoki(include=[site])
+app = Hinoki(include=[Mount("/admin", site)])
 ```
 
-By default `Admin(implicit_head=None)` inherits implicit `HEAD` from any enclosing `Mount` and from `Hinoki`. When an application sets `Hinoki(implicit_head=False)`, `HEAD /admin/login` answers `405` unless you opt the admin back in:
+By default `Admin(implicit_head=None)` inherits implicit `HEAD` from any enclosing `Mount` and from `Hinoki`. When an application sets `Hinoki(implicit_head=False)`, `HEAD /admin/login` answers `405` unless you opt the admin back in; opting the admin in stays scoped to the admin and does not enable implicit `HEAD` for other routes on the app:
 
 ```python
 from hinoki import Hinoki, Mount, admin
@@ -17876,7 +18182,6 @@ app = Hinoki(implicit_head=False, include=[Mount("/admin", site)])
 | `Admin(access=..., users=...)` | `ValueError`: pass one or the other |
 | `register` of `AdminUser`, `AdminSession` or `AdminGrant` | `RegistrationError`: a plain model admin would show password hashes and let a grant holder promote itself |
 | `register` with a slug that is taken or reserved (`static`, `search`, `login`, `logout`, `password`) | `RegistrationError` |
-| `Admin(trailing_slash=True, prefix="")` inside a `Mount` | `RegistrationError`: the overview would need the mount's own path with a slash; give the admin a prefix such as `prefix="/admin"` |
 | `DatabaseLoginWindow` before `0003-rate-limits` is applied | Sign-in fails with `503 rate_limit_unavailable` on the missing table; apply the migration first |
 | One address racing many sign-ins at the same instant | `429` rather than an uncounted attempt |
 | A form posting a many-to-many key that is unknown, outside the user's view or too long | The form is shown again with one generic message and nothing is saved ([details](https://hinoki.caspel.dev/dev/admin-customize.md#many-to-many-fields)) |
@@ -18179,6 +18484,15 @@ class PostAdmin(admin.ModelAdmin[Post]):
 * The title (up to 200 characters) and body (up to 2,000) are plain text; the admin escapes both. Anything else is a `ValueError`.
 * The function runs only when the confirmation page is shown, inside a savepoint. The signed `_confirmed` token binds what it binds for a fixed text (caller, CSRF nonce, action and the exact selection), so changing the selection after confirming still answers `403`; the text is never read back from the `POST`.
 * An exception in the function is logged and answered with `409` and "This confirmation could not be prepared.", without details; `Refusal("...")` answers `409` with its own message, and `NotFound` answers `404`. A function that returns something other than a `Confirmation` is refused the same way. The restore and hard-delete confirmations keep their fixed text.
+* **Where the user lands after confirming**: a bulk action redirects back to the model's list URL with its current filter/page query and `?done=...`. When a request posts a safe relative `return_to` path inside the mounted admin (for example `return_to="/admin/posts?q=draft"`), the confirmation page keeps `return_to` in a hidden field, uses it for the **Cancel** link, and redirects there with `?done=...` merged after confirming; external URLs, protocol-relative URLs and paths outside the admin fall back to the model list.
+
+### Protected and restricted deletes
+
+Before showing a delete confirmation or running a physical delete (single-row delete, bulk delete on a non-soft-delete model, or bulk `hard-delete`), the admin checks every `OnDelete.PROTECT` and `OnDelete.RESTRICT` foreign key referencing the model. When dependent rows exist, the admin answers `409` with a refusal page and a **Back** link (no delete form or `_confirmed` token) instead of failing with a database error:
+
+* For related models that are registered and viewable by the caller (`can(principal, "view")`), the page lists the dependent model's plural label, count, and up to 20 visible dependent rows (linked when editable).
+* Dependent rows outside the caller's `queryset` or on models the caller may not view still block deletion, without revealing hidden model names, counts or titles.
+* Soft-deleting a `@db.soft_delete()` row does not remove the row physically and is unaffected; `hard-delete` performs the check.
 
 ## Add a page
 
@@ -18688,6 +19002,45 @@ async def remove_member(
 * **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. `confirm=` on `@site.action` cannot be combined with `form=` or file parameters, and because the signed token is valid for its 10-minute lifetime rather than single-use, confirmed handlers should be idempotent. `confirm=` also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation`, as for [bulk actions](https://hinoki.caspel.dev/dev/admin-customize.md#build-the-confirmation-from-the-rows): it has no `rows`, its typed path parameters are in `context.params`, and `await context.row(Model, key)` reads a row the way `action.row` does (`404` when it is out of scope). `ActionButton(confirm=)` stays text, built by the page that shows the button. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
+### Confirm an action and return with `return_to`
+
+Combine a dynamic `confirm=` callback with `page.button(..., return_to=...)` and `action.return_to(fallback)` so the confirmation page names the exact record, the **Cancel** link returns to `return_to`, and confirming lands back on `return_to` with the action's notice:
+
+```python
+@site.page("/dashboard", title="Dashboard")
+async def dashboard(page: admin.PageRequest[None]) -> admin.Page:
+    return admin.Page(
+        page.button(
+            "Purge item",
+            purge,
+            key=1,
+            tone=admin.Tone.DANGER,
+            return_to=page.admin_url("dashboard", tab="done"),
+        )
+    )
+
+
+async def confirm_purge(
+    context: admin.ConfirmContext[Item],
+) -> admin.Confirmation:
+    row = await context.row(Item, context.params["key"])
+    return admin.Confirmation(f"Purge {row.name}", f"Permanently purge {row.name}?")
+
+
+@site.action(
+    "/items/{key}/purge",
+    confirm=confirm_purge,
+    notices={"purged": "Item purged."},
+)
+async def purge(action: admin.ActionRequest[None], key: int) -> admin.Redirect:
+    row = await action.row(Item, key, "delete")
+    await row.adelete()
+    dest = action.return_to(action.admin_url("dashboard"))
+    return admin.Redirect(to=dest, notice="purged")
+```
+
+The first `POST` without `_confirmed` runs `confirm_purge`, renders the confirmation page (`200`) with a signed `_confirmed` token and a hidden `return_to` input (safe admin paths only), and sets **Cancel** to `return_to` (or the admin root if `return_to` was omitted or unsafe). Submitting that form verifies the signed token and runs `purge`, which redirects (`303`) to `dest` with `?done=...` merged into its query string.
+
 ## Show a row's history
 
 `Admin(history=read)` adds a **History** link to each row's edit page and a page at `/<model>/<key>/history`. `read` is an `async` function `(target_type, target_id, limit)` returning the newest [`AuditEntry`](https://hinoki.caspel.dev/dev/admin-customize.md#add-a-mutating-action) records of that row first, from wherever your `audit=` sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the `view` grant on the row and answers `404` otherwise, or when no `history=` is set:
@@ -18863,7 +19216,13 @@ The foreign key to the parent is set by the admin and is never read from the for
 admin.Inline(Review, fields=("body",), fk="author_id")
 ```
 
-One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows; edit the others on the child model's own list. Inlines do not nest, and `fields` takes the child's own columns, without its primary key or many-to-many fields.
+One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows (`limit=50`, configurable from `1` to `50`); edit the others on the child model's own list. Pass `readonly=True` to view child rows on the parent's edit page without edit inputs, blank add rows, delete checkboxes or hidden row keys (forged inline fields on a `POST` are refused, and a read-only inline is omitted on the add page):
+
+```python
+admin.Inline(AccessLog, fields=("ip_address", "created_at"), readonly=True, limit=10)
+```
+
+Inlines do not nest, and `fields` takes the child's own columns, without its primary key or many-to-many fields.
 
 ## Replace the HTML or the stylesheet
 

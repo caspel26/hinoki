@@ -301,8 +301,8 @@
           <h1 id="parsers-and-renderers">Parsers and renderers<a class="headerlink" href="#parsers-and-renderers" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></span>
-            <span>4 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>5 min read</span>
           </p>
           
         </header>
@@ -958,6 +958,26 @@ type). Negotiation and the OpenAPI document use <code>media_type</code>.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.renderers.Renderer.can_render" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">can_render</span>
+
+
+<a href="#hinoki.renderers.Renderer.can_render" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">can_render</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether this renderer can serialize <code>value</code> (default: <code>True</code>).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.renderers.Renderer.render" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">render</span>
 
@@ -1257,6 +1277,138 @@ unless <code>allow_json=True</code> is passed explicitly.</p>
 
 
 
+<h2 id="hinoki.renderers.RedirectRenderer" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.renderers.RedirectRenderer</span>
+
+
+<a href="#hinoki.renderers.RedirectRenderer" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">RedirectRenderer</span><span class="p">(</span>
+    <span class="n">location</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">LocationFactory</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">media_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">307</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="n">ResponseHeaders</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">allow_external</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.renderers.Renderer" href="#hinoki.renderers.Renderer">Renderer</a></code></p>
+
+
+
+        <p>Answer with an HTTP redirect (307 by default) instead of a rendered body.</p>
+<p>Pass <code>RedirectRenderer(location, status=307)</code> to <code>on_not_acceptable=</code> on
+a route to redirect any unmatched <code>Accept</code> header instead of answering
+406, or include <code>RedirectRenderer(location, media_type="text/html")</code> in
+<code>renderers=</code> so a matching <code>Accept</code> header negotiates the redirect.</p>
+<p><code>location</code> is a URL string or a callable <code>(value, request) -&gt; str</code>.
+Targets are validated with the same rules as <code>http.Redirect</code>: only
+relative references are allowed unless <code>allow_external=True</code> is passed,
+and spaces, backslashes and control characters are always refused.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.renderers.RedirectRenderer.is_static" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">is_static</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.renderers.RedirectRenderer.is_static" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">is_static</span><span class="p">:</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether <code>location</code> is a fixed string that needs no handler result.</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.renderers.RedirectRenderer.resolve_location" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">resolve_location</span>
+
+
+<a href="#hinoki.renderers.RedirectRenderer.resolve_location" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">resolve_location</span><span class="p">(</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Compute and validate the <code>Location</code> target for this request.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.renderers.RedirectRenderer.redirect_headers" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">redirect_headers</span>
+
+
+<a href="#hinoki.renderers.RedirectRenderer.redirect_headers" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">redirect_headers</span><span class="p">(</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">vary</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Encoded redirect headers including <code>Location</code> and optional <code>Vary</code>.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
 <h2 id="hinoki.renderers.XMLRenderer" class="doc doc-heading">
             <span class="doc doc-object-name doc-class-name">hinoki.renderers.XMLRenderer</span>
 
@@ -1331,16 +1483,18 @@ the root element and the list item.</p>
             <ul><li><a href="#hinoki.parsers.Parser">Parser</a></li><li><a href="#hinoki.parsers.JSONParser">JSONParser</a>
             <ul><li><a href="#hinoki.parsers.JSONParser.prepare">prepare</a></li></ul>
           </li><li><a href="#hinoki.parsers.FormParser">FormParser</a></li><li><a href="#hinoki.parsers.MultiPartParser">MultiPartParser</a></li><li><a href="#hinoki.parsers.TextParser">TextParser</a></li><li><a href="#hinoki.parsers.BytesParser">BytesParser</a></li><li><a href="#hinoki.parsers.XMLParser">XMLParser</a></li><li><a href="#hinoki.parsers.Parsed">Parsed</a></li><li><a href="#hinoki.errors.InvalidBody">InvalidBody</a></li><li><a href="#hinoki.http.UploadedFile">UploadedFile</a></li><li><a href="#hinoki.renderers.Renderer">Renderer</a>
-            <ul><li><a href="#hinoki.renderers.Renderer.media_type">media_type</a></li><li><a href="#hinoki.renderers.Renderer.consumes_objects">consumes_objects</a></li><li><a href="#hinoki.renderers.Renderer.content_type">content_type</a></li><li><a href="#hinoki.renderers.Renderer.render">render</a></li><li><a href="#hinoki.renderers.Renderer.response_headers">response_headers</a></li></ul>
+            <ul><li><a href="#hinoki.renderers.Renderer.media_type">media_type</a></li><li><a href="#hinoki.renderers.Renderer.consumes_objects">consumes_objects</a></li><li><a href="#hinoki.renderers.Renderer.content_type">content_type</a></li><li><a href="#hinoki.renderers.Renderer.can_render">can_render</a></li><li><a href="#hinoki.renderers.Renderer.render">render</a></li><li><a href="#hinoki.renderers.Renderer.response_headers">response_headers</a></li></ul>
           </li><li><a href="#hinoki.renderers.JSONRenderer">JSONRenderer</a>
             <ul><li><a href="#hinoki.renderers.JSONRenderer.prepare">prepare</a></li></ul>
-          </li><li><a href="#hinoki.renderers.HTMLRenderer">HTMLRenderer</a></li><li><a href="#hinoki.renderers.TextRenderer">TextRenderer</a></li><li><a href="#hinoki.renderers.BytesRenderer">BytesRenderer</a></li><li><a href="#hinoki.renderers.XMLRenderer">XMLRenderer</a></li></ul>
+          </li><li><a href="#hinoki.renderers.HTMLRenderer">HTMLRenderer</a></li><li><a href="#hinoki.renderers.TextRenderer">TextRenderer</a></li><li><a href="#hinoki.renderers.BytesRenderer">BytesRenderer</a></li><li><a href="#hinoki.renderers.RedirectRenderer">RedirectRenderer</a>
+            <ul><li><a href="#hinoki.renderers.RedirectRenderer.is_static">is_static</a></li><li><a href="#hinoki.renderers.RedirectRenderer.resolve_location">resolve_location</a></li><li><a href="#hinoki.renderers.RedirectRenderer.redirect_headers">redirect_headers</a></li></ul>
+          </li><li><a href="#hinoki.renderers.XMLRenderer">XMLRenderer</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/codecs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

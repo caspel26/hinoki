@@ -553,8 +553,8 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:41:06 UTC">December 13, 2026</span></span>
-            <span>25 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>26 min read</span>
           </p>
           
         </header>
@@ -659,6 +659,7 @@ allow: GET
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">XML</span><span class="p">,</span> <span class="n">Form</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">UploadedFile</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.parsers</span><span class="w"> </span><span class="kn">import</span> <span class="n">MultiPartParser</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Coerce</span>
 </code></pre></div>
 <h2 id="read-with-a-body-httpquery">Read with a body: <code>@http.query</code><a class="headerlink" href="#read-with-a-body-httpquery" title="Permanent link">&para;</a></h2>
 <p><code>QUERY</code> is the HTTP method for a read whose input does not fit a query string: it is safe and idempotent like <code>GET</code>, and carries a body like <code>POST</code>.</p>
@@ -695,7 +696,7 @@ allow: GET
     <span class="n">locale</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"accept-language"</span><span class="p">,</span> <span class="s2">"en"</span><span class="p">)[:</span><span class="mi">35</span><span class="p">]</span>
     <span class="k">return</span> <span class="n">InvoiceLabel</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">,</span> <span class="n">locale</span><span class="o">=</span><span class="n">locale</span><span class="p">)</span>
 </code></pre></div>
-<p>Request path, query and body values are validated before the handler runs; a <code>Schema</code> body uses <code>Schema.validate()</code> and reports nested field errors with its parameter prefix. Discriminated request variants belong in a wrapper <code>Schema</code> field (<code>Annotated[Cat | Dog, Field(discriminator="kind")]</code>); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in <code>Query[...]</code>, <a href="#form-bodies"><code>Form[...]</code></a> and <a href="#xml-bodies"><code>XML[...]</code></a>.</p>
+<p>Request path, query and body values are validated before the handler runs; a <code>Schema</code> body uses <code>Schema.validate()</code> and reports nested field errors with its parameter prefix. Discriminated request variants belong in a wrapper <code>Schema</code> field (<code>Annotated[Cat | Dog, Field(discriminator="kind")]</code>); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in <code>Query[...]</code>, <a href="#form-bodies"><code>Form[...]</code></a>, <a href="#xml-bodies"><code>XML[...]</code></a> and <a href="#read-loose-query-parameters">lax query parameters</a>.</p>
 <p>Return a <code>Schema</code> built from the row: <code>InvoiceOut.from_model(row)</code> or <code>InvoiceOut.from_models(rows)</code> (<a href="../model-schemas/">model schemas</a>). A returned <code>dict</code> or <code>Model</code> where a <code>Schema</code> is declared is a <code>500 internal_error</code> (<a href="#the-response-is-checked-against-the-annotation">the response check</a>). Use a wrapper <code>Schema</code> for a discriminated response union too; bare union return annotations are rejected by OpenAPI generation.</p>
 <h2 id="query-strings-as-a-schema">Query strings as a Schema<a class="headerlink" href="#query-strings-as-a-schema" title="Permanent link">&para;</a></h2>
 <p><code>Query[...]</code> reads a whole query string into a <code>Schema</code>, for any method:</p>
@@ -737,6 +738,43 @@ allow: GET
 <li>A path parameter takes neither <code>| None</code> nor <code>Field(...)</code>: nothing would enforce it. The path and query parameters of a <a href="../websockets/">WebSocket</a> route take no <code>Field(...)</code> either; validate inside the handler.</li>
 <li>OpenAPI describes the constraints on the parameter. On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a>, a route with a <code>Field(...)</code> on a query parameter, even one with only a <code>description</code>, is served by the Python pipeline (<code>hinoki routes --lanes</code> shows <code>constrained_query_parameter</code>).</li>
 </ul>
+<h3 id="read-loose-query-parameters">Read loose query parameters<a class="headerlink" href="#read-loose-query-parameters" title="Permanent link">&para;</a></h3>
+<p>Query parameters are strict by default: <code>?limit=+5</code> and <code>?paid=yes</code> are <code>422</code>. <code>query_coerce=Coerce.LAX</code> (<code>from hinoki.schema import Coerce</code>) reads the bare <code>int</code>, <code>float</code>, <code>bool</code> and <code>UUID</code> query parameters of an action with the rules of a <a href="../schema-validation/#read-loose-input-coercelax">lax <code>Schema</code></a>. A <code>RouteGroup</code>, an <code>API</code> class and <code>Hinoki(...)</code> take the option too; the nearest scope wins (route, then group or class, then application), and <code>query_coerce=Coerce.STRICT</code> on an action keeps it strict inside a lax group.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
+<span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/legacy"</span><span class="p">,</span> <span class="n">query_coerce</span><span class="o">=</span><span class="n">Coerce</span><span class="o">.</span><span class="n">LAX</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">legacy_invoices</span><span class="p">(</span>
+    <span class="n">paid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">100</span><span class="p">)]</span> <span class="o">=</span> <span class="mi">20</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">InvoiceOut</span><span class="p">]:</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">all</span><span class="p">()</span> <span class="k">if</span> <span class="n">paid</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="n">paid</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">InvoiceOut</span><span class="o">.</span><span class="n">from_models</span><span class="p">(</span><span class="k">await</span> <span class="n">rows</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">))</span>  <span class="c1"># ?paid=YES&amp;limit=%2B5</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Declared</th>
+<th>Also accepted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>int</code></td>
+<td>an optional <code>+</code> sign and surrounding spaces: <code>%205%20</code>, <code>%2B5</code></td>
+</tr>
+<tr>
+<td><code>float</code></td>
+<td>an optional <code>+</code> sign, surrounding spaces and an exponent: <code>%2B1.5</code>, <code>1e3</code></td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td><code>true</code>, <code>false</code>, <code>yes</code>, <code>no</code>, <code>on</code>, <code>off</code>, <code>t</code>, <code>f</code>, <code>y</code>, <code>n</code>, <code>1</code>, <code>0</code> in any case, surrounding spaces trimmed</td>
+</tr>
+<tr>
+<td><code>UUID</code></td>
+<td>any form of UUID text: plain hex, braces, <code>urn:uuid:</code>, upper case, surrounding spaces</td>
+</tr>
+</tbody>
+</table>
+<p>Anything else is refused as in strict mode, with the same problem: <code>5.0</code>, <code>1_000</code> and <code>0x1</code> for an <code>int</code>, <code>2</code> for a <code>bool</code>, <code>nan</code> and <code>inf</code> for a <code>float</code>. <code>Field(...)</code> constraints run on the converted value. <code>str</code> parameters, path parameters and <code>Query[...]</code> schemas (which follow their own <code>Schema</code> config) are not affected. On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a> a lax action is served by the Python pipeline (<code>hinoki routes --lanes</code> shows <code>lax_query_parameter</code>).</p>
 <h3 id="refuse-specific-query-keys">Refuse specific query keys<a class="headerlink" href="#refuse-specific-query-keys" title="Permanent link">&para;</a></h3>
 <p>Unknown query keys are ignored, except the ones named in <code>forbidden_query=</code>: each one present answers <code>422 validation_error</code> with an <code>extra_forbidden</code> problem under its name. A <code>RouteGroup</code> or an <code>API</code> class takes the option too, and an action adds its own names to theirs.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
@@ -987,7 +1025,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
           
           
             <ul><li><a href="#declare-an-action">Declare an action</a></li><li><a href="#turn-off-head">Turn off HEAD</a></li><li><a href="#read-with-a-body-httpquery">Read with a body: @http.query</a></li><li><a href="#bind-request-values">Bind request values</a></li><li><a href="#query-strings-as-a-schema">Query strings as a Schema</a></li><li><a href="#optional-and-constrained-query-parameters">Optional and constrained query parameters</a>
-            <ul><li><a href="#refuse-specific-query-keys">Refuse specific query keys</a></li></ul>
+            <ul><li><a href="#read-loose-query-parameters">Read loose query parameters</a></li><li><a href="#refuse-specific-query-keys">Refuse specific query keys</a></li></ul>
           </li><li><a href="#form-bodies">Form bodies</a></li><li><a href="#xml-bodies">XML bodies</a></li><li><a href="#upload-files">Upload files</a></li><li><a href="#responses">Responses</a>
             <ul><li><a href="#rate-limit-an-action">Rate limit an action</a></li><li><a href="#the-response-is-checked-against-the-annotation">The response is checked against the annotation</a></li><li><a href="#answer-several-statuses">Answer several statuses</a></li></ul>
           </li><li><a href="#see-also">See also</a></li></ul>
@@ -996,7 +1034,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:41:06 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

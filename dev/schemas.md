@@ -229,6 +229,29 @@ document marks the schema `additionalProperties: true`.
 `SchemaConfig(coerce=Coerce.LAX)` reads loose input (`"5"` as `5`, `"yes"` as
 `True`); see [read loose input](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax).
 
+`SchemaConfig(datetime_utc="Z", datetime_precision="ms")` and
+`Field(datetime_utc=..., datetime_precision=...)` override the application's
+datetime wire format for one schema or one field (nearest wins: field over
+schema over `ResponseSettings`). Both `Schema.dump()` and HTTP JSON responses
+follow the override while OpenAPI keeps `format: "date-time"`:
+
+```python
+from datetime import datetime
+from typing import Annotated
+
+from hinoki.schema import Field, Schema, SchemaConfig
+
+
+class AuditEvent(Schema, config=SchemaConfig(datetime_utc="Z")):
+    recorded_at: datetime
+    expires_at: Annotated[
+        datetime, Field(datetime_utc="+00:00", datetime_precision="ms")
+    ]
+```
+
+Fields that are not `datetime`, `time` (`datetime_precision` only), or a
+container/nested `Schema` refuse these options with `RegistrationError`.
+
 ## Generic schemas
 
 ```python
