@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -17,11 +18,13 @@ from typing import TYPE_CHECKING, TypeVar, cast
 from hinoki import core
 from hinoki.auth import BaseAuth, Caller, Credentials
 from hinoki.blocking import call_hook
+from hinoki.cache import CacheError
 from hinoki.db import Database, DatabaseModule, numbered_placeholders
 from hinoki.errors import APIError, Unauthorized
 from hinoki.fields import Secret, SecretInput, secret_keys
 from hinoki.http.response import set_cookie
 from hinoki.modules import Module, ModuleContext, Resource
+from hinoki.redis import MAX_PREFIX, Redis, RedisModule
 from hinoki.utils import utc_now
 
 if TYPE_CHECKING:
@@ -33,6 +36,55 @@ MAX_SESSION_BYTES = 16 * 1024
 MAX_COOKIE_TOKEN_BYTES = 128
 MAX_SUBJECT_BYTES = 255
 MIN_CSRF_SECRET_BYTES = 32
+REDIS_REVOKE_BATCH = 500
+# One session is a Redis hash: d data, c/e/i/l created, expires, idle expiry and
+# last seen (microseconds), u subject, k the subject's index key. A revoked token
+# leaves a tombstone until its absolute expiry, so a request that loaded it earlier
+# cannot save it back. The index key is a set of the subject's token digests.
+REDIS_SAVE_SCRIPT = b"""
+if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
+local old = redis.call('HGET', KEYS[1], 'k')
+if old and old ~= ARGV[10] then redis.call('SREM', old, ARGV[1]) end
+redis.call('DEL', KEYS[1])
+redis.call('HSET', KEYS[1], 'd', ARGV[2], 'c', ARGV[3], 'e', ARGV[4],
+  'i', ARGV[5], 'l', ARGV[6])
+if ARGV[9] == '1' then
+  redis.call('HSET', KEYS[1], 'u', ARGV[8], 'k', ARGV[10])
+  redis.call('SADD', ARGV[10], ARGV[1])
+  if redis.call('PTTL', ARGV[10]) < tonumber(ARGV[7]) then
+    redis.call('PEXPIRE', ARGV[10], ARGV[7])
+  end
+end
+redis.call('PEXPIRE', KEYS[1], ARGV[7])
+return 1
+"""
+REDIS_DELETE_SCRIPT = b"""
+local e = redis.call('HGET', KEYS[1], 'e')
+if not e then return 0 end
+local k = redis.call('HGET', KEYS[1], 'k')
+if k then redis.call('SREM', k, ARGV[1]) end
+redis.call('DEL', KEYS[1])
+local px = math.floor((tonumber(e) - tonumber(ARGV[2])) / 1000)
+if px < 1 then px = 1 end
+redis.call('SET', KEYS[2], '1', 'PX', px)
+return 1
+"""
+REDIS_DELETE_SUBJECT_SCRIPT = b"""
+local members = redis.call('SPOP', ARGV[1], tonumber(ARGV[5]))
+local revoked = 0
+for _, h in ipairs(members) do
+  local key = ARGV[3] .. h
+  local e = redis.call('HGET', key, 'e')
+  if e then
+    redis.call('DEL', key)
+    local px = math.floor((tonumber(e) - tonumber(ARGV[2])) / 1000)
+    if px < 1 then px = 1 end
+    redis.call('SET', ARGV[4] .. h, '1', 'PX', px)
+    revoked = revoked + 1
+  end
+end
+return {revoked, #members}
+"""
 MYSQL_SESSION_UPSERT = (
     "INSERT INTO hinoki_sessions (token_hash, data, created_at, expires_at, "
     "idle_expires_at, last_seen_at, subject) VALUES (?, ?, ?, ?, ?, ?, ?) "
@@ -370,6 +422,156 @@ class DatabaseSessionStore(SessionStore):
         )
 
 
+class RedisSessionStore(SessionStore):
+    """Shared store in Redis: every worker and host sees the same sessions.
+
+    Each session is a hash that Redis expires at the earlier of its absolute and
+    idle expiry, so ``purge_expired`` has nothing to do and returns 0. Saves,
+    revocations and ``delete_by_subject`` are one Lua script each, atomic across
+    workers. A revoked token cannot be saved back (``SessionUnavailable``), as in
+    the other stores. Any Redis failure raises ``SessionUnavailable`` (503): a
+    session store never fails open, because an unreadable session cannot be told
+    from an anonymous visitor.
+
+    The store uses the worker's ``Redis``: pass one, or install ``RedisModule``
+    and ``SessionModule`` binds it for the lifespan. Keys start with ``prefix``
+    (``<prefix>:s:`` sessions, ``<prefix>:r:`` revoked tokens, ``<prefix>:u:`` the
+    per-subject index); a subject is hashed in the key."""
+
+    def __init__(
+        self, redis: Redis | None = None, *, prefix: str = "hinoki:sessions"
+    ) -> None:
+        if not prefix or len(prefix) > MAX_PREFIX or not prefix.isprintable():
+            raise ValueError("prefix must be 1 to 128 printable characters")
+        self._redis = redis
+        self._configured_redis = redis is not None
+        self.prefix = prefix
+
+    @property
+    def redis(self) -> Redis:
+        if self._redis is None:
+            raise SessionUnavailable("RedisSessionStore has no Redis")
+        return self._redis
+
+    def bind(self, redis: Redis) -> None:
+        if self._configured_redis:
+            return
+        if self._redis is not None and self._redis is not redis:
+            raise RuntimeError("a RedisSessionStore serves one worker at a time")
+        self._redis = redis
+
+    def unbind(self) -> None:
+        if not self._configured_redis:
+            self._redis = None
+
+    def _session_key(self, token_hash: str) -> str:
+        return f"{self.prefix}:s:{token_hash}"
+
+    def _revoked_key(self, token_hash: str) -> str:
+        return f"{self.prefix}:r:{token_hash}"
+
+    def _subject_key(self, subject: str) -> str:
+        return f"{self.prefix}:u:{core.sha256_hex(subject)}"
+
+    async def _call[R](self, operation: Awaitable[R], op: str) -> R:
+        try:
+            return await self.redis.run(operation, op)
+        except CacheError:
+            raise SessionUnavailable from None
+
+    async def _script(
+        self, script: bytes, op: str, keys: Sequence[str], *args: str | int | bytes
+    ) -> object:
+        native = self.redis.cache._native
+        return await self._call(
+            native.eval_script(
+                script,
+                [key.encode() for key in keys],
+                [arg if isinstance(arg, bytes) else str(arg).encode() for arg in args],
+            ),
+            op,
+        )
+
+    async def load(self, token_hash: str) -> SessionRecord | None:
+        native = self.redis.cache._native
+        flat = await self._call(
+            native.get_hash(self._session_key(token_hash)), "session_load"
+        )
+        if not flat:
+            return None
+        fields = dict(zip(flat[::2], flat[1::2], strict=False))
+        try:
+            subject = fields.get(b"u")
+            return SessionRecord(
+                core.decode_json(fields[b"d"]),
+                _from_us(int(fields[b"c"])),
+                _from_us(int(fields[b"e"])),
+                _from_us(int(fields[b"i"])),
+                _from_us(int(fields[b"l"])),
+                None if subject is None else subject.decode(),
+            )
+        except (KeyError, ValueError, TypeError):
+            raise SessionUnavailable("stored session data is invalid") from None
+
+    async def save(self, token_hash: str, record: SessionRecord) -> None:
+        remaining = min(record.expires_at, record.idle_expires_at) - utc_now()
+        lifetime_ms = max(1, math.ceil(remaining / timedelta(milliseconds=1)))
+        subject = record.subject
+        saved = await self._script(
+            REDIS_SAVE_SCRIPT,
+            "session_save",
+            (self._session_key(token_hash), self._revoked_key(token_hash)),
+            token_hash,
+            core.encode_json(record.data),
+            _to_us(record.created_at),
+            _to_us(record.expires_at),
+            _to_us(record.idle_expires_at),
+            _to_us(record.last_seen_at),
+            lifetime_ms,
+            subject or "",
+            "0" if subject is None else "1",
+            "" if subject is None else self._subject_key(subject),
+        )
+        if saved != 1:
+            raise SessionUnavailable("a revoked session cannot be restored")
+
+    async def delete(self, token_hash: str) -> None:
+        await self._script(
+            REDIS_DELETE_SCRIPT,
+            "session_delete",
+            (self._session_key(token_hash), self._revoked_key(token_hash)),
+            token_hash,
+            _to_us(utc_now()),
+        )
+
+    async def delete_by_subject(self, subject: str) -> int:
+        total = 0
+        while True:
+            reply = await self._script(
+                REDIS_DELETE_SUBJECT_SCRIPT,
+                "session_delete_subject",
+                (),
+                self._subject_key(subject),
+                _to_us(utc_now()),
+                f"{self.prefix}:s:",
+                f"{self.prefix}:r:",
+                REDIS_REVOKE_BATCH,
+            )
+            match reply:
+                case [int(revoked), int(popped)]:
+                    total += revoked
+                    if popped < REDIS_REVOKE_BATCH:
+                        return total
+                case _:
+                    raise SessionUnavailable("unexpected Redis reply")
+
+    async def purge_expired(
+        self,
+        now: datetime | None = None,  # noqa: ARG002 - the protocol's signature
+    ) -> int:
+        return 0  # Redis expires sessions itself
+
+
 async def _session_db[T](operation: Awaitable[T]) -> T:
     try:
         return await operation
@@ -603,11 +805,11 @@ class SessionModule(Module):
             )
         self.store = store
         self.settings = settings
-        requirements = (
-            (DatabaseModule,)
-            if isinstance(store, DatabaseSessionStore) and store._database is None
-            else ()
-        )
+        requirements: tuple[type[Module], ...] = ()
+        if isinstance(store, DatabaseSessionStore) and store._database is None:
+            requirements = (DatabaseModule,)
+        elif isinstance(store, RedisSessionStore) and store._redis is None:
+            requirements = (RedisModule,)
         object.__setattr__(self, "requires", requirements)
 
     @asynccontextmanager
@@ -618,6 +820,9 @@ class SessionModule(Module):
         bound = database_store is not None and not database_store._configured_database
         if database_store is not None and bound:
             database_store.bind(ctx.get(Database))
+        redis_store = self.store if isinstance(self.store, RedisSessionStore) else None
+        if redis_store is not None:
+            redis_store.bind(ctx.get(Redis))
         try:
             ctx.provide(SessionStore, self.store)
             if type(self.store) is not SessionStore:
@@ -627,6 +832,8 @@ class SessionModule(Module):
         finally:
             if bound and database_store is not None:
                 database_store.unbind()
+            if redis_store is not None:
+                redis_store.unbind()
 
 
 def migrations_path() -> Path:
@@ -668,6 +875,7 @@ class SessionAuth(BaseAuth[T]):
 __all__ = [
     "DatabaseSessionStore",
     "MemorySessionStore",
+    "RedisSessionStore",
     "Session",
     "SessionAuth",
     "SessionCapacityExceeded",

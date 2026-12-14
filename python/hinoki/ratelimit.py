@@ -27,11 +27,12 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, TypeVar, Unpack
 
 from hinoki import core
 from hinoki.db import Database
 from hinoki.errors import TooManyRequests
+from hinoki.redis import MAX_PREFIX, Redis
 
 if TYPE_CHECKING:
     from hinoki.auth import Caller
@@ -125,7 +126,21 @@ class MemoryLimits:
             return self._cell[0]
 
 
-Storage = DatabaseLimits | MemoryLimits
+@dataclass(frozen=True, slots=True)
+class RedisLimits:
+    """Buckets in the worker's ``Redis`` (``RedisModule``), shared by every worker
+    and host. One script advances a bucket atomically and Redis expires it, so
+    there is no row cap and no sweep. Keys start with ``prefix`` and hold only a
+    hash of the key. ``timeout`` (seconds, at most 5) bounds one check, the wait
+    for a connection included. Redis down or closed is a storage failure: the
+    limiter's ``on_error`` decides. A restart or failover of Redis that loses data
+    forgets the buckets, which admits a fresh burst."""
+
+    prefix: str = "hinoki:rl:"
+    timeout: float = 0.5
+
+
+Storage = DatabaseLimits | MemoryLimits | RedisLimits
 
 
 def _whole(value: object, name: str, low: int, high: int | None = None) -> int:
@@ -135,19 +150,27 @@ def _whole(value: object, name: str, low: int, high: int | None = None) -> int:
     return value
 
 
+def _check_timeout(timeout: object) -> None:
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, int | float)
+        or not MIN_TIMEOUT <= timeout <= MAX_TIMEOUT
+    ):
+        raise ValueError("timeout must be from 0.001 to 5 seconds")
+
+
 def _check_storage(storage: Storage) -> None:
+    if isinstance(storage, RedisLimits):
+        if not storage.prefix or len(storage.prefix) > MAX_PREFIX:
+            raise ValueError("prefix must be 1 to 128 characters")
+        _check_timeout(storage.timeout)
+        return
     _whole(storage.max_rows, "max_rows", 1, MAX_ROWS)
     _whole(storage.sweep_every, "sweep_every", 1, MAX_U32)
     if isinstance(storage, DatabaseLimits):
         if not TABLE.fullmatch(storage.table):
             raise ValueError("table must be a lowercase identifier of at most 63 chars")
-        timeout = storage.timeout
-        if (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, int | float)
-            or not MIN_TIMEOUT <= timeout <= MAX_TIMEOUT
-        ):
-            raise ValueError("timeout must be from 0.001 to 5 seconds")
+        _check_timeout(storage.timeout)
 
 
 def _check_callable(value: object, name: str) -> None:
@@ -283,6 +306,10 @@ class RateLimit:
         storage = self.storage
         if isinstance(storage, MemoryLimits):
             return self._bind(0, None, storage.limiter)
+        if isinstance(storage, RedisLimits):
+            redis = context.resource(Redis)
+            redis.bind_loop()
+            return self._bind(id(redis), redis, lambda: self._redis(redis, storage))
         engine = context.resource(Database).engine
         return self._bind(id(engine), engine, lambda: self._database(engine, storage))
 
@@ -296,7 +323,7 @@ class RateLimit:
             limiter = make()
             if self._metrics is not None:
                 limiter.attach_metrics(self._metrics)
-            # The strong reference to the engine keeps its id from being reused.
+            # The strong reference to the engine or pool keeps its id from being reused.
             self._limiters[ident] = (owner, limiter)
             return limiter
 
@@ -308,6 +335,12 @@ class RateLimit:
             storage.max_rows,
             round(storage.timeout * 1000),
             storage.sweep_every,
+        )
+
+    @staticmethod
+    def _redis(redis: Redis, storage: RedisLimits) -> core.RateLimiter:
+        return core.RateLimiter.redis(
+            redis.cache._native, storage.prefix, round(storage.timeout * 1000)
         )
 
     def _target(self, context: RateLimitContext) -> tuple[int, str | None]:
@@ -395,10 +428,49 @@ class RateLimit:
             raise self.refusal(decision)
 
 
+class RateLimitOptions(TypedDict, total=False):
+    """The ``RateLimit`` keyword options other than ``storage``."""
+
+    key: KeySource
+    tenant: Tenant | None
+    cost: int
+    scope: str | None
+    unknown_factor: int
+    headers: bool
+    on_error: Literal["closed", "open"]
+    clock: Callable[[], datetime] | None
+
+
+class RedisRateLimit(RateLimit):
+    """``RateLimit`` counted in the worker's ``Redis`` (``RedisModule``): at most
+    ``limit`` requests per ``window`` seconds for one key, shared by every worker
+    and host. The options, the decision, the headers and the metrics are those of
+    ``RateLimit``; ``storage`` takes ``RedisLimits``.
+
+        @http.post("/auth/login", rate_limit=RedisRateLimit(5, 60, on_error="open"))
+
+    ``on_error="closed"`` (the default) answers 503 while Redis is unreachable,
+    slow or closed; ``"open"`` admits the request and counts it as failed open.
+    Redis recovers by itself: the next check after Redis answers counts again."""
+
+    def __init__(
+        self,
+        limit: int,
+        window: float,
+        *,
+        storage: RedisLimits | None = None,
+        **options: Unpack[RateLimitOptions],
+    ) -> None:
+        super().__init__(limit, window, storage=storage or RedisLimits(), **options)
+
+
 __all__ = [
     "DatabaseLimits",
     "MemoryLimits",
     "RateLimit",
     "RateLimitContext",
+    "RateLimitOptions",
     "RateLimitPolicy",
+    "RedisLimits",
+    "RedisRateLimit",
 ]
