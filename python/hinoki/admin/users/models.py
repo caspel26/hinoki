@@ -21,6 +21,7 @@ class AdminUser(Model, table="hinoki_admin_users"):
     last_login: datetime | None = None
     sessions: ClassVar["Related[list[AdminSession]]"]
     grants: ClassVar["Related[list[AdminGrant]]"]
+    recovery_codes: ClassVar["Related[list[AdminRecoveryCode]]"]
 
     def __repr__(self) -> str:
         """Without the password hash, so a traceback or a log line never carries it."""
@@ -43,6 +44,59 @@ class AdminSession(Model, table="hinoki_admin_sessions"):
     # SHA-256 of the user's password hash when the session opened: a changed
     # password, even one made while a sign-in was in flight, ends the session.
     fingerprint: str = field(default="", max_length=64)
+
+
+@db.indexed("user_id")
+class AdminPendingSession(Model, table="hinoki_admin_pending_sessions"):
+    """A password-only sign-in that owes a second factor (``mfa``) or must set one
+    up first (``enroll``). It lives in its own table, so no admin route that reads
+    ``AdminSession`` can ever accept it; it reaches the second-factor pages and
+    sign-out only, and ends after ``admin.mfa_pending_minutes``."""
+
+    id: UUID = pk(default_factory=uuid4)
+    token_hash: str = field(unique=True, max_length=64)
+    user_id: UUID = foreign_key(
+        AdminUser, on_delete=OnDelete.CASCADE, related_name="pending_sessions"
+    )
+    kind: str = field(max_length=8)
+    created_at: datetime = field(default_factory=utc_now)
+    expires_at: datetime = field(default_factory=utc_now)
+    fingerprint: str = field(default="", max_length=64)
+
+
+class AdminMfa(Model, table="hinoki_admin_mfa"):
+    """A user's second factor: one TOTP secret, encrypted with a versioned key of
+    ``admin.mfa_keys`` (never stored in clear), pending until a first code confirms
+    it. ``last_step`` is the newest time step already accepted, which is how a
+    replayed code is refused whichever worker receives it."""
+
+    id: UUID = pk(default_factory=uuid4)
+    user_id: UUID = foreign_key(
+        AdminUser, on_delete=OnDelete.CASCADE, related_name="mfa_row", unique=True
+    )
+    secret: str = field(max_length=512)  # v1.<key id>.<AES-256-GCM sealed secret>
+    key_id: str = field(max_length=32)  # the key that sealed it, for rotation
+    status: str = field(default="pending", max_length=8)  # pending or active
+    expires_at: datetime | None = None  # a pending secret is void after this
+    last_step: int = 0
+    created_at: datetime = field(default_factory=utc_now)
+    confirmed_at: datetime | None = None
+
+    def __repr__(self) -> str:
+        return f"AdminMfa(user_id={self.user_id}, status={self.status!r})"
+
+
+@db.indexed("user_id")
+class AdminRecoveryCode(Model, table="hinoki_admin_recovery_codes"):
+    """One single-use recovery code, kept as a SHA-256 digest bound to its user. A
+    code is spent by one conditional update of ``used_at``."""
+
+    id: UUID = pk(default_factory=uuid4)
+    user_id: UUID = foreign_key(
+        AdminUser, on_delete=OnDelete.CASCADE, related_name="recovery_codes"
+    )
+    code_hash: str = field(max_length=64)
+    used_at: datetime | None = None
 
 
 @db.indexed("user_id")

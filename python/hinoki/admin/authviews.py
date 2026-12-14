@@ -9,6 +9,7 @@ from hinoki.admin.csrf import FIELD, cookie_header
 from hinoki.admin.site import SECURITY_HEADERS
 from hinoki.admin.templates import Raw, escape
 from hinoki.admin.users.auth import end_cookie, session_cookie
+from hinoki.admin.users.models import AdminUser
 from hinoki.admin.users.service import AdminUserError
 from hinoki.api import API
 from hinoki.auth import Caller
@@ -25,9 +26,18 @@ WRONG = "Wrong username or password."
 SIGN_IN = "!sign-in"  # the CSRF subject before sign-in; no username can be this
 
 
-def field(admin: Admin, name: str, label: str, kind: str, autocomplete: str) -> Raw:
+def field(
+    admin: Admin,
+    name: str,
+    label: str,
+    kind: str,
+    autocomplete: str,
+    *,
+    required: bool = True,
+) -> Raw:
     control = Raw(
-        f'<input id="f-{name}" name="{name}" type="{kind}" required '
+        f'<input id="f-{name}" name="{name}" type="{kind}"'
+        f"{' required' if required else ''} "
         f'autocomplete="{autocomplete}" maxlength="{MAX_NAME}">'
     )
     return admin.templates.render(
@@ -47,8 +57,10 @@ def page(  # noqa: PLR0913 - one value per part of the page
     problem: str = "",
     links: str = "",
     status: int = 200,
+    cookies: tuple[tuple[str, str], ...] = (),
 ) -> Response:
-    """A small card page; its CSRF token is for ``subject``."""
+    """A small card page; its CSRF token is for ``subject``. ``cookies`` are extra
+    ``set-cookie`` headers (a session opened by the action that shows this page)."""
     token, fresh = admin.csrf.issue(request, subject)
     t = admin.templates
     html = t.render(
@@ -67,7 +79,7 @@ def page(  # noqa: PLR0913 - one value per part of the page
         links=Raw(links),
         submit=submit,
     )
-    headers = list(SECURITY_HEADERS)
+    headers = [*SECURITY_HEADERS, *cookies]
     if fresh:
         headers.append(
             cookie_header(
@@ -136,6 +148,9 @@ async def login_submit(self: API, request: Request) -> Response:
     previous = session_of(admin, request)
     if previous:
         await accounts.close_session(previous)  # a new sign-in never reuses a token
+    owed = await accounts.mfa.after_password(user)
+    if owed != "full":
+        return await restricted_sign_in(admin, request, user, owed)
     token = await accounts.open_session(user, request.headers.get("user-agent", ""))
     cookie = session_cookie(
         token,
@@ -145,6 +160,24 @@ async def login_submit(self: API, request: Request) -> Response:
         name=admin.session_cookie,
     )
     return redirect(admin.href(), cookie)
+
+
+async def restricted_sign_in(
+    admin: Admin, request: Request, user: AdminUser, owed: str
+) -> Response:
+    """A correct password that still owes a second factor opens only a short-lived
+    pending sign-in: the code challenge, or the setup the admin requires."""
+    accounts = admin.accounts
+    token = await accounts.open_pending(user, owed)
+    cookie = session_cookie(
+        token,
+        admin.base,
+        seconds=accounts.settings.mfa_pending_minutes * 60,
+        secure=secure(admin, request),
+        name=admin.session_cookie,
+    )
+    where = "/mfa/challenge" if owed == "mfa" else "/mfa"
+    return redirect(admin.href(where), cookie)
 
 
 async def logout(self: API, request: Request, principal: Caller[Any]) -> Response:
@@ -197,7 +230,11 @@ def password_page(
         ],
         submit="Change password",
         problem=problem,
-        links=f'<a class="hn-btn" href="{escape(admin.href())}">Cancel</a>',
+        links=(
+            f'<a class="hn-btn" href="{escape(admin.href())}">Cancel</a>'
+            f'<a class="hn-btn" href="{escape(admin.href("/mfa"))}">'
+            "Two-factor authentication</a>"
+        ),
         status=status,
     )
 

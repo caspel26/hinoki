@@ -30,6 +30,7 @@ mod links;
 mod mail;
 mod mailtemplate;
 mod metrics;
+mod mfa;
 mod migrations;
 mod modelrows;
 mod naming;
@@ -280,6 +281,10 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(crypto::csrf_mac, m)?)?;
     m.add_function(wrap_pyfunction!(crypto::csrf_mint, m)?)?;
     m.add_function(wrap_pyfunction!(crypto::csrf_verify, m)?)?;
+    m.add_function(wrap_pyfunction!(mfa::totp_code, m)?)?;
+    m.add_function(wrap_pyfunction!(mfa::totp_match, m)?)?;
+    m.add_function(wrap_pyfunction!(mfa::aead_seal, m)?)?;
+    m.add_function(wrap_pyfunction!(mfa::aead_open, m)?)?;
     m.add_function(wrap_pyfunction!(web::encode_header, m)?)?;
     m.add_function(wrap_pyfunction!(web::checked_headers, m)?)?;
     m.add_function(wrap_pyfunction!(web::set_cookie_header, m)?)?;

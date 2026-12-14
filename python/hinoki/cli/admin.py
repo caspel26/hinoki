@@ -1,9 +1,10 @@
-"""``hinoki admin create-superuser|set-password``: the admin's own users from a shell.
+"""``hinoki admin`` commands: the admin's own users and their second factor.
 
 The first superuser is made here; every other user is created from the admin
 itself. Passwords are read without echo from a terminal, or one line from stdin with
 ``--password-stdin``: never from the command line, which other users of the machine
-can read in the process list.
+can read in the process list. ``mfa-reencrypt`` moves every stored TOTP secret to the
+newest key of ``admin.mfa_keys``; ``mfa-reset`` turns a user's second factor off.
 """
 
 from __future__ import annotations
@@ -48,11 +49,24 @@ def add_arguments(commands: _SubParsersAction[ArgumentParser]) -> None:
             action="store_true",
             help="read the password from one line of standard input",
         )
-        sub.add_argument(
-            "--database",
-            help=f"connection URL; prefer {URL_VARIABLE} or the app's database "
-            "setting, which keep a password out of the process list",
-        )
+        add_database(sub)
+    reencrypt = actions.add_parser(
+        "mfa-reencrypt", help="encrypt every TOTP secret with the newest key"
+    )
+    add_database(reencrypt)
+    reset = actions.add_parser(
+        "mfa-reset", help="turn off a user's second factor and end their sessions"
+    )
+    reset.add_argument("username")
+    add_database(reset)
+
+
+def add_database(sub: ArgumentParser) -> None:
+    sub.add_argument(
+        "--database",
+        help=f"connection URL; prefer {URL_VARIABLE} or the app's database "
+        "setting, which keep a password out of the process list",
+    )
 
 
 def read_password(args: Namespace) -> str:
@@ -85,7 +99,26 @@ async def set_password(accounts: AdminAccounts, args: Namespace) -> str:
     return f"changed the password of {user.username} and ended their sessions"
 
 
-ACTIONS = {"create-superuser": create_superuser, "set-password": set_password}
+async def mfa_reencrypt(accounts: AdminAccounts, _args: Namespace) -> str:
+    moved, current = await accounts.mfa.reencrypt()
+    return f"re-encrypted {moved} secret(s); {current} now use the newest key"
+
+
+async def mfa_reset(accounts: AdminAccounts, args: Namespace) -> str:
+    user = await AdminUser.aget_or_none(username=args.username.strip().lower())
+    if user is None:
+        raise AdminUserError(f"There is no user named {args.username!r}.")
+    await accounts.mfa.reset(user)
+    await accounts.revoke_sessions(user)
+    return f"turned off two-factor authentication of {user.username}"
+
+
+ACTIONS = {
+    "create-superuser": create_superuser,
+    "set-password": set_password,
+    "mfa-reencrypt": mfa_reencrypt,
+    "mfa-reset": mfa_reset,
+}
 
 
 async def run_action(
