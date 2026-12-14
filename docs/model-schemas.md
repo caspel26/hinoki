@@ -12,6 +12,7 @@ A `Schema` can take its fields and constraints from a `Model` with
 `@derive(Model, ...)`. Response handlers convert rows explicitly with
 `from_model`.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/schemas.py
 from hinoki import Schema
@@ -60,6 +61,7 @@ second `@derive`. (`exclude=()` selects every column.)
 A subclass inherits its base's fields; `only` and `exclude` cannot remove them.
 A derivation that would leave out a column the base declares fails closed:
 
+<!-- doctest: skip reason="fragment: derive is defined outside this block" -->
 ```python
 @derive(Invoice, only=("reference",))  # RegistrationError: inherited field 'id'
 class ReferenceOnly(InvoiceOut): ...
@@ -72,6 +74,7 @@ widens the inherited columns is allowed.
 
 Return a `Schema`, never a `Model`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from uuid import UUID

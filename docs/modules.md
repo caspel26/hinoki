@@ -38,6 +38,7 @@ class Passwords(Module):
 Install it on the application. The rules come from `hinoki.toml`, so the call
 names only what is specific to this app:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -68,6 +69,7 @@ The value is reachable from:
 | A management command | `context.get(PasswordHasher)`, with `requires = (Passwords,)` |
 | A rate-limit policy | `context.resource(PasswordHasher)` |
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/commands.py
 from argparse import ArgumentParser, Namespace
@@ -184,6 +186,7 @@ warming a cache, logging the build or flushing a counter, list functions on the
 application instead of writing a module (`ProjectSettings` here declares a
 `database` field, so the database module is installed):
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 import logging

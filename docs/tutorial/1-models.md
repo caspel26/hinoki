@@ -31,6 +31,7 @@ class Member(Model):
 
 The tasks app belongs to a member through a foreign key:
 
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 ```python
 # tracker/apps/tasks/models.py
 from datetime import datetime

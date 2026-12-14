@@ -121,6 +121,7 @@ on <http://127.0.0.1:8000/health>, with its documentation at `/docs`.
 
 `sqlite` and `postgresql` add one field to `notes/settings.py`:
 
+<!-- doctest: skip reason="fragment: settings is defined outside this block" -->
 ```python
 class ProjectSettings(settings.AppSettings, prefix="NOTES_", dotenv=".env"):
     database: settings.DatabaseSettings

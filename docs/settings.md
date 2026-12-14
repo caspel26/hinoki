@@ -191,6 +191,7 @@ resolve from the current directory, so start the server from the project root.
 Load the class yourself when module code needs a typed value before the
 application exists:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki

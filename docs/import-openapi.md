@@ -47,6 +47,7 @@ legacy_api/hinoki-import.json manifest: spec hash, file hashes, names, renames, 
 
 For `GET /idps/{idp-id}` (`operationId: get_idp`, tag `identity`, a bearer scheme at the root, a `page` query parameter and a 404 that shares the `Error` component) it writes:
 
+<!-- doctest: skip reason="fragment: RouteGroup is defined outside this block" -->
 ```python
 # legacy_api/api/identity.py
 identity = RouteGroup(tags=("identity",), access=security.bearer_access)
@@ -62,6 +63,7 @@ async def get_idp(idp_id: UUID, query: http.Query[schemas.GetIdpQuery]) -> schem
     raise NotImplementedError("get_idp")
 ```
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # legacy_api/schemas.py
 class Idp(Schema):
@@ -77,6 +79,7 @@ class GetIdpQuery(Schema):
     page: Annotated[int, Field(ge=1)] | Unset = UNSET
 ```
 
+<!-- doctest: skip reason="fragment: define is defined outside this block" -->
 ```python
 # legacy_api/errors.py
 Http404 = define(
@@ -87,6 +90,7 @@ contract = ErrorContract(body=schemas.Error, code_field="code")
 
 Every operation keeps its `operation_id=` exactly as written in the document (a string literal, never an identifier), so `operationId` survives even when the Python function had to be renamed. Write methods (`post`, `put`, `patch`, `delete`) get `atomic=True`. Wire it up like any route list:
 
+<!-- doctest: skip reason="imports legacy_api, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import Hinoki
 from legacy_api import errors

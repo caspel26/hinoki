@@ -28,6 +28,7 @@ class TrackerSettings(settings.AppSettings, prefix="TRACKER_"):
 `main.py` declares the application at module level. It names no route, event
 handler, middleware or rule, because `Hinoki()` reads them from `hinoki.toml`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/main.py
 from hinoki import Hinoki
@@ -146,6 +147,7 @@ The tests of the Tracker need no environment variable: the fixture in
 into a SQLite file in a temporary directory, creates the members Ann and Ben and
 builds the application with `create_app(settings)` around that file:
 
+<!-- doctest: skip reason="fragment: pytest is defined outside this block" -->
 ```python
 # tracker_tests/conftest.py (excerpt)
 @pytest.fixture
@@ -166,6 +168,7 @@ async def world(tmp_path: Path) -> AsyncIterator[World]:
 Operations need no HTTP, so test them directly. Then drive the whole stack with
 the in-process client:
 
+<!-- doctest: skip reason="fragment: World is defined outside this block" -->
 ```python
 # tracker_tests/trackerapitest.py (excerpt)
 async def test_completing_twice_is_a_conflict_and_done_tasks_are_kept(

@@ -16,6 +16,7 @@ disk. The handler returns the object; the status, the headers and the source of
 the body are fixed at that point, so access, validation, rate limits, errors and
 the request timeout all happen before the first byte.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/exports.py
 from collections.abc import AsyncIterator
@@ -66,6 +67,7 @@ annotation that allows it answers `500`, and the stream is closed.
 
 ## `EventStream` and `Event`
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/events.py
 from collections.abc import AsyncIterator
@@ -109,6 +111,7 @@ proxies do not close the connection; the default is `execution.sse_keepalive`
 
 ## `File`
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/downloads.py
 from pathlib import Path
@@ -271,6 +274,7 @@ when asked; see [compress responses](compression.md).
 `ASGIClient.stream()` gives the head and the pieces as they are sent, and leaving
 the block simulates a disconnect:
 
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 ```python
 async with ASGIClient(app) as client:
     async with client.stream("GET", "/notes/events", token="t") as reply:

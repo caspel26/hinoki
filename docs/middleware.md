@@ -30,6 +30,7 @@ Declare it on an action, or for the whole application. `middleware=` on
 `Hinoki(...)` is the explicit form; a project lists it in `hinoki.toml`
 instead ([below](#declaring-middleware-in-hinokitoml)):
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki, Schema, http
@@ -62,6 +63,7 @@ Tracker example does this with one middleware that adds a version header
 listed on line 4 of its
 [`hinoki.toml`](https://github.com/caspel26/hinoki/blob/main/examples/tracker/hinoki.toml)).
 
+<!-- doctest: skip reason="fragment: Tenant is defined outside this block" -->
 ```python
 # shop/middleware.py
 tenant = Tenant()
@@ -102,6 +104,7 @@ metrics label), lower-case `headers`, the raw `query` string, `client`,
 `headers` is a read-only mapping, so authentication and the action see the
 headers the client sent.
 
+<!-- doctest: skip reason="fragment: Middleware is defined outside this block" -->
 ```python
 class Forge(Middleware):
     async def __call__(self, request: MiddlewareRequest, call_next: Next) -> Response:

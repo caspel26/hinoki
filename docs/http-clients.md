@@ -66,6 +66,7 @@ Handler parameters are resolved by type, so a client that handlers should
 receive needs a class of its own. This keeps handlers free of globals, lets each
 application build the client from its settings, and lets tests install a fake:
 
+<!-- doctest: continue -->
 ```python
 class Billing(HTTPClient):
     pass
@@ -103,6 +104,7 @@ Give a client an `error=` to turn both kinds of failure into one application
 exception, as an argument (`HTTPClient(base_url=..., error=BillingUnavailable)`)
 or as a class keyword, and map single statuses per call:
 
+<!-- doctest: continue -->
 ```python
 class BillingUnavailable(Exception):
     pass
@@ -214,6 +216,7 @@ resolve URLs and validate headers exactly as real ones do.
 
 `ClientResponse.headers` keeps the last value of a repeated header. `ClientResponse.header_items` lists every header in wire order with repeats kept, so several `Set-Cookie` headers are all there:
 
+<!-- doctest: skip reason="fragment: client is defined outside this block" -->
 ```python
 res = await client.aget("https://api.example.com/login", host="tenant.example.test")
 cookies = [value for name, value in res.header_items if name == "set-cookie"]
@@ -227,6 +230,7 @@ A fake client accepts the same `host=` (recorded as a `host` header and passed t
 no socket: it answers from registered routes or an in-memory `Hinoki` app. Give it
 to `ClientsModule` in place of the real one:
 
+<!-- doctest: skip reason="fragment: Billing is defined outside this block" -->
 ```python
 from hinoki.http.clients import ClientsModule, FakeReply
 

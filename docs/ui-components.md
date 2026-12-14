@@ -43,6 +43,7 @@ class Card(ui.Component):
 </article>
 ```
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 # in a handler that returns a ui.Page
 ui.Page(
@@ -70,6 +71,7 @@ Assign `template` as a class attribute without an annotation. Use inline text, a
 
 A class template can branch on its field values, for example:
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 class Status(ui.Component):
     template = (
@@ -91,6 +93,7 @@ the class. For example, put `<b>{{ label }}</b>` in
 `templates/components/LedgerValue.html` and use this component with
 `ui.PageRenderer(templates="templates")`:
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 class LedgerValue(ui.Component):
     label: str
@@ -116,6 +119,7 @@ A value is rendered as text this way: `None` (an optional field) is empty, a `bo
 
 A value whose type does not match its field is a `ValidationError` when the component is built, with the field's path, as for any `Schema`; in a handler that is a `500`:
 
+<!-- doctest: skip reason="fragment: Progress is defined outside this block" -->
 ```python
 Progress(label="Packed", value="sixty")
 # ValidationError: details=[ErrorDetail(path='value', code='type', message=...)]
@@ -139,6 +143,7 @@ A subclass of `ui.Component` without a `template` is an abstract base: it is nev
 
 A component class needs no decorator. It is a `Schema`, so it is keyword-only and frozen, validated when it is built, understood by mypy and the IDE, and it has the `Schema` methods. A subclass adds fields to its base.
 
+<!-- doctest: skip reason="fragment: Progress is defined outside this block" -->
 ```python
 Progress(label="Packed", value=60)  # a block
 Progress("Packed", 60)  # TypeError: ... takes 1 positional argument but 3 were given

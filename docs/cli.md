@@ -28,10 +28,11 @@ uv run hinoki migrations apply
 | | `hinoki dev` / `serve` | Run with reload / run for production, on Kiso or Granian; `--interface wsgi` serves a WSGI callable. | [Serve](serving.md) |
 | | `hinoki worker` | Run the persistent background job worker sharing the application's `Module` lifespan (`--queues`, `--concurrency`). | [Jobs](jobs.md) |
 | | `hinoki shell` | Python shell with the app, its settings and models, top-level `await`. | [Shell](shell.md) |
-| Inspect | `hinoki check` | Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-`head=True` actions (`atomic_get_head` in JSON); `--theme PATH` checks one theme directory without a project. | [Inspect](inspect.md#check) |
+| Inspect | `hinoki check` | Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-`head=True` actions (`atomic_get_head` in JSON); `--theme PATH` checks one theme directory without a project; `--suggest` prints the mechanical fixes as a diff and `--fix` applies them. | [Inspect](inspect.md#check) |
 | | `hinoki doctor` | Environment, manifest and app diagnostics. | [Inspect](inspect.md#doctor) |
 | | `hinoki routes` | Every route with its access policy and server lane, why and how to change it; writes or checks a lane snapshot. | [Inspect](inspect.md#routes) |
 | | `hinoki events` | Every event handler in execution order, the event limits and the apps' `events` targets. | [Inspect](inspect.md#events) |
+| | `hinoki explain ID\|CODE` | An error code's meaning, fix and where it is raised, or a journaled request as a timeline; `--as-test` writes a pytest replay with synthetic values. | [Explain](explain.md) |
 | | `hinoki mail check` | Read and check every registered email template against its context. | [Email templates](email-templates.md#checked-at-startup) |
 | | `hinoki mail preview NAME` | Render one registered email template from a sample or a JSON context, without sending. | [Email templates](email-templates.md#preview) |
 | | `hinoki settings` | Effective settings and their sources, secrets redacted. | [Inspect](inspect.md#settings) |
@@ -44,6 +45,7 @@ uv run hinoki migrations apply
 | | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](#admin) |
 | Integrate | `hinoki import openapi SPEC` | Generate a route package from an OpenAPI JSON document; handlers raise `NotImplementedError`. | [Import an OpenAPI document](import-openapi.md) |
 | | `hinoki parity run\|init` | Send one request catalogue to two servers and compare status, headers and body; write a starter catalogue from OpenAPI. | [Compare two servers](parity.md) |
+| | `hinoki diff-contract REF CAND` | Compare two OpenAPI documents (file, URL or `module:app`) and optionally live GET answers; exit 1 on unapproved differences. | [Diff two contracts](diff-contract.md) |
 | | `hinoki mcp` | Serve project context to an AI agent over MCP. | [below](#mcp) |
 | | `hinoki skills list\|install` | Write the optional agent skills. | [below](#skills) |
 | | `hinoki manage [COMMAND]` | Run a command your application defines. | [below](#manage) |
@@ -278,6 +280,7 @@ hinoki db introspect --database sqlite://demo.db
 hinoki db introspect --database "sqlite:///$(pwd)/demo.db"
 ```
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 @db.table("orgs")
 class Org(Model):
@@ -346,7 +349,7 @@ what the server supports), SQLite generated columns from 3.26. See
 uv run hinoki mcp
 ```
 
-The development server uses MCP over stdio. It accepts `--rules`, repeatable `--package`, repeatable `--models`, and `--waivers` with the same target meanings as `check`. `--rules` defaults to the application's rules and `--package` to the package that contains it, as for [`hinoki check`](inspect.md#check). `--requests PATH` names the file the `recent_requests` tool reads (default `.hinoki/requests.jsonl`; see `server.recent_requests`). `--scenarios off|read|write` controls whether `run_scenario` is registered: `read` allows GET, HEAD, OPTIONS and QUERY; `write` allows every supported method. Scenarios start the real app, run handlers and lifespan hooks, and may write data even for a GET. Keep the tool server owner-controlled and point the app at a disposable database.
+The development server uses MCP over stdio. It accepts `--rules`, repeatable `--package`, repeatable `--models`, and `--waivers` with the same target meanings as `check`. `--rules` defaults to the application's rules and `--package` to the package that contains it, as for [`hinoki check`](inspect.md#check). `--requests PATH` names the file the `recent_requests` tool reads (default `.hinoki/requests.jsonl`; see `server.recent_requests`). `--scenarios off|read|write` controls whether `run_scenario` is registered: `read` allows GET, HEAD, OPTIONS and QUERY; `write` allows every supported method. Scenarios start the real app, run handlers and lifespan hooks, and may write data even for a GET. Keep the tool server owner-controlled and point the app at a disposable database. `--tests` registers `run_tests`, which runs pytest in a child process and returns only the failures; it executes your test code, so enable it only yourself.
 
 The development MCP is separate from application MCP, which is mounted with `expose_as_mcp` and an explicit action allowlist. See the [development MCP guide](dev-mcp.md) for tool inputs and results.
 
