@@ -21,6 +21,14 @@
     options:
       show_if_no_docstring: true
 
+::: hinoki.tagmeta.TagMetadata
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.tagmeta.ExternalDocs
+    options:
+      show_if_no_docstring: true
+
 ::: hinoki.routing.Route
     options:
       show_if_no_docstring: true
