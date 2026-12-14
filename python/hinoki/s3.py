@@ -14,35 +14,102 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import ipaddress
-import math
-import re
-import threading
-from collections.abc import AsyncIterator, Coroutine, Mapping
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Coroutine, Iterator, Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Self
-from urllib.parse import quote, unquote, urlsplit
+from typing import BinaryIO, Literal, Self, TypedDict, Unpack
+from urllib.parse import unquote
 
 from hinoki import context, core
 from hinoki.blocking import refuse_event_loop, run_sync
-from hinoki.core import ClientResponseTooLargeError, HTTPClientError
-from hinoki.fields import Secret
 from hinoki.http.clients import ClientResponse, HTTPClient, Retry, Timeouts
 from hinoki.http.response import Response
 from hinoki.http.stream import Stream
 from hinoki.parsers import UploadedFile
-from hinoki.settings import MetricsSettings, Settings
+from hinoki.s3_credentials import (
+    AssumeRoleCredentialProvider,
+    ContainerCredentialProvider,
+    CredentialProvider,
+    Credentials,
+    DefaultCredentialChain,
+    EnvCredentialProvider,
+    IMDSv2CredentialProvider,
+    ProfileCredentialProvider,
+    StaticCredentialProvider,
+    WebIdentityCredentialProvider,
+)
+from hinoki.s3_helpers import (
+    STATUS_NOT_FOUND,
+    STATUS_RANGE,
+    _check_s3_key,
+    _check_xml_error_body,
+    _Chunk,
+    _complete_multipart_xml,
+    _content_md5,
+    _copy_headers,
+    _create_bucket_xml,
+    _delete_objects_xml,
+    _LoopThread,
+    _parse_buckets,
+    _parse_copy_result,
+    _parse_delete_result,
+    _parse_head_object,
+    _parse_list_objects,
+    _parse_list_parts,
+    _parse_list_versions,
+    _parse_tagging,
+    _presign_post_parts,
+    _put_headers,
+    _raise_for_status,
+    _sha256_b64,
+    _tagging_xml,
+    _total_size,
+    _valid_rest_chunk,
+    _validate_tags,
+    _verify_checksum_header,
+    _versioning_xml,
+)
+from hinoki.s3_retry import RetryPolicy, run_with_retry
+from hinoki.s3_signing import _build_target, _service_target, _Signer, _Target
+from hinoki.s3_types import (
+    MAX_PART_BYTES,
+    MIN_CHUNK_BYTES,
+    MIN_PART_BYTES,
+    BucketInfo,
+    CompletedMultipartUpload,
+    CompletedPart,
+    CopyOptions,
+    CopyResult,
+    DeletedObject,
+    DeleteError,
+    DeleteResult,
+    ListObjectsPage,
+    ListPartsPage,
+    ListVersionsPage,
+    MultipartUpload,
+    ObjectMetadata,
+    ObjectSummary,
+    ObjectVersion,
+    PartInfo,
+    PresignedPost,
+    PresignedURL,
+    PresignPostOptions,
+    PutOptions,
+    S3Settings,
+    _check_bucket,
+    _check_region,
+    _parse_xml,
+    _validate_header_value,
+    _xml_str,
+)
 from hinoki.storage import (
-    DEFAULT_MAX_FILE_BYTES,
     FileStorage,
     FileTooLarge,
     StorageAccessDenied,
     StorageError,
     StorageUnavailable,
     StoredFile,
-    StoredFileNotFound,
-    _check_key,
     _download_headers,
     _file_parts,
     _max_size,
@@ -51,413 +118,127 @@ from hinoki.storage import (
     _whole,
 )
 
-MAX_PRESIGN_SECONDS = 7 * 24 * 3600
-MAX_DURATION_SECONDS = 3600
-MIN_CHUNK_BYTES = 64 * 1024
-MAX_CHUNK_BYTES = 64 * 1024 * 1024
-MAX_OBJECT_BYTES = 2**31
-MAX_FILENAME_BYTES = 255
-SERVICE = "s3"
-ALGORITHM = "AWS4-HMAC-SHA256"
-UNSIGNED = "UNSIGNED-PAYLOAD"
-BUCKET_PATTERN = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z")
-REGION_PATTERN = re.compile(r"[a-z0-9-]{2,32}\Z")
-PREFIX_PATTERN = re.compile(r"([a-z0-9_-]+/)*\Z")
-CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)\Z")
-STATUS_DENIED = frozenset({401, 403})
-STATUS_BUSY = frozenset({408, 429})
-HTTP_SERVER_ERROR = 500
-HTTP_OK_LIMIT = 300
-STATUS_PARTIAL = 206
-STATUS_NOT_FOUND = 404
-STATUS_RANGE = 416
-_ASCII_SPACE = 0x20
-_ASCII_DEL = 0x7F
-_NUMERIC_FIELDS = (
-    "max_file_bytes",
-    "chunk_bytes",
-    "max_connections",
-    "retries",
-    "connect_timeout",
-    "timeout",
-    "presign_default_seconds",
-    "presign_max_seconds",
-)
+MAX_DELETE_BATCH = 1000
+MAX_PART_NUMBER = 10000
+STREAM_READ_BYTES = 64 * 1024
+CONTROL_PLANE_MAX_BYTES = 8 * 1024 * 1024
+MAX_LIST_PAGES = 10000
 
 
-def _has_space_or_control(value: str) -> bool:
-    return any(
-        ch.isspace() or ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in value
-    )
-
-
-def _validate_secret(secret: Secret, name: str) -> None:
-    raw = secret.reveal()
-    if not raw:
-        raise ValueError(f"{name} must not be empty")
-    if _has_space_or_control(raw):
-        raise ValueError(f"{name} must not contain whitespace or control characters")
-
-
-def _is_ip_literal(hostname: str) -> bool:
-    try:
-        ipaddress.ip_address(hostname)
-    except ValueError:
-        return False
-    return True
-
-
-class S3Settings(Settings):
-    """Where and how to reach an S3-compatible bucket.
-
-    ``endpoint`` is the base URL of a compatible server (MinIO); without it the
-    AWS endpoint of ``region`` is used. ``path_style`` defaults to on when an
-    ``endpoint`` is set. A plain ``http`` endpoint is accepted only on the
-    loopback unless ``allow_insecure`` is set. The credentials are secrets: read
-    them from the environment or ``*_FILE``. ``prefix`` is prepended to every
-    object name (lowercase segments ending in ``/``). Durations are seconds,
-    more than 0 and at most 3600; ``timeout`` bounds one whole request.
-    ``presign_default_seconds`` must not exceed ``presign_max_seconds``, which
-    is at most 604800 (7 days).
-    """
-
-    bucket: str
-    access_key_id: Secret
-    secret_access_key: Secret
-    region: str = "us-east-1"
-    endpoint: str | None = None
-    session_token: Secret | None = None
-    path_style: bool | None = None
-    allow_insecure: bool = False
-    prefix: str = ""
-    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES
-    chunk_bytes: int = 1024 * 1024
-    connect_timeout: float = 5.0
-    timeout: float = 30.0
-    retries: int = 2
-    max_connections: int = 16
-    presign_default_seconds: int = 900
-    presign_max_seconds: int = 3600
-
-    def validate(self) -> None:
-        if not BUCKET_PATTERN.match(self.bucket):
-            raise ValueError("bucket must be a valid S3 bucket name")
-        if not REGION_PATTERN.match(self.region):
-            raise ValueError("region must be a valid region name")
-        if not PREFIX_PATTERN.match(self.prefix):
-            raise ValueError("prefix must be lowercase segments ending in '/'")
-        _validate_secret(self.access_key_id, "access_key_id")
-        _validate_secret(self.secret_access_key, "secret_access_key")
-        if self.session_token is not None:
-            _validate_secret(self.session_token, "session_token")
-        self.validate_endpoint()
-        self.validate_ranges()
-
-    def validate_endpoint(self) -> None:
-        if self.endpoint is None:
-            return
-        parts = urlsplit(self.endpoint)
-        if parts.scheme not in {"http", "https"} or not parts.hostname:
-            raise ValueError("endpoint must be an http or https URL")
-        if "@" in parts.netloc or parts.query or parts.fragment:
-            raise ValueError("endpoint must not carry credentials or a query")
-        try:
-            port = parts.port
-        except ValueError as error:
-            raise ValueError("endpoint port is invalid") from error
-        if port is not None and port == 0:
-            raise ValueError("endpoint port must be 1 to 65535")
-        if parts.path not in {"", "/"}:
-            raise ValueError("endpoint must not have a path")
-        if _is_ip_literal(parts.hostname) and self.path_style is False:
-            raise ValueError("path_style=False cannot be used with an IP endpoint")
-        if (
-            parts.scheme == "http"
-            and not self.allow_insecure
-            and not MetricsSettings.on_loopback(parts.hostname)
-        ):
-            raise ValueError("an http endpoint off the loopback needs allow_insecure")
-
-    def validate_ranges(self) -> None:
-        self._reject_bools()
-        if not 0 <= self.max_file_bytes <= MAX_OBJECT_BYTES:
-            raise ValueError(f"max_file_bytes must be 0 to {MAX_OBJECT_BYTES}")
-        if not MIN_CHUNK_BYTES <= self.chunk_bytes <= MAX_CHUNK_BYTES:
-            raise ValueError(
-                f"chunk_bytes must be {MIN_CHUNK_BYTES} to {MAX_CHUNK_BYTES}"
-            )
-        if not 1 <= self.max_connections <= 64:  # noqa: PLR2004
-            raise ValueError("max_connections must be 1 to 64")
-        if not 1 <= self.retries <= 5:  # noqa: PLR2004
-            raise ValueError("retries must be 1 to 5")
-        for name in ("connect_timeout", "timeout"):
-            value = getattr(self, name)
-            if not math.isfinite(value) or not 0 < value <= MAX_DURATION_SECONDS:
-                raise ValueError(
-                    f"{name} must be more than 0 and at most {MAX_DURATION_SECONDS}"
-                )
-        if self.timeout < self.connect_timeout:
-            raise ValueError("timeout must be at least connect_timeout")
-        self.validate_presign()
-
-    def _reject_bools(self) -> None:
-        for name in _NUMERIC_FIELDS:
-            if isinstance(getattr(self, name), bool):
-                raise ValueError(f"{name} must not be a boolean")
-
-    def validate_presign(self) -> None:
-        if not 1 <= self.presign_max_seconds <= MAX_PRESIGN_SECONDS:
-            raise ValueError(f"presign_max_seconds must be 1 to {MAX_PRESIGN_SECONDS}")
-        if not 1 <= self.presign_default_seconds <= self.presign_max_seconds:
-            raise ValueError("presign_default_seconds must be 1 to presign_max_seconds")
+class _SendOptions(TypedDict, total=False):
+    body: bytes
+    headers: Mapping[str, str] | None
+    query: Sequence[tuple[str, str]]
+    limit: int | None
+    idempotent: bool
+    too_large_is_unavailable: bool
+    signing_region: str | None
 
 
 @dataclass(frozen=True, slots=True)
-class PresignedURL:
-    """A time-limited URL for one object. The URL is a credential: it is hidden
-    from ``repr``. ``headers`` must be sent with the request, if any."""
-
-    url: str = field(repr=False)
-    method: Literal["GET", "PUT"]
+class _StreamTarget:
     key: str
-    expires_at: datetime
-    headers: Mapping[str, str] = field(default_factory=dict, repr=False)
-
-
-def _hmac(key: bytes, message: str) -> bytes:
-    return bytes.fromhex(core.hmac_sha256_hex(key, message.encode()))
-
-
-def _encode(value: str) -> str:
-    return quote(value, safe="~")
-
-
-def _canonical_query(items: list[tuple[str, str]]) -> str:
-    pairs = sorted((_encode(name), _encode(value)) for name, value in items)
-    return "&".join(f"{name}={value}" for name, value in pairs)
-
-
-def _canonical_headers(headers: Mapping[str, str]) -> tuple[str, str]:
-    pairs = sorted(
-        (name.lower(), " ".join(value.split())) for name, value in headers.items()
-    )
-    block = "".join(f"{name}:{value}\n" for name, value in pairs)
-    return block, ";".join(name for name, _ in pairs)
+    media: str
+    filename: str
+    limit: int
+    part_size: int
+    workers: int
+    options: PutOptions
 
 
 @dataclass(frozen=True, slots=True)
-class _Target:
-    """Where an object lives: scheme, authority and the path before its name."""
-
-    scheme: str
-    host: str
-    base_path: str
-
-    def path(self, name: str) -> str:
-        return quote(f"{self.base_path}{name}", safe="/~")
-
-    def url(self, name: str) -> str:
-        return f"{self.scheme}://{self.host}{self.path(name)}"
-
-
-def _endpoint_host(scheme: str, hostname: str, port: int | None) -> str:
-    host = hostname.lower()
-    if ":" in host:
-        host = f"[{host}]"
-    default_port = 443 if scheme == "https" else 80
-    if port is None or port == default_port:
-        return host
-    return f"{host}:{port}"
+class _StreamState:
+    upload_id: str
+    part_num: int
+    in_flight: set[asyncio.Task[CompletedPart]]
+    completed_parts: list[CompletedPart]
+    total: int
+    digest: str
 
 
 def _target(settings: S3Settings) -> _Target:
-    path_style = settings.path_style
-    if path_style is None:
-        path_style = settings.endpoint is not None
-    if settings.endpoint is not None:
-        parts = urlsplit(settings.endpoint)
-        scheme = parts.scheme
-        host = _endpoint_host(scheme, parts.hostname or "", parts.port)
-    else:
-        scheme, host = "https", f"s3.{settings.region}.amazonaws.com"
-        if "." in settings.bucket:
-            path_style = True  # a dotted name breaks the wildcard certificate
-    if path_style:
-        return _Target(scheme, host, f"/{settings.bucket}/")
-    return _Target(scheme, f"{settings.bucket}.{host}", "/")
+    return _build_target(
+        bucket=settings.bucket,
+        region=settings.region,
+        endpoint=settings.endpoint,
+        path_style=settings.path_style,
+        dualstack=settings.dualstack,
+    )
 
 
-@dataclass(frozen=True, slots=True)
-class _Signer:
-    access_key: Secret
-    secret_key: Secret
-    region: str
-    token: Secret | None = None
-
-    def _signing_key(self, day: str) -> bytes:
-        key = _hmac(b"AWS4" + self.secret_key.reveal().encode(), day)
-        for part in (self.region, SERVICE, "aws4_request"):
-            key = _hmac(key, part)
-        return key
-
-    def _scope(self, day: str) -> str:
-        return f"{day}/{self.region}/{SERVICE}/aws4_request"
-
-    def signature(
-        self,
-        method: str,
-        path: str,
-        query: list[tuple[str, str]],
-        headers: Mapping[str, str],
-        payload_hash: str,
-        stamp: str,
-    ) -> str:
-        block, signed = _canonical_headers(headers)
-        request = "\n".join(
-            (method, path, _canonical_query(query), block, signed, payload_hash)
+def _build_provider(
+    settings: S3Settings,
+    clock: type[datetime],
+) -> CredentialProvider:
+    static: StaticCredentialProvider | None = None
+    if settings.access_key_id is not None and settings.secret_access_key is not None:
+        static = StaticCredentialProvider(
+            settings.access_key_id,
+            settings.secret_access_key,
+            settings.session_token,
         )
-        digest = hashlib.sha256(request.encode()).hexdigest()
-        scope = self._scope(stamp[:8])
-        to_sign = "\n".join((ALGORITHM, stamp, scope, digest))
-        key = self._signing_key(stamp[:8])
-        return core.hmac_sha256_hex(key, to_sign.encode())
-
-    def sign_headers(
-        self,
-        method: str,
-        target: _Target,
-        name: str,
-        headers: Mapping[str, str],
-        payload: bytes,
-        now: datetime,
-    ) -> dict[str, str]:
-        """The request headers plus ``authorization`` and the ``x-amz-*`` ones."""
-        stamp = now.strftime("%Y%m%dT%H%M%SZ")
-        payload_hash = hashlib.sha256(payload).hexdigest()
-        signed = {
-            **headers,
-            "host": target.host,
-            "x-amz-content-sha256": payload_hash,
-            "x-amz-date": stamp,
-        }
-        if self.token is not None:
-            signed["x-amz-security-token"] = self.token.reveal()
-        signature = self.signature(
-            method, target.path(name), [], signed, payload_hash, stamp
-        )
-        _, names = _canonical_headers(signed)
-        credential = f"{self.access_key.reveal()}/{self._scope(stamp[:8])}"
-        signed["authorization"] = (
-            f"{ALGORITHM} Credential={credential}, "
-            f"SignedHeaders={names}, Signature={signature}"
-        )
-        del signed["host"]
-        return signed
-
-    def presign(
-        self,
-        method: str,
-        target: _Target,
-        name: str,
-        headers: Mapping[str, str],
-        expires: int,
-        now: datetime,
-    ) -> str:
-        stamp = now.strftime("%Y%m%dT%H%M%SZ")
-        signed = {**headers, "host": target.host}
-        _, names = _canonical_headers(signed)
-        credential = f"{self.access_key.reveal()}/{self._scope(stamp[:8])}"
-        query = [
-            ("X-Amz-Algorithm", ALGORITHM),
-            ("X-Amz-Credential", credential),
-            ("X-Amz-Date", stamp),
-            ("X-Amz-Expires", str(expires)),
-            ("X-Amz-SignedHeaders", names),
-        ]
-        if self.token is not None:
-            query.append(("X-Amz-Security-Token", self.token.reveal()))
-        signature = self.signature(
-            method, target.path(name), query, signed, UNSIGNED, stamp
-        )
-        query.append(("X-Amz-Signature", signature))
-        return f"{target.url(name)}?{_canonical_query(query)}"
+        if not settings.role_arn:
+            return static
+    return DefaultCredentialChain(
+        static=static,
+        profile=settings.profile,
+        role_arn=settings.role_arn,
+        role_session_name=settings.role_session_name,
+        external_id=settings.external_id,
+        sts_endpoint=settings.sts_endpoint,
+        region=settings.region,
+        use_imds=settings.use_imds,
+        imds_endpoint=settings.imds_endpoint,
+        allow_insecure=settings.allow_insecure,
+        clock=clock,
+    )
 
 
-def _raise_for_status(status: int) -> None:
-    """Map an S3 status to a typed error; the reply body is never read."""
-    if status < HTTP_OK_LIMIT:
+async def _iter_async_source(
+    source: AsyncIterator[bytes] | BinaryIO,
+) -> AsyncIterator[bytes]:
+    if isinstance(source, AsyncIterator):
+        async for chunk in source:
+            if chunk:
+                yield bytes(chunk)
         return
-    if status == STATUS_NOT_FOUND:
-        raise StoredFileNotFound
-    if status in STATUS_DENIED:
-        raise StorageAccessDenied
-    if status in STATUS_BUSY or status >= HTTP_SERVER_ERROR:
-        raise StorageUnavailable
-    raise StorageError
+    while True:
+        chunk = await asyncio.to_thread(source.read, STREAM_READ_BYTES)
+        if not chunk:
+            break
+        yield bytes(chunk)
 
 
-def _header_name(name: str) -> str:
-    return quote(name.encode()[:MAX_FILENAME_BYTES].decode(errors="ignore"), safe="")
+def _iter_sync_source(source: Iterator[bytes] | BinaryIO) -> Iterator[bytes]:
+    if isinstance(source, Iterator) and not hasattr(source, "read"):
+        for chunk in source:
+            if chunk:
+                yield bytes(chunk)
+        return
+    while True:
+        chunk = source.read(STREAM_READ_BYTES)
+        if not chunk:
+            break
+        yield bytes(chunk)
 
 
-class _LoopThread:
-    """Dedicated event loop thread for standalone sync S3FileStorage use."""
+async def _async_from_sync(
+    items: Iterator[bytes] | BinaryIO,
+) -> AsyncIterator[bytes]:
+    for chunk in _iter_sync_source(items):
+        yield chunk
 
-    def __init__(self, shutdown_timeout: float = 5.0) -> None:
-        self.loop = asyncio.new_event_loop()
-        self.ready = threading.Event()
-        self.shutdown_timeout = shutdown_timeout
-        self.thread = threading.Thread(
-            target=self._run, name="hinoki-s3-loop", daemon=True
-        )
 
-    def start(self) -> None:
-        self.thread.start()
-        self.ready.wait()
-
-    def run[T](self, coroutine: Coroutine[object, None, T]) -> T:
-        future = asyncio.run_coroutine_threadsafe(coroutine, self.loop)
-        try:
-            return future.result()
-        except BaseException:
-            future.cancel()
-            raise
-
-    def stop(self) -> None:
-        if not self.thread.is_alive():
+async def _iter_queue(queue: asyncio.Queue[bytes | None]) -> AsyncIterator[bytes]:
+    while True:
+        chunk = await queue.get()
+        if chunk is None:
             return
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(timeout=self.shutdown_timeout)
-
-    def _run(self) -> None:
-        asyncio.set_event_loop(self.loop)
-        self.ready.set()
-        self.loop.run_forever()
-        try:
-            self._cancel_pending()
-        finally:
-            self.loop.close()
-
-    def _cancel_pending(self) -> None:
-        pending = asyncio.all_tasks(self.loop)
-        if pending:
-            for task in pending:
-                task.cancel()
-            self.loop.run_until_complete(
-                asyncio.wait(pending, timeout=self.shutdown_timeout)
-            )
-        self.loop.run_until_complete(self.loop.shutdown_asyncgens())
+        yield chunk
 
 
 class S3FileStorage(FileStorage):
-    """``FileStorage`` over an S3-compatible bucket.
-
-    Create it anywhere (no I/O happens); ``FileStorageModule`` calls ``start()``
-    in each worker, which opens the one ``HTTPClient``. Standalone callers can
-    use ``with S3FileStorage(...) as storage:`` (sync) or ``async with`` (async).
-    ``client`` lets a test pass a fake one. There is no total quota, and ``save``
-    sends the object in one PUT of at most ``max_file_bytes``.
-    """
+    """``FileStorage`` over an S3-compatible bucket with SigV4, multipart and admin."""
 
     def __init__(
         self,
@@ -465,20 +246,42 @@ class S3FileStorage(FileStorage):
         *,
         client: HTTPClient | None = None,
         clock: type[datetime] = datetime,
+        credential_provider: CredentialProvider | None = None,
     ) -> None:
         self.settings = settings
         self.max_file_bytes = settings.max_file_bytes
-        self._signer = _Signer(
-            settings.access_key_id,
-            settings.secret_access_key,
-            settings.region,
-            settings.session_token,
+        self._clock = clock
+        self._provider = (
+            credential_provider
+            if credential_provider is not None
+            else _build_provider(settings, clock)
         )
         self._target = _target(settings)
+        self._service = _service_target(
+            region=settings.region,
+            endpoint=settings.endpoint,
+            dualstack=settings.dualstack,
+        )
+        self._retry = RetryPolicy(
+            max_attempts=settings.retries,
+            base_delay=settings.retry_base_delay,
+            max_delay=settings.retry_max_delay,
+            total_deadline=settings.retry_deadline,
+        )
+        self._signer: _Signer | None = (
+            _Signer(
+                settings.access_key_id,
+                settings.secret_access_key,
+                settings.region,
+                settings.session_token,
+            )
+            if settings.access_key_id is not None
+            and settings.secret_access_key is not None
+            else None
+        )
         self._client = client
         self._owns_client = client is None
         self._loop_thread: _LoopThread | None = None
-        self._clock = clock
 
     def __repr__(self) -> str:
         return f"S3FileStorage(bucket={self.settings.bucket!r})"
@@ -520,7 +323,7 @@ class S3FileStorage(FileStorage):
             timeouts=Timeouts(
                 settings.connect_timeout, settings.timeout, settings.timeout
             ),
-            retry=Retry(attempts=settings.retries),
+            retry=Retry(attempts=1),
             max_per_origin=settings.max_connections,
             max_response_bytes=settings.chunk_bytes + MIN_CHUNK_BYTES,
         )
@@ -553,38 +356,133 @@ class S3FileStorage(FileStorage):
         return self._clock.now(UTC)
 
     def _name(self, key: str) -> str:
-        _check_key(key)
+        _check_s3_key(key)
         return f"{self.settings.prefix}{key}"
+
+    def _signer_from(self, creds: Credentials, *, region: str | None = None) -> _Signer:
+        return _Signer(
+            creds.access_key_id,
+            creds.secret_access_key,
+            self.settings.region if region is None else region,
+            creds.session_token,
+        )
+
+    async def _send(
+        self,
+        method: str,
+        target: _Target,
+        name: str,
+        **opts: Unpack[_SendOptions],
+    ) -> ClientResponse:
+        client = self._client
+        if client is None:
+            raise StorageUnavailable("storage module is not started")
+        body = opts.get("body", b"")
+        headers = opts.get("headers")
+        query = opts.get("query", ())
+        limit = opts.get("limit")
+        idempotent = opts.get("idempotent", False)
+        too_large_is_unavailable = opts.get("too_large_is_unavailable", True)
+        signing_region = opts.get("signing_region")
+        transport_limit = max(limit, MIN_CHUNK_BYTES) if limit is not None else None
+        url = target.url(name, query)
+
+        async def attempt() -> ClientResponse:
+            creds = await self._provider.aresolve(client)
+            signer = self._signer_from(creds, region=signing_region)
+            self._signer = signer
+            signed = signer.sign_headers(
+                method, target, name, headers or {}, body, self._now(), query=query
+            )
+            return await client.arequest(
+                method,
+                url,
+                headers=signed,
+                data=body or None,
+                max_response_bytes=transport_limit,
+            )
+
+        return await run_with_retry(
+            self._retry,
+            method,
+            attempt,
+            idempotent=idempotent,
+            too_large_is_unavailable=too_large_is_unavailable,
+        )
 
     async def _call(
         self,
         method: str,
         key: str,
-        *,
-        body: bytes = b"",
-        headers: Mapping[str, str] | None = None,
-        limit: int | None = None,
+        **opts: Unpack[_SendOptions],
     ) -> ClientResponse:
-        name = self._name(key)
-        client = self._client
-        if client is None:
-            raise StorageUnavailable("storage module is not started")
-        signed = self._signer.sign_headers(
-            method, self._target, name, headers or {}, body, self._now()
+        return await self._send(method, self._target, self._name(key), **opts)
+
+    def _bucket_target(
+        self, bucket: str | None, *, region: str | None = None
+    ) -> _Target:
+        target_bucket = (
+            self.settings.bucket if bucket is None else _check_bucket(bucket)
         )
-        try:
-            transport_limit = max(limit, MIN_CHUNK_BYTES) if limit is not None else None
-            return await client.arequest(
-                method,
-                self._target.url(name),
-                headers=signed,
-                data=body or None,
-                max_response_bytes=transport_limit,
+        effective_region = self.settings.region if region is None else region
+        if (
+            target_bucket == self.settings.bucket
+            and effective_region == self.settings.region
+        ):
+            return self._target
+        return _build_target(
+            bucket=target_bucket,
+            region=effective_region,
+            endpoint=self.settings.endpoint,
+            path_style=self.settings.path_style,
+            dualstack=self.settings.dualstack,
+        )
+
+    # ---- Core FileStorage API ----
+
+    async def aput_object(
+        self,
+        key: str,
+        data: bytes,
+        *,
+        content_type: str | None = None,
+        filename: str | None = None,
+        max_bytes: int | None = None,
+        **options: Unpack[PutOptions],
+    ) -> StoredFile:
+        limit = _max_size(max_bytes, self.max_file_bytes)
+        if len(data) > limit:
+            raise FileTooLarge
+        media = core.normalize_content_type(content_type or "application/octet-stream")
+        shown = filename or ""
+        headers, checksum = _put_headers(media, shown, options, data)
+        reply = await self._call("PUT", key, body=data, headers=headers)
+        _raise_for_status(reply.status)
+        if checksum is not None:
+            _verify_checksum_header(reply.headers, checksum)
+        digest = hashlib.sha256(data).hexdigest()
+        return StoredFile(key, len(data), media, digest, shown)
+
+    def put_object(
+        self,
+        key: str,
+        data: bytes,
+        *,
+        content_type: str | None = None,
+        filename: str | None = None,
+        max_bytes: int | None = None,
+        **options: Unpack[PutOptions],
+    ) -> StoredFile:
+        return self._run_blocking(
+            self.aput_object(
+                key,
+                data,
+                content_type=content_type,
+                filename=filename,
+                max_bytes=max_bytes,
+                **options,
             )
-        except ClientResponseTooLargeError:
-            raise FileTooLarge from None
-        except HTTPClientError:
-            raise StorageUnavailable from None
+        )
 
     async def asave(
         self,
@@ -593,18 +491,34 @@ class S3FileStorage(FileStorage):
         content_type: str | None = None,
         filename: str | None = None,
         max_bytes: int | None = None,
+        **options: Unpack[PutOptions],
     ) -> StoredFile:
         content, media, name = _file_parts(file, content_type, filename)
-        if len(content) > _max_size(max_bytes, self.max_file_bytes):
+        if (
+            len(content) > self.settings.multipart_threshold_bytes
+            and len(content) > self.settings.multipart_part_bytes
+        ):
+            limit = _max_size(max_bytes, self.settings.max_multipart_bytes)
+            if len(content) > limit:
+                raise FileTooLarge
+            return await self.asave_stream(
+                _async_from_sync(iter((content,))),
+                content_type=media,
+                filename=name,
+                max_bytes=limit,
+                **options,
+            )
+        limit = _max_size(max_bytes, self.max_file_bytes)
+        if len(content) > limit:
             raise FileTooLarge
-        key = _new_key()
-        headers = {"content-type": media}
-        if name:
-            headers["x-amz-meta-filename"] = _header_name(name)
-        reply = await self._call("PUT", key, body=content, headers=headers)
-        _raise_for_status(reply.status)
-        digest = hashlib.sha256(content).hexdigest()
-        return StoredFile(key, len(content), media, digest, name)
+        return await self.aput_object(
+            _new_key(),
+            content,
+            content_type=media,
+            filename=name,
+            max_bytes=limit,
+            **options,
+        )
 
     def save(
         self,
@@ -613,10 +527,15 @@ class S3FileStorage(FileStorage):
         content_type: str | None = None,
         filename: str | None = None,
         max_bytes: int | None = None,
+        **options: Unpack[PutOptions],
     ) -> StoredFile:
         return self._run_blocking(
             self.asave(
-                file, content_type=content_type, filename=filename, max_bytes=max_bytes
+                file,
+                content_type=content_type,
+                filename=filename,
+                max_bytes=max_bytes,
+                **options,
             )
         )
 
@@ -627,6 +546,7 @@ class S3FileStorage(FileStorage):
             key,
             headers={"range": f"bytes=0-{limit}"},
             limit=limit + 1,
+            too_large_is_unavailable=False,
         )
         if reply.status == STATUS_RANGE:
             return b""
@@ -649,8 +569,6 @@ class S3FileStorage(FileStorage):
         return self._run_blocking(self.aexists(key))
 
     async def adelete(self, key: str) -> bool:
-        """Whether the object existed. S3 answers 204 either way, so this is a
-        HEAD followed by a DELETE and is not atomic."""
         if not await self.aexists(key):
             return False
         _raise_for_status((await self._call("DELETE", key)).status)
@@ -660,12 +578,9 @@ class S3FileStorage(FileStorage):
         return self._run_blocking(self.adelete(key))
 
     async def _first_chunk(self, key: str, limit: int, chunk: int) -> _Chunk:
-        try:
-            reply = await self._call(
-                "GET", key, headers={"range": f"bytes=0-{chunk - 1}"}, limit=chunk
-            )
-        except FileTooLarge:
-            raise StorageUnavailable from None
+        reply = await self._call(
+            "GET", key, headers={"range": f"bytes=0-{chunk - 1}"}, limit=chunk
+        )
         if reply.status == STATUS_RANGE:
             head = await self._call("HEAD", key)
             _raise_for_status(head.status)
@@ -684,10 +599,7 @@ class S3FileStorage(FileStorage):
             headers = {"range": f"bytes={offset}-{offset + chunk - 1}"}
             if first.etag:
                 headers["if-match"] = first.etag
-            try:
-                reply = await self._call("GET", key, headers=headers, limit=chunk)
-            except FileTooLarge:
-                raise StorageUnavailable from None
+            reply = await self._call("GET", key, headers=headers, limit=chunk)
             _raise_for_status(reply.status)
             if not _valid_rest_chunk(reply, offset, chunk, first.total):
                 raise StorageUnavailable
@@ -701,10 +613,7 @@ class S3FileStorage(FileStorage):
         chunk_bytes: int | None = None,
         max_bytes: int | None = None,
     ) -> AsyncIterator[bytes]:
-        """Yield the object in ranged pieces of at most ``chunk_bytes``; the size
-        limit is checked before the first piece, and a change of the object
-        while streaming fails the stream instead of mixing versions."""
-        limit = _max_size(max_bytes, self.max_file_bytes)
+        limit = _max_size(max_bytes, self.settings.max_multipart_bytes)
         chunk = self._chunk(chunk_bytes)
         first = await self._first_chunk(key, limit, chunk)
         async for piece in self._rest(key, first, chunk):
@@ -723,9 +632,11 @@ class S3FileStorage(FileStorage):
         filename: str | None = None,
         content_type: str | None = None,
         disposition: Literal["attachment", "inline"] = "attachment",
+        max_bytes: int | None = None,
     ) -> Response:
         chunk = self.settings.chunk_bytes
-        first = await self._first_chunk(key, self.max_file_bytes, chunk)
+        limit = _max_size(max_bytes, self.settings.max_multipart_bytes)
+        first = await self._first_chunk(key, limit, chunk)
         shown = filename or unquote(first.headers.get("x-amz-meta-filename", ""))
         stored = core.normalize_content_type(
             first.headers.get("content-type", "application/octet-stream")
@@ -738,9 +649,747 @@ class S3FileStorage(FileStorage):
             length=first.total,
         )
 
-    def presign_get(self, key: str, *, expires: int | None = None) -> PresignedURL:
-        """A URL that reads ``key`` until it expires; no request is made."""
-        return self._presign("GET", key, expires, {})
+    # ---- Multipart Upload & Streaming Upload ----
+
+    async def acreate_multipart_upload(
+        self,
+        key: str,
+        *,
+        content_type: str | None = None,
+        filename: str | None = None,
+        **options: Unpack[PutOptions],
+    ) -> MultipartUpload:
+        media = core.normalize_content_type(content_type or "application/octet-stream")
+        headers, _ = _put_headers(media, filename or "", options)
+        if options.get("checksum_sha256", True):
+            headers["x-amz-checksum-algorithm"] = "SHA256"
+        reply = await self._call(
+            "POST",
+            key,
+            headers=headers,
+            query=(("uploads", ""),),
+            limit=CONTROL_PLANE_MAX_BYTES,
+        )
+        _raise_for_status(reply.status)
+        _check_xml_error_body(reply.body)
+        upload_id = _xml_str(_parse_xml(reply.body), "UploadId")
+        if not upload_id:
+            raise StorageError
+        return MultipartUpload(key=key, upload_id=upload_id)
+
+    def create_multipart_upload(
+        self,
+        key: str,
+        *,
+        content_type: str | None = None,
+        filename: str | None = None,
+        **options: Unpack[PutOptions],
+    ) -> MultipartUpload:
+        return self._run_blocking(
+            self.acreate_multipart_upload(
+                key, content_type=content_type, filename=filename, **options
+            )
+        )
+
+    async def aupload_part(
+        self,
+        key: str,
+        upload_id: str,
+        part_number: int,
+        data: bytes,
+        *,
+        checksum_sha256: bool = True,
+    ) -> CompletedPart:
+        _whole(part_number, "part_number", 1)
+        if part_number > MAX_PART_NUMBER:
+            raise ValueError(f"part_number must be at most {MAX_PART_NUMBER}")
+        headers: dict[str, str] = {}
+        expected_b64: str | None = None
+        if checksum_sha256:
+            expected_b64 = _sha256_b64(data)
+            headers["x-amz-checksum-sha256"] = expected_b64
+        reply = await self._call(
+            "PUT",
+            key,
+            body=data,
+            headers=headers,
+            query=(("partNumber", str(part_number)), ("uploadId", upload_id)),
+        )
+        _raise_for_status(reply.status)
+        if expected_b64 is not None:
+            _verify_checksum_header(reply.headers, expected_b64)
+        etag = reply.headers.get("etag", "")
+        return CompletedPart(part_number, etag, expected_b64)
+
+    def upload_part(
+        self,
+        key: str,
+        upload_id: str,
+        part_number: int,
+        data: bytes,
+        *,
+        checksum_sha256: bool = True,
+    ) -> CompletedPart:
+        return self._run_blocking(
+            self.aupload_part(
+                key, upload_id, part_number, data, checksum_sha256=checksum_sha256
+            )
+        )
+
+    async def acomplete_multipart_upload(
+        self,
+        key: str,
+        upload_id: str,
+        parts: Sequence[CompletedPart],
+    ) -> CompletedMultipartUpload:
+        if not parts:
+            raise ValueError("parts must not be empty")
+        body = _complete_multipart_xml(parts)
+        reply = await self._call(
+            "POST",
+            key,
+            body=body,
+            headers={"content-type": "application/xml"},
+            query=(("uploadId", upload_id),),
+            idempotent=True,
+            limit=CONTROL_PLANE_MAX_BYTES,
+        )
+        _raise_for_status(reply.status)
+        _check_xml_error_body(reply.body)
+        parsed = _parse_xml(reply.body)
+        etag = _xml_str(parsed, "ETag")
+        if not etag:
+            raise StorageError
+        return CompletedMultipartUpload(
+            key=key,
+            etag=etag,
+            version_id=reply.headers.get("x-amz-version-id"),
+            checksum_sha256=reply.headers.get("x-amz-checksum-sha256"),
+        )
+
+    def complete_multipart_upload(
+        self,
+        key: str,
+        upload_id: str,
+        parts: Sequence[CompletedPart],
+    ) -> CompletedMultipartUpload:
+        return self._run_blocking(
+            self.acomplete_multipart_upload(key, upload_id, parts)
+        )
+
+    async def aabort_multipart_upload(self, key: str, upload_id: str) -> None:
+        reply = await self._call("DELETE", key, query=(("uploadId", upload_id),))
+        _raise_for_status(reply.status)
+
+    def abort_multipart_upload(self, key: str, upload_id: str) -> None:
+        self._run_blocking(self.aabort_multipart_upload(key, upload_id))
+
+    async def alist_parts(
+        self,
+        key: str,
+        upload_id: str,
+        *,
+        max_parts: int = 1000,
+        part_number_marker: int | None = None,
+    ) -> ListPartsPage:
+        _whole(max_parts, "max_parts", 1)
+        query: list[tuple[str, str]] = [
+            ("uploadId", upload_id),
+            ("max-parts", str(min(max_parts, 1000))),
+        ]
+        if part_number_marker is not None:
+            query.append(("part-number-marker", str(part_number_marker)))
+        reply = await self._call("GET", key, query=query, limit=CONTROL_PLANE_MAX_BYTES)
+        _raise_for_status(reply.status)
+        return _parse_list_parts(reply.body, key, upload_id)
+
+    def list_parts(
+        self,
+        key: str,
+        upload_id: str,
+        *,
+        max_parts: int = 1000,
+        part_number_marker: int | None = None,
+    ) -> ListPartsPage:
+        return self._run_blocking(
+            self.alist_parts(
+                key,
+                upload_id,
+                max_parts=max_parts,
+                part_number_marker=part_number_marker,
+            )
+        )
+
+    async def asave_stream(
+        self,
+        source: AsyncIterator[bytes] | BinaryIO,
+        *,
+        key: str | None = None,
+        content_type: str | None = None,
+        filename: str | None = None,
+        max_bytes: int | None = None,
+        part_bytes: int | None = None,
+        concurrency: int | None = None,
+        **options: Unpack[PutOptions],
+    ) -> StoredFile:
+        target_key = _new_key() if key is None else key
+        _check_s3_key(target_key)
+        limit = _max_size(max_bytes, self.settings.max_multipart_bytes)
+        part_size = self._part_size(part_bytes)
+        workers = self._concurrency(concurrency)
+        media = core.normalize_content_type(content_type or "application/octet-stream")
+        shown = filename or ""
+        return await self._stream_multipart(
+            _iter_async_source(source),
+            _StreamTarget(
+                key=target_key,
+                media=media,
+                filename=shown,
+                limit=limit,
+                part_size=part_size,
+                workers=workers,
+                options=options,
+            ),
+        )
+
+    def save_stream(
+        self,
+        source: Iterator[bytes] | BinaryIO,
+        *,
+        key: str | None = None,
+        content_type: str | None = None,
+        filename: str | None = None,
+        max_bytes: int | None = None,
+        part_bytes: int | None = None,
+        concurrency: int | None = None,
+        **options: Unpack[PutOptions],
+    ) -> StoredFile:
+        refuse_event_loop()
+        loop = context.event_loop.get()
+        if loop is None and self._loop_thread is not None:
+            loop = self._loop_thread.loop
+        if loop is None:
+            return self._run_blocking(
+                self.asave_stream(
+                    _async_from_sync(source),
+                    key=key,
+                    content_type=content_type,
+                    filename=filename,
+                    max_bytes=max_bytes,
+                    part_bytes=part_bytes,
+                    concurrency=concurrency,
+                    **options,
+                )
+            )
+        spec = _StreamTarget(
+            key=_new_key() if key is None else key,
+            media=core.normalize_content_type(
+                content_type or "application/octet-stream"
+            ),
+            filename=filename or "",
+            limit=_max_size(max_bytes, self.settings.max_multipart_bytes),
+            part_size=self._part_size(part_bytes),
+            workers=self._concurrency(concurrency),
+            options=options,
+        )
+        _check_s3_key(spec.key)
+        return self._save_stream_threaded(loop, source, spec)
+
+    def _save_stream_threaded(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        source: Iterator[bytes] | BinaryIO,
+        spec: _StreamTarget,
+    ) -> StoredFile:
+        queue_future = asyncio.run_coroutine_threadsafe(self._make_queue(), loop)
+        queue = queue_future.result()
+        task_future = asyncio.run_coroutine_threadsafe(
+            self._stream_multipart(_iter_queue(queue), spec),
+            loop,
+        )
+        try:
+            for chunk in _iter_sync_source(source):
+                if task_future.done():
+                    break
+                asyncio.run_coroutine_threadsafe(queue.put(chunk), loop).result()
+            asyncio.run_coroutine_threadsafe(queue.put(None), loop).result()
+            return task_future.result()
+        except BaseException:
+            task_future.cancel()
+            raise
+
+    @staticmethod
+    async def _make_queue() -> asyncio.Queue[bytes | None]:
+        return asyncio.Queue(maxsize=2)
+
+    def _part_size(self, value: int | None) -> int:
+        if value is None:
+            return self.settings.multipart_part_bytes
+        _whole(value, "part_bytes", MIN_PART_BYTES)
+        return min(value, MAX_PART_BYTES)
+
+    def _concurrency(self, value: int | None) -> int:
+        if value is None:
+            return self.settings.multipart_concurrency
+        _whole(value, "concurrency", 1)
+        return min(value, 16)
+
+    async def _abort_quietly(
+        self,
+        tasks: set[asyncio.Task[CompletedPart]] | list[asyncio.Task[CompletedPart]],
+        target_key: str,
+        upload_id: str | None,
+    ) -> None:
+        for t in tasks:
+            if not t.done():
+                t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if upload_id is not None:
+            with suppress(Exception):
+                await self.aabort_multipart_upload(target_key, upload_id)
+
+    async def _finish_stream_multipart(
+        self,
+        spec: _StreamTarget,
+        state: _StreamState,
+        buf: bytearray,
+    ) -> StoredFile:
+        use_checksum = bool(spec.options.get("checksum_sha256", True))
+        part_num = state.part_num
+        if buf:
+            part_num += 1
+            if part_num > MAX_PART_NUMBER:
+                raise FileTooLarge
+            state.in_flight.add(
+                asyncio.create_task(
+                    self.aupload_part(
+                        spec.key,
+                        state.upload_id,
+                        part_num,
+                        bytes(buf),
+                        checksum_sha256=use_checksum,
+                    )
+                )
+            )
+        if state.in_flight:
+            state.completed_parts.extend(await asyncio.gather(*state.in_flight))
+        await self.acomplete_multipart_upload(
+            spec.key, state.upload_id, state.completed_parts
+        )
+        return StoredFile(
+            spec.key, state.total, spec.media, state.digest, spec.filename
+        )
+
+    async def _flush_stream_parts(
+        self,
+        spec: _StreamTarget,
+        state: _StreamState,
+        buf: bytearray,
+    ) -> _StreamState:
+        use_checksum = bool(spec.options.get("checksum_sha256", True))
+        upload_id = state.upload_id
+        part_num = state.part_num
+        in_flight = state.in_flight
+        while len(buf) >= spec.part_size:
+            if not upload_id:
+                upload = await self.acreate_multipart_upload(
+                    spec.key,
+                    content_type=spec.media,
+                    filename=spec.filename,
+                    **spec.options,
+                )
+                upload_id = upload.upload_id
+            part_num += 1
+            if part_num > MAX_PART_NUMBER:
+                raise FileTooLarge
+            piece = bytes(buf[: spec.part_size])
+            del buf[: spec.part_size]
+            in_flight.add(
+                asyncio.create_task(
+                    self.aupload_part(
+                        spec.key,
+                        upload_id,
+                        part_num,
+                        piece,
+                        checksum_sha256=use_checksum,
+                    )
+                )
+            )
+            if len(in_flight) >= spec.workers:
+                done, in_flight = await asyncio.wait(
+                    in_flight, return_when=asyncio.FIRST_COMPLETED
+                )
+                state.completed_parts.extend(f.result() for f in done)
+        return _StreamState(
+            upload_id=upload_id,
+            part_num=part_num,
+            in_flight=in_flight,
+            completed_parts=state.completed_parts,
+            total=state.total,
+            digest=state.digest,
+        )
+
+    async def _stream_multipart(
+        self,
+        chunks: AsyncIterator[bytes],
+        spec: _StreamTarget,
+    ) -> StoredFile:
+        hasher = hashlib.sha256()
+        total = 0
+        buf = bytearray()
+        state = _StreamState("", 0, set(), [], 0, "")
+        try:
+            async for chunk in chunks:
+                total += len(chunk)
+                if total > spec.limit:
+                    raise FileTooLarge
+                hasher.update(chunk)
+                buf.extend(chunk)
+                if len(buf) >= spec.part_size:
+                    state = await self._flush_stream_parts(spec, state, buf)
+            if not state.upload_id:
+                return await self.aput_object(
+                    spec.key,
+                    bytes(buf),
+                    content_type=spec.media,
+                    filename=spec.filename,
+                    max_bytes=spec.limit,
+                    **spec.options,
+                )
+            final_state = _StreamState(
+                state.upload_id,
+                state.part_num,
+                state.in_flight,
+                state.completed_parts,
+                total,
+                hasher.hexdigest(),
+            )
+            return await self._finish_stream_multipart(spec, final_state, buf)
+        except BaseException:
+            await self._abort_quietly(
+                state.in_flight, spec.key, state.upload_id or None
+            )
+            raise
+
+    # ---- Object Listing, Metadata, Copy, Batch Delete ----
+
+    async def alist_objects_page(
+        self,
+        *,
+        prefix: str = "",
+        delimiter: str | None = None,
+        max_keys: int = 1000,
+        continuation_token: str | None = None,
+        start_after: str | None = None,
+    ) -> ListObjectsPage:
+        _whole(max_keys, "max_keys", 1)
+        full_prefix = f"{self.settings.prefix}{prefix}"
+        query: list[tuple[str, str]] = [
+            ("list-type", "2"),
+            ("max-keys", str(min(max_keys, 1000))),
+        ]
+        if full_prefix:
+            query.append(("prefix", full_prefix))
+        if delimiter is not None:
+            query.append(("delimiter", delimiter))
+        if continuation_token is not None:
+            query.append(("continuation-token", continuation_token))
+        if start_after is not None:
+            query.append(("start-after", f"{self.settings.prefix}{start_after}"))
+        reply = await self._send(
+            "GET",
+            self._target,
+            "",
+            query=query,
+            limit=CONTROL_PLANE_MAX_BYTES,
+        )
+        _raise_for_status(reply.status)
+        return _parse_list_objects(reply.body, self.settings.prefix)
+
+    def list_objects_page(
+        self,
+        *,
+        prefix: str = "",
+        delimiter: str | None = None,
+        max_keys: int = 1000,
+        continuation_token: str | None = None,
+        start_after: str | None = None,
+    ) -> ListObjectsPage:
+        return self._run_blocking(
+            self.alist_objects_page(
+                prefix=prefix,
+                delimiter=delimiter,
+                max_keys=max_keys,
+                continuation_token=continuation_token,
+                start_after=start_after,
+            )
+        )
+
+    async def alist_objects(
+        self,
+        *,
+        prefix: str = "",
+        delimiter: str | None = None,
+        max_keys: int = 1000,
+        start_after: str | None = None,
+    ) -> AsyncIterator[ObjectSummary]:
+        token: str | None = None
+        seen_tokens: set[str] = set()
+        for _ in range(MAX_LIST_PAGES):
+            page = await self.alist_objects_page(
+                prefix=prefix,
+                delimiter=delimiter,
+                max_keys=max_keys,
+                continuation_token=token,
+                start_after=start_after,
+            )
+            for item in page.contents:
+                yield item
+            if not page.is_truncated or not page.next_continuation_token:
+                return
+            if page.next_continuation_token in seen_tokens:
+                raise StorageUnavailable
+            seen_tokens.add(page.next_continuation_token)
+            token = page.next_continuation_token
+        raise StorageUnavailable
+
+    def list_objects(
+        self,
+        *,
+        prefix: str = "",
+        delimiter: str | None = None,
+        max_keys: int = 1000,
+        start_after: str | None = None,
+    ) -> Iterator[ObjectSummary]:
+        token: str | None = None
+        seen_tokens: set[str] = set()
+        for _ in range(MAX_LIST_PAGES):
+            page = self.list_objects_page(
+                prefix=prefix,
+                delimiter=delimiter,
+                max_keys=max_keys,
+                continuation_token=token,
+                start_after=start_after,
+            )
+            yield from page.contents
+            if not page.is_truncated or not page.next_continuation_token:
+                return
+            if page.next_continuation_token in seen_tokens:
+                raise StorageUnavailable
+            seen_tokens.add(page.next_continuation_token)
+            token = page.next_continuation_token
+        raise StorageUnavailable
+
+    async def ahead_object(
+        self, key: str, *, version_id: str | None = None
+    ) -> ObjectMetadata:
+        query = (("versionId", version_id),) if version_id is not None else ()
+        reply = await self._call("HEAD", key, query=query)
+        _raise_for_status(reply.status)
+        return _parse_head_object(key, reply.headers)
+
+    def head_object(self, key: str, *, version_id: str | None = None) -> ObjectMetadata:
+        return self._run_blocking(self.ahead_object(key, version_id=version_id))
+
+    async def acopy_object(
+        self,
+        source_key: str,
+        dest_key: str | None = None,
+        **options: Unpack[CopyOptions],
+    ) -> CopyResult:
+        src_name = self._name(source_key)
+        target_key = _new_key() if dest_key is None else dest_key
+        raw_src_bucket = options.get("source_bucket")
+        src_bucket = (
+            self.settings.bucket
+            if raw_src_bucket is None
+            else _check_bucket(raw_src_bucket)
+        )
+        headers = _copy_headers(src_bucket, src_name, options)
+        reply = await self._call(
+            "PUT", target_key, headers=headers, limit=CONTROL_PLANE_MAX_BYTES
+        )
+        _raise_for_status(reply.status)
+        return _parse_copy_result(reply.body, reply.headers)
+
+    def copy_object(
+        self,
+        source_key: str,
+        dest_key: str | None = None,
+        **options: Unpack[CopyOptions],
+    ) -> CopyResult:
+        return self._run_blocking(self.acopy_object(source_key, dest_key, **options))
+
+    async def adelete_objects(
+        self,
+        keys: Sequence[str | tuple[str, str]],
+        *,
+        quiet: bool = False,
+    ) -> DeleteResult:
+        if not keys:
+            return DeleteResult((), ())
+        items = [
+            (self._name(item), None)
+            if isinstance(item, str)
+            else (self._name(item[0]), item[1])
+            for item in keys
+        ]
+        deleted: list[DeletedObject] = []
+        errors: list[DeleteError] = []
+        for offset in range(0, len(items), MAX_DELETE_BATCH):
+            batch = items[offset : offset + MAX_DELETE_BATCH]
+            body = _delete_objects_xml(batch, quiet=quiet)
+            headers = {
+                "content-type": "application/xml",
+                "content-md5": _content_md5(body),
+            }
+            reply = await self._send(
+                "POST",
+                self._target,
+                "",
+                body=body,
+                headers=headers,
+                query=(("delete", ""),),
+                idempotent=all(vid is not None for _, vid in batch),
+                limit=CONTROL_PLANE_MAX_BYTES,
+            )
+            _raise_for_status(reply.status)
+            result = _parse_delete_result(reply.body, self.settings.prefix)
+            deleted.extend(result.deleted)
+            errors.extend(result.errors)
+        return DeleteResult(tuple(deleted), tuple(errors))
+
+    def delete_objects(
+        self,
+        keys: Sequence[str | tuple[str, str]],
+        *,
+        quiet: bool = False,
+    ) -> DeleteResult:
+        return self._run_blocking(self.adelete_objects(keys, quiet=quiet))
+
+    # ---- Presigned URLs & POST ----
+
+    def _presign_expires(self, expires: int | None) -> int:
+        settings = self.settings
+        seconds = settings.presign_default_seconds if expires is None else expires
+        _whole(seconds, "expires", 1)
+        if seconds > settings.presign_max_seconds:
+            raise ValueError(f"expires must be at most {settings.presign_max_seconds}")
+        return seconds
+
+    def _presign_with_creds(
+        self,
+        creds: Credentials,
+        method: Literal["GET", "PUT", "HEAD", "DELETE"],
+        key: str,
+        expires: int | None,
+        headers: dict[str, str],
+        query: Sequence[tuple[str, str]] = (),
+    ) -> PresignedURL:
+        seconds = self._presign_expires(expires)
+        now = self._now()
+        signer = self._signer_from(creds)
+        url = signer.presign(
+            method, self._target, self._name(key), headers, seconds, now, query=query
+        )
+        return PresignedURL(url, method, key, now + timedelta(seconds=seconds), headers)
+
+    def _presign(
+        self,
+        method: Literal["GET", "PUT", "HEAD", "DELETE"],
+        key: str,
+        expires: int | None,
+        headers: dict[str, str],
+        query: Sequence[tuple[str, str]] = (),
+    ) -> PresignedURL:
+        try:
+            creds = self._provider.resolve_sync()
+        except (StorageAccessDenied, StorageUnavailable):
+            if self._client is None and self._loop_thread is None:
+                raise
+            return self._run_blocking(
+                self._apresign(method, key, expires, headers, query=query)
+            )
+        return self._presign_with_creds(
+            creds, method, key, expires, headers, query=query
+        )
+
+    async def _apresign(
+        self,
+        method: Literal["GET", "PUT", "HEAD", "DELETE"],
+        key: str,
+        expires: int | None,
+        headers: dict[str, str],
+        query: Sequence[tuple[str, str]] = (),
+    ) -> PresignedURL:
+        creds = await self._provider.aresolve(self._client)
+        return self._presign_with_creds(
+            creds, method, key, expires, headers, query=query
+        )
+
+    def _presign_get_query(
+        self,
+        response_content_disposition: str | None,
+        response_content_type: str | None,
+        version_id: str | None,
+    ) -> list[tuple[str, str]]:
+        query: list[tuple[str, str]] = []
+        if response_content_disposition is not None:
+            query.append(
+                (
+                    "response-content-disposition",
+                    _validate_header_value(response_content_disposition),
+                )
+            )
+        if response_content_type is not None:
+            normalized = core.normalize_content_type(response_content_type)
+            if not response_content_type or normalized != response_content_type.lower():
+                raise ValueError("content_type must be a valid media type")
+            query.append(("response-content-type", normalized))
+        if version_id is not None:
+            query.append(("versionId", _validate_header_value(version_id)))
+        return query
+
+    def presign_get(
+        self,
+        key: str,
+        *,
+        expires: int | None = None,
+        response_content_disposition: str | None = None,
+        response_content_type: str | None = None,
+        version_id: str | None = None,
+    ) -> PresignedURL:
+        query = self._presign_get_query(
+            response_content_disposition, response_content_type, version_id
+        )
+        return self._presign("GET", key, expires, {}, query=query)
+
+    async def apresign_get(
+        self,
+        key: str,
+        *,
+        expires: int | None = None,
+        response_content_disposition: str | None = None,
+        response_content_type: str | None = None,
+        version_id: str | None = None,
+    ) -> PresignedURL:
+        query = self._presign_get_query(
+            response_content_disposition, response_content_type, version_id
+        )
+        return await self._apresign("GET", key, expires, {}, query=query)
+
+    def _presign_put_parts(
+        self, key: str | None, content_type: str | None
+    ) -> tuple[str, dict[str, str]]:
+        headers: dict[str, str] = {}
+        if content_type is not None:
+            normalized = core.normalize_content_type(content_type)
+            if not content_type or normalized != content_type.lower():
+                raise ValueError("content_type must be a valid media type")
+            headers["content-type"] = normalized
+        target_key = _new_key() if key is None else key
+        return target_key, headers
 
     def presign_put(
         self,
@@ -749,63 +1398,449 @@ class S3FileStorage(FileStorage):
         expires: int | None = None,
         content_type: str | None = None,
     ) -> PresignedURL:
-        """A URL that writes one object, under a new key unless ``key`` is
-        given. With ``content_type`` the upload must send that header. S3 does
-        not enforce a size on a presigned PUT."""
-        headers: dict[str, str] = {}
-        if content_type is not None:
-            normalized = core.normalize_content_type(content_type)
-            if normalized != content_type.lower():
-                raise ValueError("content_type must be a valid media type")
-            headers["content-type"] = normalized
-        target_key = _new_key() if key is None else key
+        target_key, headers = self._presign_put_parts(key, content_type)
         return self._presign("PUT", target_key, expires, headers)
 
-    def _presign(
+    async def apresign_put(
         self,
-        method: Literal["GET", "PUT"],
-        key: str,
-        expires: int | None,
-        headers: dict[str, str],
+        key: str | None = None,
+        *,
+        expires: int | None = None,
+        content_type: str | None = None,
     ) -> PresignedURL:
-        settings = self.settings
-        seconds = settings.presign_default_seconds if expires is None else expires
-        _whole(seconds, "expires", 1)
-        if seconds > settings.presign_max_seconds:
-            raise ValueError(f"expires must be at most {settings.presign_max_seconds}")
-        now = self._now()
-        url = self._signer.presign(
-            method, self._target, self._name(key), headers, seconds, now
+        target_key, headers = self._presign_put_parts(key, content_type)
+        return await self._apresign("PUT", target_key, expires, headers)
+
+    def presign_head(
+        self,
+        key: str,
+        *,
+        expires: int | None = None,
+        version_id: str | None = None,
+    ) -> PresignedURL:
+        query = (
+            (("versionId", _validate_header_value(version_id)),)
+            if version_id is not None
+            else ()
         )
-        return PresignedURL(url, method, key, now + timedelta(seconds=seconds), headers)
+        return self._presign("HEAD", key, expires, {}, query=query)
 
+    async def apresign_head(
+        self,
+        key: str,
+        *,
+        expires: int | None = None,
+        version_id: str | None = None,
+    ) -> PresignedURL:
+        query = (
+            (("versionId", _validate_header_value(version_id)),)
+            if version_id is not None
+            else ()
+        )
+        return await self._apresign("HEAD", key, expires, {}, query=query)
 
-@dataclass(frozen=True, slots=True)
-class _Chunk:
-    body: bytes
-    total: int
-    etag: str
-    headers: Mapping[str, str]
+    def presign_delete(
+        self,
+        key: str,
+        *,
+        expires: int | None = None,
+        version_id: str | None = None,
+    ) -> PresignedURL:
+        query = (
+            (("versionId", _validate_header_value(version_id)),)
+            if version_id is not None
+            else ()
+        )
+        return self._presign("DELETE", key, expires, {}, query=query)
 
+    async def apresign_delete(
+        self,
+        key: str,
+        *,
+        expires: int | None = None,
+        version_id: str | None = None,
+    ) -> PresignedURL:
+        query = (
+            (("versionId", _validate_header_value(version_id)),)
+            if version_id is not None
+            else ()
+        )
+        return await self._apresign("DELETE", key, expires, {}, query=query)
 
-def _total_size(reply: ClientResponse) -> int:
-    if reply.status != STATUS_PARTIAL:
+    def _presign_post_with_creds(
+        self,
+        creds: Credentials,
+        key: str | None,
+        options: PresignPostOptions,
+    ) -> PresignedPost:
+        seconds = self._presign_expires(options.get("expires"))
+        target_key = _new_key() if key is None else key
+        key_path = self._name(target_key)
+        fields, conditions = _presign_post_parts(options)
+        now = self._now()
+        signer = self._signer_from(creds)
+        url, post_fields = signer.presign_post(
+            self._target,
+            self.settings.bucket,
+            key_path,
+            seconds,
+            now,
+            conditions=conditions,
+            fields=fields,
+        )
+        return PresignedPost(
+            url=url,
+            key=target_key,
+            fields=post_fields,
+            expires_at=now + timedelta(seconds=seconds),
+        )
+
+    def presign_post(
+        self,
+        key: str | None = None,
+        **options: Unpack[PresignPostOptions],
+    ) -> PresignedPost:
+        try:
+            creds = self._provider.resolve_sync()
+        except (StorageAccessDenied, StorageUnavailable):
+            if self._client is None and self._loop_thread is None:
+                raise
+            return self._run_blocking(self.apresign_post(key, **options))
+        return self._presign_post_with_creds(creds, key, options)
+
+    async def apresign_post(
+        self,
+        key: str | None = None,
+        **options: Unpack[PresignPostOptions],
+    ) -> PresignedPost:
+        creds = await self._provider.aresolve(self._client)
+        return self._presign_post_with_creds(creds, key, options)
+
+    # ---- Bucket & Object Admin ----
+
+    async def ahead_bucket(self, bucket: str | None = None) -> bool:
+        reply = await self._send("HEAD", self._bucket_target(bucket), "")
+        if reply.status == STATUS_NOT_FOUND:
+            return False
+        _raise_for_status(reply.status)
+        return True
+
+    def head_bucket(self, bucket: str | None = None) -> bool:
+        return self._run_blocking(self.ahead_bucket(bucket))
+
+    async def acreate_bucket(
+        self,
+        bucket: str | None = None,
+        *,
+        region: str | None = None,
+        acl: str | None = None,
+    ) -> None:
+        effective_region = (
+            self.settings.region if region is None else _check_region(region)
+        )
+        body = _create_bucket_xml(effective_region)
+        headers: dict[str, str] = {}
+        if body:
+            headers["content-type"] = "application/xml"
+        if acl is not None:
+            headers["x-amz-acl"] = _validate_header_value(acl)
+        target = self._bucket_target(bucket, region=effective_region)
+        reply = await self._send(
+            "PUT",
+            target,
+            "",
+            body=body,
+            headers=headers,
+            signing_region=effective_region,
+        )
+        _raise_for_status(reply.status)
+
+    def create_bucket(
+        self,
+        bucket: str | None = None,
+        *,
+        region: str | None = None,
+        acl: str | None = None,
+    ) -> None:
+        self._run_blocking(self.acreate_bucket(bucket, region=region, acl=acl))
+
+    async def adelete_bucket(self, bucket: str | None = None) -> None:
+        reply = await self._send("DELETE", self._bucket_target(bucket), "")
+        _raise_for_status(reply.status)
+
+    def delete_bucket(self, bucket: str | None = None) -> None:
+        self._run_blocking(self.adelete_bucket(bucket))
+
+    async def alist_buckets(self) -> tuple[BucketInfo, ...]:
+        reply = await self._send(
+            "GET", self._service, "", limit=CONTROL_PLANE_MAX_BYTES
+        )
+        _raise_for_status(reply.status)
+        return _parse_buckets(reply.body)
+
+    def list_buckets(self) -> tuple[BucketInfo, ...]:
+        return self._run_blocking(self.alist_buckets())
+
+    async def aget_bucket_versioning(
+        self, bucket: str | None = None
+    ) -> Literal["Enabled", "Suspended", "Disabled"]:
+        reply = await self._send(
+            "GET",
+            self._bucket_target(bucket),
+            "",
+            query=(("versioning", ""),),
+            limit=CONTROL_PLANE_MAX_BYTES,
+        )
+        _raise_for_status(reply.status)
+        _check_xml_error_body(reply.body)
+        status = _xml_str(_parse_xml(reply.body), "Status")
+        if status == "Enabled":
+            return "Enabled"
+        if status == "Suspended":
+            return "Suspended"
+        return "Disabled"
+
+    def get_bucket_versioning(
+        self, bucket: str | None = None
+    ) -> Literal["Enabled", "Suspended", "Disabled"]:
+        return self._run_blocking(self.aget_bucket_versioning(bucket))
+
+    async def aput_bucket_versioning(
+        self,
+        status: Literal["Enabled", "Suspended"],
+        *,
+        bucket: str | None = None,
+    ) -> None:
+        body = _versioning_xml(status)
+        reply = await self._send(
+            "PUT",
+            self._bucket_target(bucket),
+            "",
+            body=body,
+            headers={"content-type": "application/xml"},
+            query=(("versioning", ""),),
+        )
+        _raise_for_status(reply.status)
+
+    def put_bucket_versioning(
+        self,
+        status: Literal["Enabled", "Suspended"],
+        *,
+        bucket: str | None = None,
+    ) -> None:
+        self._run_blocking(self.aput_bucket_versioning(status, bucket=bucket))
+
+    async def alist_object_versions_page(
+        self,
+        *,
+        prefix: str = "",
+        delimiter: str | None = None,
+        key_marker: str | None = None,
+        version_id_marker: str | None = None,
+        max_keys: int = 1000,
+    ) -> ListVersionsPage:
+        _whole(max_keys, "max_keys", 1)
+        full_prefix = f"{self.settings.prefix}{prefix}"
+        query: list[tuple[str, str]] = [
+            ("versions", ""),
+            ("max-keys", str(min(max_keys, 1000))),
+        ]
+        if full_prefix:
+            query.append(("prefix", full_prefix))
+        if delimiter is not None:
+            query.append(("delimiter", delimiter))
+        if key_marker is not None:
+            query.append(("key-marker", f"{self.settings.prefix}{key_marker}"))
+        if version_id_marker is not None:
+            query.append(("version-id-marker", version_id_marker))
+        reply = await self._send(
+            "GET",
+            self._target,
+            "",
+            query=query,
+            limit=CONTROL_PLANE_MAX_BYTES,
+        )
+        _raise_for_status(reply.status)
+        return _parse_list_versions(reply.body, self.settings.prefix)
+
+    def list_object_versions_page(
+        self,
+        *,
+        prefix: str = "",
+        delimiter: str | None = None,
+        key_marker: str | None = None,
+        version_id_marker: str | None = None,
+        max_keys: int = 1000,
+    ) -> ListVersionsPage:
+        return self._run_blocking(
+            self.alist_object_versions_page(
+                prefix=prefix,
+                delimiter=delimiter,
+                key_marker=key_marker,
+                version_id_marker=version_id_marker,
+                max_keys=max_keys,
+            )
+        )
+
+    async def alist_object_versions(
+        self,
+        *,
+        prefix: str = "",
+        delimiter: str | None = None,
+        max_keys: int = 1000,
+    ) -> AsyncIterator[ObjectVersion]:
+        key_marker: str | None = None
+        vid_marker: str | None = None
+        seen_markers: set[tuple[str, str | None]] = set()
+        for _ in range(MAX_LIST_PAGES):
+            page = await self.alist_object_versions_page(
+                prefix=prefix,
+                delimiter=delimiter,
+                key_marker=key_marker,
+                version_id_marker=vid_marker,
+                max_keys=max_keys,
+            )
+            for item in page.versions:
+                yield item
+            if not page.is_truncated or not page.next_key_marker:
+                return
+            marker = (page.next_key_marker, page.next_version_id_marker)
+            if marker in seen_markers:
+                raise StorageUnavailable
+            seen_markers.add(marker)
+            key_marker, vid_marker = marker
         raise StorageUnavailable
-    match = CONTENT_RANGE.match(reply.headers.get("content-range", ""))
-    if match is None or int(match.group(1)) != 0:
+
+    def list_object_versions(
+        self,
+        *,
+        prefix: str = "",
+        delimiter: str | None = None,
+        max_keys: int = 1000,
+    ) -> Iterator[ObjectVersion]:
+        key_marker: str | None = None
+        vid_marker: str | None = None
+        seen_markers: set[tuple[str, str | None]] = set()
+        for _ in range(MAX_LIST_PAGES):
+            page = self.list_object_versions_page(
+                prefix=prefix,
+                delimiter=delimiter,
+                key_marker=key_marker,
+                version_id_marker=vid_marker,
+                max_keys=max_keys,
+            )
+            yield from page.versions
+            if not page.is_truncated or not page.next_key_marker:
+                return
+            marker = (page.next_key_marker, page.next_version_id_marker)
+            if marker in seen_markers:
+                raise StorageUnavailable
+            seen_markers.add(marker)
+            key_marker, vid_marker = marker
         raise StorageUnavailable
-    return int(match.group(3))
+
+    async def adelete_object_version(self, key: str, version_id: str) -> bool:
+        reply = await self._call("DELETE", key, query=(("versionId", version_id),))
+        if reply.status == STATUS_NOT_FOUND:
+            return False
+        _raise_for_status(reply.status)
+        return True
+
+    def delete_object_version(self, key: str, version_id: str) -> bool:
+        return self._run_blocking(self.adelete_object_version(key, version_id))
+
+    async def aget_object_tagging(
+        self, key: str, *, version_id: str | None = None
+    ) -> dict[str, str]:
+        query: list[tuple[str, str]] = [("tagging", "")]
+        if version_id is not None:
+            query.append(("versionId", _validate_header_value(version_id)))
+        reply = await self._call("GET", key, query=query, limit=CONTROL_PLANE_MAX_BYTES)
+        _raise_for_status(reply.status)
+        return _parse_tagging(reply.body)
+
+    def get_object_tagging(
+        self, key: str, *, version_id: str | None = None
+    ) -> dict[str, str]:
+        return self._run_blocking(self.aget_object_tagging(key, version_id=version_id))
+
+    async def aput_object_tagging(
+        self,
+        key: str,
+        tags: Mapping[str, str],
+        *,
+        version_id: str | None = None,
+    ) -> None:
+        _validate_tags(tags)
+        body = _tagging_xml(tags)
+        query: list[tuple[str, str]] = [("tagging", "")]
+        if version_id is not None:
+            query.append(("versionId", _validate_header_value(version_id)))
+        reply = await self._call(
+            "PUT",
+            key,
+            body=body,
+            headers={
+                "content-type": "application/xml",
+                "content-md5": _content_md5(body),
+            },
+            query=query,
+        )
+        _raise_for_status(reply.status)
+
+    def put_object_tagging(
+        self,
+        key: str,
+        tags: Mapping[str, str],
+        *,
+        version_id: str | None = None,
+    ) -> None:
+        self._run_blocking(self.aput_object_tagging(key, tags, version_id=version_id))
+
+    async def adelete_object_tagging(
+        self, key: str, *, version_id: str | None = None
+    ) -> None:
+        query: list[tuple[str, str]] = [("tagging", "")]
+        if version_id is not None:
+            query.append(("versionId", version_id))
+        reply = await self._call("DELETE", key, query=query)
+        _raise_for_status(reply.status)
+
+    def delete_object_tagging(self, key: str, *, version_id: str | None = None) -> None:
+        self._run_blocking(self.adelete_object_tagging(key, version_id=version_id))
 
 
-def _valid_rest_chunk(
-    reply: ClientResponse, offset: int, chunk: int, total: int
-) -> bool:
-    if reply.status != STATUS_PARTIAL or not reply.body:
-        return False
-    if len(reply.body) > chunk or offset + len(reply.body) > total:
-        return False
-    match = CONTENT_RANGE.match(reply.headers.get("content-range", ""))
-    return match is not None and int(match.group(1)) == offset
-
-
-__all__ = ["PresignedURL", "S3FileStorage", "S3Settings"]
+__all__ = [
+    "AssumeRoleCredentialProvider",
+    "BucketInfo",
+    "CompletedMultipartUpload",
+    "CompletedPart",
+    "ContainerCredentialProvider",
+    "CopyOptions",
+    "CopyResult",
+    "CredentialProvider",
+    "Credentials",
+    "DefaultCredentialChain",
+    "DeleteError",
+    "DeleteResult",
+    "DeletedObject",
+    "EnvCredentialProvider",
+    "IMDSv2CredentialProvider",
+    "ListObjectsPage",
+    "ListPartsPage",
+    "ListVersionsPage",
+    "MultipartUpload",
+    "ObjectMetadata",
+    "ObjectSummary",
+    "ObjectVersion",
+    "PartInfo",
+    "PresignPostOptions",
+    "PresignedPost",
+    "PresignedURL",
+    "ProfileCredentialProvider",
+    "PutOptions",
+    "S3FileStorage",
+    "S3Settings",
+    "StaticCredentialProvider",
+    "WebIdentityCredentialProvider",
+]
