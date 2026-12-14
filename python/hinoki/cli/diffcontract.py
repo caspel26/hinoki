@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import sys
 import tomllib
 from http import HTTPStatus
@@ -81,6 +82,14 @@ def add_arguments(
         default=DEFAULT_DEADLINE,
         help="seconds for the live samples (default 1800)",
     )
+    command.add_argument(
+        "--header",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="for --sample: send this header to both apps (Host, Cookie, a tenant "
+        "header; repeatable); a secret value is redacted in the report",
+    )
     command.add_argument("--redact-header", action="append", default=[], metavar="NAME")
     command.add_argument("--redact-query", action="append", default=[], metavar="NAME")
 
@@ -141,9 +150,24 @@ def base_url(source: str, explicit: str | None, label: str) -> str:
     raise CatalogueError(f"--sample needs {label} when {source!r} is not a URL")
 
 
+def sample_headers(items: list[str]) -> tuple[tuple[str, str], ...]:
+    """``NAME=VALUE`` options as header pairs."""
+    pairs = []
+    for item in items:
+        name, separator, value = item.partition("=")
+        if not separator or not name.strip():
+            raise CatalogueError(f"--header {name!r} is not NAME=VALUE")
+        pairs.append((name.strip().lower(), value))
+    return tuple(pairs)
+
+
 def sample(args: argparse.Namespace, spec: Spec) -> ContractReport:
     """Run the document's GET operations against both apps; findings plus errors."""
     catalogue = Catalogue.parse(tomllib.loads(fromopenapi.starter(spec)))
+    catalogue = dataclasses.replace(
+        catalogue,
+        default_headers=catalogue.default_headers + sample_headers(args.header),
+    )
     runner = Runner(
         ref=base_url(args.ref, args.ref_base, "--ref-base"),
         cand=base_url(args.cand, args.cand_base, "--cand-base"),

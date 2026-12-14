@@ -85,7 +85,9 @@ async def test_the_journal_records_each_outcome(url: str) -> None:
     )
     assert created is not None and conflict is not None and invalid is not None
     assert [
-        e["kind"] + ":" + e.get("action", e.get("op", "")) for e in created.events
+        e["kind"] + ":" + e.get("action", e.get("op", ""))
+        for e in created.events
+        if e["kind"] in ("tx", "sql")
     ] == [
         "tx:begin",
         "sql:SELECT",
@@ -97,17 +99,22 @@ async def test_the_journal_records_each_outcome(url: str) -> None:
         "committed",
         1,
     )
-    assert created.events[1]["params"] == 1
+    first_sql = next(e for e in created.events if e["kind"] == "sql")
+    assert first_sql["params"] == 1
     assert (conflict.status, conflict.transaction()) == (409, "rolled_back")
     assert conflict.error == {"code": "name_taken", "message": "That name is taken."}
-    assert conflict.events[-1] == {
+    rollback = next(
+        e for e in conflict.events if e["kind"] == "tx" and e["action"] == "rollback"
+    )
+    assert rollback == {
         "kind": "tx",
         "action": "rollback",
         "error": "NameTaken",
-        "t_ms": conflict.events[-1]["t_ms"],
+        "t_ms": rollback["t_ms"],
     }
+    assert conflict.events[-1]["detail"] == "409 name_taken"
     assert invalid.status == 422
-    assert invalid.events == []
+    assert [e for e in invalid.events if e["kind"] != "guard"] == []
     assert invalid.validation == [
         {
             "source": "body",
@@ -253,4 +260,5 @@ def test_events_from_a_worker_thread_reach_the_entry() -> None:
     log = Journal()
     with SyncClient(Hinoki(include=[sync_probe]), journal=log) as client:
         assert client.get("/sync").status == 200
-    assert [e["action"] for e in next(iter(log.entries)).events] == ["begin"]
+    events = next(iter(log.entries)).events
+    assert [e["action"] for e in events if e["kind"] == "tx"] == ["begin"]

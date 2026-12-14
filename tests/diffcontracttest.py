@@ -53,9 +53,15 @@ def document(
     }
 
 
-def serve(spec: dict[str, Any], pets: dict[str, Any]) -> Generator[str]:
+def serve(
+    spec: dict[str, Any],
+    pets: dict[str, Any],
+    seen: list[dict[str, str]] | None = None,
+) -> Generator[str]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            if seen is not None and self.path != "/openapi.json":
+                seen.append({k.lower(): v for k, v in self.headers.items()})
             body = json.dumps(spec if self.path == "/openapi.json" else pets).encode()
             self.send_response(200)
             self.send_header("content-type", "application/json")
@@ -178,6 +184,38 @@ def test_live_apps_are_compared_and_secrets_are_masked(
     finally:
         for generator in (ref_gen, cand_gen):
             generator.close()
+
+
+def test_sample_sends_the_given_headers_to_both_apps(tmp_path: Path) -> None:
+    spec = document()
+    ref_seen: list[dict[str, str]] = []
+    cand_seen: list[dict[str, str]] = []
+    ref_gen = serve(spec, {"id": 1, "name": "a"}, ref_seen)
+    cand_gen = serve(spec, {"id": 1, "name": "a"}, cand_seen)
+    ref, cand = next(ref_gen), next(cand_gen)
+    try:
+        code, _ = diff(
+            tmp_path,
+            ref,
+            cand,
+            "--sample",
+            "--header",
+            "Host=tenant-a.example.test",
+            "--header",
+            "X-Tenant=a",
+        )
+    finally:
+        for generator in (ref_gen, cand_gen):
+            generator.close()
+    assert code == 0
+    for seen in (ref_seen, cand_seen):
+        assert seen[0]["host"] == "tenant-a.example.test"
+        assert seen[0]["x-tenant"] == "a"
+
+
+def test_a_header_without_a_value_is_a_usage_error(tmp_path: Path) -> None:
+    ref = write(tmp_path, "a.json", document())
+    assert main(["diff-contract", ref, ref, "--sample", "--header", "nope"]) == 2
 
 
 def test_sample_needs_a_base_for_files(tmp_path: Path) -> None:

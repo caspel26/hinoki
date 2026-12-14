@@ -17,6 +17,7 @@ from hinoki.ai.samples import CannotSample, request_cases
 from hinoki.journalcapture import REDACTED, clean_json, clean_query, clean_text
 
 SAFE_ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
+CHECK_TARGET = re.compile(r"([A-Za-z_][\w.]*):([A-Za-z_]\w*)")
 BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "QUERY"})
 INDENT = " " * 12
 
@@ -50,7 +51,11 @@ def synthetic_headers(headers: Mapping[str, str], *, has_json: bool) -> dict[str
     for name, kept in headers.items():
         if has_json and name == "content-type":
             continue  # the client sets it for ``json=``
-        if kept == REDACTED:
+        if name == "cookie" and REDACTED in kept:
+            result[name] = re.sub(
+                rf"([^=;\s]+)={re.escape(REDACTED)}", r"\1=synthetic-\1", kept
+            )
+        elif kept == REDACTED:
             result[name] = (
                 "Bearer synthetic-token"
                 if name == "authorization"
@@ -98,10 +103,16 @@ def render_replay(
     entry: Mapping[str, Any],
     target: str,
     document: Mapping[str, Any] | None = None,
+    check: str | None = None,
 ) -> str:
     """The text of a pytest module replaying ``entry`` against ``target``
-    (``module:app`` or a factory)."""
+    (``module:app`` or a factory). ``check`` is a ``module:function`` the case
+    calls with the reply, for assertions on the project's own database, Redis
+    and external-call fakes."""
     request_id = str(entry["request_id"])
+    target_check = CHECK_TARGET.fullmatch(check) if check else None
+    if check and target_check is None:
+        raise ValueError(f"--check {check!r} is not module:function")
     body, note = body_of(entry, document)
     error = entry.get("error") or {}
     status = int(entry["status"])
@@ -117,6 +128,11 @@ def render_replay(
         "",
         "from hinoki.cli.check import build_app",
         "from hinoki.testing import SyncClient",
+        *(
+            [f"from {target_check[1]} import {target_check[2]} as project_check"]
+            if target_check
+            else []
+        ),
         "",
         f"APP = {target!r}",
         "",
@@ -130,4 +146,6 @@ def render_replay(
     ]
     if error.get("code"):
         lines.append(f'    assert reply.body["error"] == {error["code"]!r}')
+    if target_check:
+        lines.append("    project_check(reply)")
     return "\n".join(lines) + "\n"

@@ -32,7 +32,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 from urllib.parse import unquote
 
-from hinoki import context, core
+from hinoki import context, core, journal
 from hinoki.ai.llms import render_llms
 from hinoki.auth import Caller, _LazyHeaders, cookie_auth_present
 from hinoki.cache import Cache, cache_var
@@ -279,6 +279,12 @@ def native_detail(
     return ErrorDetail(
         name, code, message, expected=expected, got=got, loc=(source, name)
     )
+
+
+def _enter(trail: list[str] | None, stage: str) -> None:
+    """Note that the guard ``stage`` is about to run, when a journal is open."""
+    if trail is not None:
+        trail.append(stage)
 
 
 def _not_acceptable_error(accept: str, renderers: Sequence[Renderer]) -> HTTPError:
@@ -1413,7 +1419,11 @@ class Pipeline:
             self._check_request_sizes(scope, header_total)
             if forwarded_refused(scope):
                 raise HTTPError(HTTPStatus.BAD_REQUEST, "bad_forwarded")
-            early = await self._early_response(scope, headers)
+            try:
+                early = await self._early_response(scope, headers)
+            except HTTPError as exc:
+                journal.note_refusal("policy", exc)
+                raise
             if early is not None:
                 return early
         binding, path_params = self._resolve_request(scope, route)
@@ -1640,17 +1650,22 @@ class Pipeline:
         )
 
         async def invoke() -> Response:
+            stage = "binding"
             try:
                 request, collected = self._bound(
                     scope, binding, path_params, headers, raw_body, principal, query
                 )
+                journal.note_guard("binding", "passed")
+                stage = "user"
                 await self._resolve_post_binding_user(
                     binding, principal, request, collected
                 )
+                stage = "handler"
                 return await self._invoke(
                     binding, request, renderer, collected, session
                 )
             except Exception as exc:
+                journal.note_refusal(stage, exc)
                 # Only binding and the action: the checks in ``_admit`` are never
                 # remapped by a generated CRUD resource's error mapping.
                 mapped = self._crud_error(binding, exc)
@@ -1759,11 +1774,33 @@ class Pipeline:
         self, scope: Scope, binding: Binding, headers: dict[str, str]
     ) -> tuple[Caller[Any] | None, Any, Session | None, Renderer | None]:
         """The session, CSRF, authorization, rate limit and content negotiation
-        of a request: its principal, parsed query, session and renderer."""
+        of a request: its principal, parsed query, session and renderer. With a
+        journal open, each guard that ran is noted with its verdict."""
+        trail: list[str] | None = [] if journal.current.get() is not None else None
+        try:
+            admitted = await self._admit_stages(scope, binding, headers, trail)
+        except Exception as exc:
+            if trail is not None:
+                for stage in trail[:-1]:
+                    journal.note_guard(stage, "passed")
+                journal.note_refusal(trail[-1] if trail else "admission", exc)
+            raise
+        for stage in trail or ():
+            journal.note_guard(stage, "passed")
+        return admitted
+
+    async def _admit_stages(
+        self,
+        scope: Scope,
+        binding: Binding,
+        headers: dict[str, str],
+        trail: list[str] | None,
+    ) -> tuple[Caller[Any] | None, Any, Session | None, Renderer | None]:
         access = binding.route.access
         query = principal = None
         session: Session | None = None
         if binding.needs_session:
+            _enter(trail, "session")
             session = await self._request_session(headers)
             self._check_session_csrf(binding, scope, headers, session)
         if (
@@ -1775,6 +1812,7 @@ class Pipeline:
             self._check_cookie_auth_origin(scope, headers)
         if access is not None:
             # Parsed once: authentication and the request share the result.
+            _enter(trail, "authentication")
             query = parse_query(scope.get("query_string", b""))
             principal = await authorize(
                 access,
@@ -1786,7 +1824,9 @@ class Pipeline:
                 defer_post_binding=True,
             )
         if binding.route.rate_limit is not None:
+            _enter(trail, "rate_limit")
             await self._rate_limit(binding, scope.get("client"), principal)
+        _enter(trail, "negotiation")
         accept = headers.get("accept", "")
         renderer = negotiate(accept, binding.route.renderers)
         if renderer is None and binding.route.on_not_acceptable is None:
@@ -2754,9 +2794,26 @@ def shape_result(
                 f"{binding.route.name} returned a page with an undeclared envelope"
             )
         if envelope is not None:
-            narrowed = _narrow_value(binding, result, exact, view=True)
+            narrowed = _narrow_value(
+                binding, result, exact, view=_envelope_reads_views(binding, result)
+            )
             return shape_page_envelope(binding, envelope(narrowed), view)
     return _narrow_value(binding, result, exact, view)
+
+
+def _envelope_reads_views(binding: Binding, page: object) -> bool:
+    """Whether the envelope needs its items as ``core.Narrowed`` views. A
+    ``Schema`` envelope built from items that are all exactly the declared
+    ``Schema`` takes them as they are, and its own compiled check can vouch for
+    them; a callable, or an item that needs narrowing, gets the views."""
+    items = getattr(page, "items", None)
+    return not (
+        binding.narrow_schema is not None
+        and isinstance(binding.page_envelope_return, type)
+        and issubclass(binding.page_envelope_return, Schema)
+        and type(items) is list
+        and core.all_exact(items, binding.narrow_schema)
+    )
 
 
 def shape_page_envelope(binding: Binding, value: object, view: bool) -> object:

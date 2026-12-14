@@ -32,6 +32,7 @@ SECRET_KEY = re.compile(
     r"|signature|\bssn\b|card[-_]?number|iban|cvv",
     re.IGNORECASE,
 )
+CREDENTIAL_HEADER = re.compile(r"(?:^|[-_])(?:key|auth|session|sid)$", re.IGNORECASE)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 DIGITS = re.compile(r"\d{9,}")
 TOKEN = re.compile(r"(?<![\w-])[A-Za-z0-9_-]{32,}(?![\w-])")
@@ -84,15 +85,26 @@ def clean_query(query: str) -> str:
     return urlencode(pairs)
 
 
+def cookie_names(value: str) -> str:
+    """A ``Cookie`` header with every value redacted and the names kept."""
+    names = [pair.partition("=")[0].strip() for pair in value.split(";")]
+    return "; ".join(f"{name}={REDACTED}" for name in names if name)
+
+
 def clean_headers(headers: Sequence[tuple[str, str]]) -> dict[str, str]:
     """Header names with sanitized values; a secret one keeps only its name."""
     kept: dict[str, str] = {}
     for name, value in headers:
         lower = name.lower()
-        if lower in ("host", "content-length", "x-request-id"):
+        if lower in ("content-length", "x-request-id"):
             continue
-        sensitive = REDACTOR.header(lower, value) == REDACTED or SECRET_KEY.search(
-            lower
+        if lower == "cookie":
+            kept[lower] = cookie_names(value)
+            continue
+        sensitive = (
+            REDACTOR.header(lower, value) == REDACTED
+            or SECRET_KEY.search(lower)
+            or CREDENTIAL_HEADER.search(lower)
         )
         kept[lower] = REDACTED if sensitive else clean_text(value)
     return kept
