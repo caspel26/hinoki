@@ -60,7 +60,8 @@ app = Hinoki(
     openapi_url="/openapi.json",
     docs_url="/docs",
     redoc_url="/redoc",
-    include=[http.Static("/static", HERE / "static")],  # logo.svg, favicon.ico, docs.css
+    # static holds logo.svg, favicon.ico and docs.css
+    include=[http.Static("/static", HERE / "static")],
     docs_brand=DocsBrand(
         title="My API",
         logo="/static/logo.svg",
