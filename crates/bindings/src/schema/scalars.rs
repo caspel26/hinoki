@@ -468,11 +468,16 @@ fn duration_text(value: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(format_duration(days, seconds, micros))
 }
 
-/// The JSON string a `date`, `time`, `timedelta`, `Decimal` or `bytes` value
-/// is written as; `None` for any other value.
+/// The JSON string a `date`, `time`, `timedelta`, `Decimal`, `bytes` or
+/// `memoryview` value is written as; `None` for any other value.
 pub(crate) fn wire_text(value: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     let py = value.py();
     if let Ok(raw) = value.cast::<PyBytes>() {
+        return Ok(Some(STANDARD.encode(raw.as_bytes())));
+    }
+    if value.is_instance(crate::pytypes::memoryview_class(py)?)? {
+        let raw_obj = value.call_method0(pyo3::intern!(py, "tobytes"))?;
+        let raw = raw_obj.cast::<PyBytes>()?;
         return Ok(Some(STANDARD.encode(raw.as_bytes())));
     }
     if value.is_instance(crate::pytypes::decimal_class(py)?)? {

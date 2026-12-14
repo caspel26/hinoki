@@ -3,8 +3,18 @@ as the type of a ``Model`` column."""
 
 from __future__ import annotations
 
+import datetime
 import types
 import typing
+from decimal import Decimal
+from enum import Enum
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
+from pathlib import PurePath
+from uuid import UUID
+
+if typing.TYPE_CHECKING:
+    from hinoki.fields import Secret
+    from hinoki.schema.base import Schema
 
 type JsonValue = (
     dict[str, JsonValue] | list[JsonValue] | str | int | float | bool | None
@@ -13,9 +23,40 @@ type JsonValue = (
 Numbers are finite, object keys are strings, and a value nests at most 127
 containers."""
 
-type JsonObject = dict[str, JsonValue]
+type JsonSerializable = (
+    dict[str, JsonSerializable]
+    | list[JsonSerializable]
+    | tuple[JsonSerializable, ...]
+    | set[JsonSerializable]
+    | frozenset[JsonSerializable]
+    | str
+    | int
+    | float
+    | bool
+    | bytes
+    | memoryview
+    | UUID
+    | datetime.datetime
+    | datetime.date
+    | datetime.time
+    | datetime.timedelta
+    | Decimal
+    | IPv4Address
+    | IPv6Address
+    | IPv4Network
+    | IPv6Network
+    | PurePath
+    | Enum
+    | Secret
+    | Schema
+    | None
+)
+"""Any value ``JSONRenderer`` can encode natively in Rust."""
+
+type JsonObject = dict[str, JsonSerializable]
 """A JSON object whose keys are strings decided at runtime and whose values are
-any ``JsonValue`` (nested at most 127 containers, finite numbers, no NUL)."""
+any ``JsonSerializable`` value (nested at most 127 containers, finite numbers,
+no NUL)."""
 
 
 class DecodedText(str):

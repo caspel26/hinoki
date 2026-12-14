@@ -15,6 +15,8 @@ static DECIMAL: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static PATH: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static PURE_PATH: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static SECRET: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static MEMORYVIEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static SCHEMA: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static ENUM: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static PAGE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static PROJECTED_LIST: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -133,6 +135,14 @@ pub fn pure_path_class<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyAny>>
 
 pub fn secret_class<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyAny>> {
     SECRET.import(py, "hinoki.fields", "Secret")
+}
+
+pub fn memoryview_class<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyAny>> {
+    MEMORYVIEW.import(py, "builtins", "memoryview")
+}
+
+pub fn schema_class<'py>(py: Python<'py>) -> PyResult<&'py Bound<'py, PyAny>> {
+    SCHEMA.import(py, "hinoki.schema", "Schema")
 }
 
 /// Whether `value` is any `ipaddress` address or network; the four concrete

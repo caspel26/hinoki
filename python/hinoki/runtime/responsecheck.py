@@ -246,6 +246,12 @@ def arm_check(name: str, arm: object) -> Check:
 
 
 def is_json_object(value: object) -> bool:
+    """A ``dict`` whose keys are strings and whose values are natively
+    JSON-serializable by ``JSONRenderer``."""
+    return isinstance(value, dict) and core.json_object_fault(value, "") is None
+
+
+def is_strict_json_object(value: object) -> bool:
     """A ``dict`` whose keys are strings and whose values are any ``JsonValue``."""
     return isinstance(value, dict) and core.json_value_fault(value, "") is None
 
@@ -277,7 +283,7 @@ def class_check(arm: type) -> Check | None:
 def dict_check(name: str, value_annotation: object) -> Check:
     """The check of ``dict[str, V]``."""
     if unwrap(value_annotation) is JsonValue:
-        return is_json_object
+        return is_strict_json_object
     values = compile_item(name, value_annotation)
     return lambda value: (
         isinstance(value, dict)

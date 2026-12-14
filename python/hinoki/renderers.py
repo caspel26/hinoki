@@ -88,9 +88,11 @@ class JSONRenderer(Renderer):
     """JSON, written by the Rust encoder. Customise without leaving Rust:
 
     * options: ``JSONRenderer(indent=2, sort_keys=True, default=fn)`` where
-      ``default`` turns a value that is not JSON (a ``Decimal``, a ``Path``) into
-      one that is;
+      ``default`` is a true fallback called only for types the Rust encoder does
+      not handle natively (a custom class, for instance);
     * byte form: ``datetime_utc="Z"`` writes ``Z`` for a zero offset,
+      ``datetime_normalize_utc=True`` converts timezone-aware non-UTC datetimes
+      to UTC before formatting (naive datetimes are left unchanged),
       ``datetime_precision="ms"`` truncates a fraction of a second to
       milliseconds, ``json_separators="spaced"`` writes ``", "`` and ``": "``,
       ``ensure_ascii=True`` escapes non-ASCII text and ``json_charset=True``
@@ -113,6 +115,7 @@ class JSONRenderer(Renderer):
         *,
         datetime_utc: str = "+00:00",
         datetime_precision: str = "us",
+        datetime_normalize_utc: bool = False,
         json_separators: str = "compact",
         ensure_ascii: bool = False,
         json_charset: bool = False,
@@ -123,6 +126,7 @@ class JSONRenderer(Renderer):
         precision = _choice(
             "datetime_precision", datetime_precision, DATETIME_PRECISION
         )
+        normalize_utc = _flag("datetime_normalize_utc", datetime_normalize_utc)
         separators = _choice("json_separators", json_separators, JSON_SEPARATORS)
         self.indent = indent
         self.sort_keys = sort_keys
@@ -135,8 +139,10 @@ class JSONRenderer(Renderer):
                 spaced=separators == "spaced",
                 utc_z=utc == "Z",
                 millis=precision == "ms",
+                normalize_utc=normalize_utc,
             )
-            if (utc, precision, separators) != ("+00:00", "us", "compact")
+            if (utc, precision, normalize_utc, separators)
+            != ("+00:00", "us", False, "compact")
             else None
         )
 
