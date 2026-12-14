@@ -2,8 +2,8 @@
 
 Everything comes from declarations that already exist (paths, handler
 signatures, ``Schema`` fields, return annotations, docstrings); nothing is
-written twice. Not exposed yet: examples, per-action deprecation and tags,
-custom operation IDs, and response validation against the annotation.
+written twice. Not exposed yet: examples and response validation against the
+annotation.
 """
 
 from __future__ import annotations
@@ -48,6 +48,7 @@ from hinoki.runtime.queryparams import VALUE
 from hinoki.runtime.responsecheck import union_arms
 from hinoki.schema import Coerce, Schema, SchemaExtra
 from hinoki.schema.base import schema_computed_fields, schema_fields
+from hinoki.tagmeta import tag_objects
 
 if TYPE_CHECKING:
     from hinoki.access import Access
@@ -254,6 +255,10 @@ class OpenAPIBuilder:
             "paths": paths,
         }
         apply_brand(document["info"], self.app.docs_brand)
+        if self.app.tag_metadata:
+            document["tags"] = tag_objects(
+                self.app.tag_metadata, spec_version=self.spec_version
+            )
         if self.app.websockets:
             document["x-hinoki-websockets"] = self.websockets()
         components: dict[str, Any] = {}

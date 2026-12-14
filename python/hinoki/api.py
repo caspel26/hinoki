@@ -18,12 +18,15 @@ from hinoki.routing import (
     Route,
     apply_defaults,
     merge_defaults,
+    refuse_group_operation_id,
     route_of,
 )
 from hinoki.schemaconfig import Coerce
 from hinoki.websocket import WS_ATTR, WebSocketRoute, websocket_of
 
 if TYPE_CHECKING:
+    from datetime import date
+
     from hinoki.http.cors import Cors
     from hinoki.idempotency import Idempotency
 
@@ -37,10 +40,11 @@ class API:
     methods declared with ``@http.get``/``@http.post``/... become actions.
 
     ``access``, ``atomic``, ``errors``, ``tags``, ``cors``, ``include_in_schema``,
-    ``head``, ``input_errors``, ``forbidden_query`` and ``query_coerce`` are
-    defaults for the actions of the class, with the meaning they have on a
-    ``RouteGroup``:
+    ``deprecated``, ``head``, ``input_errors``, ``forbidden_query`` and
+    ``query_coerce`` are defaults for the actions of the class, with the meaning
+    they have on a ``RouteGroup``:
     ``class Posts(API, path='/posts', access=staff, atomic=True)``.
+    ``operation_id`` is refused, as on a ``RouteGroup``.
     A subclass inherits them and a keyword it passes replaces that one default.
     """
 
@@ -57,6 +61,8 @@ class API:
         tags: Sequence[str] | Unset = UNSET,
         cors: Cors | Unset | None = UNSET,
         include_in_schema: bool | Unset = UNSET,
+        deprecated: bool | date | Unset = UNSET,
+        operation_id: None = None,
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | Unset = UNSET,
         input_errors: InputErrors | InputAnswer | None = None,
@@ -66,6 +72,7 @@ class API:
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
+        refuse_group_operation_id(cls.__name__, operation_id)
         inherited = merge_defaults(
             cls.__name__,
             (b.__action_defaults__ for b in cls.__bases__ if issubclass(b, API)),
@@ -78,6 +85,7 @@ class API:
             tags=tags,
             cors=cors,
             include_in_schema=include_in_schema,
+            deprecated=deprecated,
             idempotent=idempotent,
             head=head,
             input_errors=input_errors,

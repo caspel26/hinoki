@@ -222,7 +222,7 @@ class Options:
     cors: Cors | Unset | None = UNSET
     include_in_schema: bool | Unset = UNSET
     tags: Sequence[str] = ()
-    deprecated: bool | date = False
+    deprecated: bool | date | Unset = UNSET
     operation_id: str | None = None
     access_explicit: bool = False
     public_reason: str | None = None
@@ -248,6 +248,7 @@ class Options:
             "cors": self.cors,
             "idempotent": self.idempotent,
             "include_in_schema": self.include_in_schema,
+            "deprecated": self.deprecated,
             "head": self.head,
         }
         return frozenset(k for k, v in named.items() if not isinstance(v, Unset))
@@ -264,6 +265,7 @@ class ActionDefaults:
     tags: tuple[str, ...] = ()
     cors: Cors | Unset | None = UNSET
     include_in_schema: bool | Unset = UNSET
+    deprecated: bool | date | Unset = UNSET
     idempotent: Idempotency | Unset | None = UNSET
     head: bool | Unset = UNSET
     input_errors: InputErrors | None = None
@@ -290,6 +292,7 @@ class ActionDefaults:
         tags: Sequence[str] | Unset = UNSET,
         cors: Cors | Unset | None = UNSET,
         include_in_schema: bool | Unset = UNSET,
+        deprecated: bool | date | Unset = UNSET,
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | Unset = UNSET,
         input_errors: InputErrors | InputAnswer | None = None,
@@ -315,6 +318,7 @@ class ActionDefaults:
         self._apply_flag(changes, "atomic", atomic)
         self._apply_flag(changes, "include_in_schema", include_in_schema)
         self._apply_flag(changes, "head", head)
+        self._apply_deprecated(changes, deprecated)
         if not isinstance(errors, Unset):
             changes["errors"] = check_errors(errors)
         if not isinstance(tags, Unset):
@@ -327,6 +331,13 @@ class ActionDefaults:
         if query_coerce is not None:
             changes["query_coerce"] = check_query_coerce(query_coerce)
         return replace(self, **changes)  # type: ignore[arg-type]
+
+    @staticmethod
+    def _apply_deprecated(
+        changes: dict[str, object], deprecated: bool | date | Unset
+    ) -> None:
+        if not isinstance(deprecated, Unset):
+            changes["deprecated"] = check_deprecated(deprecated)
 
     @staticmethod
     def _apply_inputs(
@@ -371,7 +382,7 @@ def merge_defaults(label: str, bases: Iterable[ActionDefaults]) -> ActionDefault
 
 def _plain_changes(route: Route, defaults: ActionDefaults) -> dict[str, object]:
     """The defaults taken as they are by an action that did not state them."""
-    names = ["cors", "include_in_schema"]
+    names = ["cors", "include_in_schema", "deprecated"]
     if route.method == "GET" and not (
         route.atomic or route.no_transaction_reason is not None
     ):
@@ -429,7 +440,15 @@ def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
     unset = ActionDefaults()
     overrode = tuple(
         k
-        for k in ("access", "atomic", "cors", "idempotent", "include_in_schema", "head")
+        for k in (
+            "access",
+            "atomic",
+            "cors",
+            "idempotent",
+            "include_in_schema",
+            "deprecated",
+            "head",
+        )
         if k in route.explicit
         and getattr(defaults, k) != getattr(unset, k)
         and getattr(defaults, k) != getattr(route, k)
@@ -522,7 +541,11 @@ class RouteDeclaration:
                 else check_flag("include_in_schema", options.include_in_schema)
             ),
             tags=check_tags(options.tags),
-            deprecated=check_deprecated(options.deprecated),
+            deprecated=(
+                False
+                if isinstance(options.deprecated, Unset)
+                else check_deprecated(options.deprecated)
+            ),
             operation_id=check_operation_id(options.operation_id),
             access_explicit=options.access_explicit,
             public_reason=options.public_reason,
@@ -560,6 +583,15 @@ def check_deprecated(value: object) -> bool | date:
     if isinstance(value, datetime) or not isinstance(value, bool | date):
         raise ValueError(f"deprecated=... takes True, False or a date, got {value!r}")
     return value
+
+
+def refuse_group_operation_id(label: str, operation_id: object) -> None:
+    """An ``operation_id`` names one operation, so a group or class cannot set it."""
+    if operation_id is not None:
+        raise ValueError(
+            f"{label}: operation_id=... names one operation; declare it on each "
+            "action instead of on the group or class"
+        )
 
 
 def check_tags(tags: Sequence[str]) -> tuple[str, ...]:
@@ -685,7 +717,7 @@ def get(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     check_host: bool = True,
     security_headers: bool = True,
@@ -758,7 +790,7 @@ def post(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
     input_errors: InputErrors | InputAnswer | None = None,
@@ -817,7 +849,7 @@ def put(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
     input_errors: InputErrors | InputAnswer | None = None,
@@ -876,7 +908,7 @@ def patch(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
     input_errors: InputErrors | InputAnswer | None = None,
@@ -935,7 +967,7 @@ def delete(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
     input_errors: InputErrors | InputAnswer | None = None,
@@ -994,7 +1026,7 @@ def query(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     input_errors: InputErrors | InputAnswer | None = None,
     db_errors: DbErrors | None = None,
@@ -1163,7 +1195,10 @@ class RouteGroup:
     ``cors`` is the default ``http.Cors`` (``cors=None`` on an action keeps the
     application's policy). ``include_in_schema=False`` leaves every action out of
     the OpenAPI document unless it says ``include_in_schema=True``, and ``tags`` come
-    before the tags of each action. ``head=False`` stops every GET of the group
+    before the tags of each action. ``deprecated`` (``True``, ``False`` or a
+    ``datetime.date``) is the default of the actions that do not state their own.
+    ``operation_id`` is refused: one value cannot name several actions, so each
+    action declares its own. ``head=False`` stops every GET of the group
     from answering ``HEAD`` unless it says ``head=True``. ``input_errors`` (an
     ``errors.InputErrors``, or a function as its ``answer``) answers request
     validation failures of every action that does not state its own,
@@ -1183,6 +1218,8 @@ class RouteGroup:
         cors: Cors | None = None,
         include_in_schema: bool = True,
         tags: Sequence[str] = (),
+        deprecated: bool | date | Unset = UNSET,
+        operation_id: None = None,
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | None = None,
         input_errors: InputErrors | InputAnswer | None = None,
@@ -1190,6 +1227,7 @@ class RouteGroup:
         forbidden_query: Collection[str] = (),
         query_coerce: Coerce | None = None,
     ) -> None:
+        refuse_group_operation_id(f"RouteGroup({prefix or '/'!r})", operation_id)
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("a prefix starts with '/' and does not end with one")
         self.prefix = prefix
@@ -1201,6 +1239,7 @@ class RouteGroup:
             tags=tags,
             cors=cors,
             include_in_schema=include_in_schema,
+            deprecated=deprecated,
             idempotent=idempotent,
             head=UNSET if head is None else head,
             input_errors=input_errors,
@@ -1264,7 +1303,7 @@ class RouteGroup:
             cors=options.pop("cors", UNSET),
             include_in_schema=options.pop("include_in_schema", UNSET),
             tags=tuple(options.pop("tags", ())),
-            deprecated=options.pop("deprecated", False),
+            deprecated=options.pop("deprecated", UNSET),
             operation_id=options.pop("operation_id", None),
             access_explicit=not isinstance(access, Unset),
             public_reason=public_reason,

@@ -99,6 +99,7 @@ from hinoki.settings import (
     SecurityHeader,
     Settings,
 )
+from hinoki.tagmeta import TagMetadata, check_tag_metadata
 from hinoki.ui.components import load_components
 from hinoki.ui.page import PageRenderer
 from hinoki.ui.templates import TemplateError, Templates, TemplatesDirectory
@@ -240,6 +241,10 @@ class Hinoki:
     none itself, in its class or group, or in a ``Mount``. ``query_coerce``
     (``Coerce.LAX``) reads the bare scalar query parameters of every route that
     states none itself, in its class or group, the way a lax ``Schema`` would.
+
+    ``tags`` lists ``TagMetadata`` that the OpenAPI document writes, in this
+    order, as its top-level ``tags``; a duplicate or invalid declaration stops
+    the application at startup.
     """
 
     def __init__(
@@ -263,6 +268,7 @@ class Hinoki:
         llms_url: str | Unset | None = UNSET,
         openapi_version: Literal["3.1", "3.2"] | None = None,
         docs_brand: DocsBrand | Unset | None = UNSET,
+        tags: Sequence[TagMetadata] = (),
         rules: RuleSet | None = None,
         enforce_rules: bool = True,
         waivers: str | Path | None = None,
@@ -331,6 +337,7 @@ class Hinoki:
             openapi_version=openapi_version,
             docs_brand=docs_brand,
         )
+        self.tag_metadata = check_tag_metadata(tags)
         self._configure_policy(built_in, rules, enforce_rules, parsers, renderers)
         # An explicit waiver file wins over the project's ``hinoki-rules.toml``.
         self.waiver_file: Path | None = None if waivers is None else Path(waivers)
