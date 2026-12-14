@@ -57,7 +57,8 @@ reclamation and a `"dead"` dead-letter state after `max_attempts`.
 ## Testing with an in-memory queue
 
 Pass `backend=MemoryJobBackend()` to `JobsModule` for tests that do not need a
-database. When several requested queues have ready jobs, the backend claims the
+database, or `MemoryJobBackend(max_completed=N)` to evict the oldest completed
+records once more than `N` are retained in memory. When several requested queues have ready jobs, the backend claims the
 highest-priority job first. It breaks ties by earliest availability, then by job
 ID.
 

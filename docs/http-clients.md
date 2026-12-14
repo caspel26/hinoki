@@ -188,6 +188,15 @@ raise `TypeError` at runtime before any request is sent.
 - **Bounded retries**: `Retry(attempts=1, on_status=(502, 503, 504),
   methods=("GET", "HEAD", "OPTIONS", "PUT", "DELETE"))` uses full-jitter
   exponential backoff in Rust and respects the total request deadline.
+- **Private-address blocking (SSRF protection)**: `allow_private_addresses`
+  is `False` by default. After DNS resolution and before opening the TCP
+  socket (including on every followed redirect hop), `HTTPClient` rejects
+  loopback (`127.0.0.0/8`, `::1`), private (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `fc00::/7`), link-local/metadata (`169.254.0.0/16`,
+  `fe80::/10`), CGNAT (`100.64.0.0/10`), multicast, unspecified, broadcast,
+  and IPv4-mapped IPv6 (`::ffff:...`) addresses with `ClientConnectError`.
+  Set `allow_private_addresses=True` when calling a local or internal
+  service on purpose.
 - **Secret redaction**: URL userinfo, query strings, and fragments are stripped
   from error messages, `repr(...)`, and `RecordedCall` logs; sensitive headers
   (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`,
