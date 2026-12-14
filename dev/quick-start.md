@@ -124,6 +124,7 @@ rules = ["notes.rules:project_rules"]
 
 `notes/main.py` declares the application:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -198,6 +199,7 @@ requires = []
 After adding an endpoint or a group to the app's own route list, mount that list
 in the project's route map:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/routes.py
 from hinoki import Includable, Mount

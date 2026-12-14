@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="page-templates-and-components">Page templates and components<a class="headerlink" href="#page-templates-and-components" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 03:18:36 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>12 min read</span>
           </p>
           
@@ -694,6 +702,7 @@ RegistrationError: PageRenderer(templates='pages_ui'): the directory /srv/shop/p
 {% endfor %}
 </code></pre></div>
 <h2 id="from-python-uiuse">From Python: <code>ui.use</code><a class="headerlink" href="#from-python-uiuse" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="signature sketch, not code" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">use</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">/</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ui</span><span class="o">.</span><span class="n">Use</span>
 </code></pre></div>
 <ul>
@@ -701,6 +710,7 @@ RegistrationError: PageRenderer(templates='pages_ui'): the directory /srv/shop/p
 <li>A value that is a <code>ui.Block</code>, or a non-empty list or tuple of blocks, is rendered by Hinoki and placed as HTML; for <code>children</code>, an empty list is an empty block too. Anything else is data: text, numbers, records, lists of records. A <code>Raw</code> string or any other <code>str</code> given to <code>ui.use</code> is text and is escaped.</li>
 <li>The blocks inside a <code>ui.use</code> are rendered without the admin's own blocks (<code>Form</code>, <code>ActionButton</code>), as inside a <code>ui.Component</code>, and nest at most 16 levels.</li>
 </ul>
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">use</span><span class="p">(</span>
     <span class="s2">"Orders"</span><span class="p">,</span>
     <span class="n">orders</span><span class="o">=</span><span class="p">[</span>
@@ -821,7 +831,7 @@ templates/components/Bad.html:1:4: {% for href in rows %}: the loop variable hre
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 03:18:36 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/templates.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

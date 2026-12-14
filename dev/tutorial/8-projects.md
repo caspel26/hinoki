@@ -141,6 +141,7 @@ mounting them in `notes/routes.py` with `Mount("/billing", billing_routes)`, so
 paths inside the app never repeat the prefix, and `notes/main.py` loads
 `notes/routes.py` from `hinoki.toml` automatically:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py (as hinoki new wrote it)
 from hinoki import Hinoki

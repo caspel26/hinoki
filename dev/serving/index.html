@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="serve-an-application">Serve an application<a class="headerlink" href="#serve-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>15 min read</span>
           </p>
           
@@ -805,6 +813,7 @@ because only <code>hinoki serve</code> applies it:</p>
 </code></pre></div>
 <h2 id="metrics-and-tracing">Metrics and tracing<a class="headerlink" href="#metrics-and-tracing" title="Permanent link">&para;</a></h2>
 <p>Kiso exports Prometheus metrics (off by default; see <a href="../metrics/">export Prometheus metrics</a>). Hinoki ships no tracing integration and no health route besides the optional <a href="#optional-startup-probe">startup probe</a>. On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/metrics.py</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 
@@ -845,6 +854,7 @@ built-in <a href="../metrics/">Prometheus metrics</a> instead.</p>
 <h2 id="wsgi">WSGI<a class="headerlink" href="#wsgi" title="Permanent link">&para;</a></h2>
 <p>ASGI is the intended way to serve Hinoki. When a deployment can only run WSGI,
 wrap the application:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># wsgi.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.wsgi</span><span class="w"> </span><span class="kn">import</span> <span class="n">WSGIAdapter</span>
 
@@ -950,7 +960,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:33:49 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/serving.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="openapi-document">OpenAPI document<a class="headerlink" href="#openapi-document" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:24:34 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>16 min read</span>
           </p>
           
@@ -573,6 +581,7 @@ hinoki<span class="w"> </span>openapi<span class="w"> </span>--breaking-against<
 <p><code>--output</code> writes stable, sorted JSON. <code>--check</code> compares parsed JSON with a committed file, so whitespace-only changes do not report drift. <code>--breaking-against</code> compares with an earlier document (the released one) and prints one <code>breaking: …</code> line per change that would break an existing client. The three options are exclusive. The command opens no database and works even when <code>openapi_url</code> is disabled. See <a href="../inspect/#openapi">inspect an application</a> for output and exit status.</p>
 <h2 id="serve-the-document-and-viewers">Serve the document and viewers<a class="headerlink" href="#serve-the-document-and-viewers" title="Permanent link">&para;</a></h2>
 <p>All three URLs are disabled by default. Set <code>openapi_url</code> to serve JSON; add <code>docs_url</code> for the bundled Swagger UI or <code>redoc_url</code> for ReDoc. A project created with <code>hinoki new</code> already sets the first two:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/main.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
 
@@ -734,6 +743,7 @@ hinoki<span class="w"> </span>llms<span class="w"> </span>--check<span class="w"
 <p>For file binding syntax, limits and the in-memory boundary, see <a href="../endpoints/#upload-files">upload files</a>.</p>
 <p>An action annotated <code>-&gt; Stream</code> or <code>-&gt; File</code> documents its <code>200</code> response as <code>application/octet-stream</code> with <code>{"type": "string", "format": "binary"}</code>, and <code>-&gt; EventStream</code> as <code>text/event-stream</code> with <code>{"type": "string"}</code>. The media type a <code>Stream</code> sends is chosen by the handler at run time, so the document does not list it. An annotation such as <code>-&gt; Stream | NoteOut</code> also documents the plain arm, under the media types of the route's renderers, next to the streamed one. See <a href="../streaming/">stream a response</a>.</p>
 <p>Add a useful docstring to each handler because it is the source for operation text:</p>
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/tasks/</span><span class="si">{task_id}</span><span class="s2">"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_task</span><span class="p">(</span><span class="n">task_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TaskOutput</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Read one task.</span>
@@ -744,6 +754,7 @@ hinoki<span class="w"> </span>llms<span class="w"> </span>--check<span class="w"
 </code></pre></div>
 <h2 id="per-action-controls">Per-action controls<a class="headerlink" href="#per-action-controls" title="Permanent link">&para;</a></h2>
 <p><code>include_in_schema</code>, <code>tags</code>, <code>deprecated</code> and <code>operation_id</code> are options of <code>@http.get</code>, <code>post</code>, <code>put</code>, <code>patch</code>, <code>delete</code> and <code>query</code>:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Access</span><span class="p">,</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">staff_auth</span>  <span class="c1"># any authentication provider</span>
@@ -857,7 +868,7 @@ hinoki<span class="w"> </span>llms<span class="w"> </span>--check<span class="w"
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:24:34 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/openapi.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -385,6 +385,14 @@
                 <li><a class="side__link is-active" href="./" aria-current="page"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="compare-two-servers-with-hinoki-parity">Compare two servers with <code>hinoki parity</code><a class="headerlink" href="#compare-two-servers-with-hinoki-parity" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -853,6 +861,7 @@ hinoki<span class="w"> </span>parity<span class="w"> </span>init<span class="w">
 <p><code>hinoki parity init --from-openapi spec.json --output parity.toml</code> reads the document with the loader of <a href="../import-openapi/"><code>hinoki import openapi</code></a> (same limits, JSON only) and writes one case per <code>GET</code> operation, <code>id = operationId</code>. Required path and query parameters take their <code>example</code>, <code>examples</code> or <code>default</code> when it is a scalar; otherwise (and for required header and cookie parameters) the case is written with a <code>skip</code> that names the value. It never writes a non-GET case and never overwrites an existing file.</p>
 <h2 id="from-a-test">From a test<a class="headerlink" href="#from-a-test" title="Permanent link">&para;</a></h2>
 <p>The engine is a library, so a reseeding fixture of your own can sit between write cases:</p>
+<!-- doctest: skip reason="needs the parity.toml of a ported project" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.parity</span><span class="w"> </span><span class="kn">import</span> <span class="n">Catalogue</span><span class="p">,</span> <span class="n">Runner</span>
 
 <span class="n">catalogue</span> <span class="o">=</span> <span class="n">Catalogue</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"parity.toml"</span><span class="p">)</span>
@@ -883,7 +892,7 @@ hinoki<span class="w"> </span>parity<span class="w"> </span>init<span class="w">
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../import-openapi/"><small>Previous</small><span>Import an OpenAPI document</span></a>
-        <a class="pager__link pager__link--next" href="../authentication/"><small>Next</small><span>Authentication and access</span></a>
+        <a class="pager__link pager__link--next" href="../diff-contract/"><small>Next</small><span>Diff two contracts</span></a>
       </nav>
     </main>
 
@@ -903,7 +912,7 @@ hinoki<span class="w"> </span>parity<span class="w"> </span>init<span class="w">
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 02:53:28 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/parity.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

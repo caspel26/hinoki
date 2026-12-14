@@ -7,6 +7,7 @@ First, who may call. A bearer token resolves to a `Member` through its SHA-256 d
 names the permission that every task action requires. The policy lives in the
 members app, so every app reuses it:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/apps/members/security.py
 """Authentication: an opaque bearer token resolved to a ``Member``."""
@@ -64,6 +65,7 @@ Then the actions. List, retrieve, create and delete are generated from the
 model by `@crud`; the one action it cannot know, `complete`, is handwritten in
 the same class:
 
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 ```python
 # tracker/apps/tasks/api.py
 """HTTP layer of the tasks app: generated CRUD plus one handwritten action."""
@@ -130,6 +132,7 @@ that mixes public and protected actions, annotate `Caller[Member] | None`. See
 The project's `tracker/routes.py` defines the public `GET /health` check and
 mounts each exposed app explicitly with `Mount(...)`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/routes.py
 from hinoki import Includable, Mount, Schema, http
@@ -190,6 +193,7 @@ The two smaller apps follow the same shape. `members` has one handwritten
 action, `GET /members/me`, and `activity` has a read-only generated list scoped
 to the caller:
 
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 ```python
 # tracker/apps/activity/api.py
 """HTTP layer of the activity app, mounted at ``/activity`` by hinoki.toml."""

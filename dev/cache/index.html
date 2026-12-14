@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>15 min read</span>
           </p>
           
@@ -604,6 +612,7 @@ Hinoki sync context:</p>
 <div class="language-text highlight"><pre><span></span><code>`ValueRecord.get` was called on the event loop; await `ValueRecord.aget` instead
 `ValueRecord.get` needs a Hinoki sync context (a sync handler, hook, command or `with app.blocking():`); in async code await `ValueRecord.aget`
 </code></pre></div>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Visits</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">count</span><span class="p">:</span> <span class="nb">int</span>
 
@@ -628,6 +637,7 @@ cleanup.</p>
 records without raising the backend-wide default, pass <code>max_value_bytes=</code> to
 <code>cache.namespace(...)</code> or to an individual byte, JSON, schema or <code>aupdate_bytes</code>
 call:</p>
+<!-- doctest: skip reason="fragment: cache is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">exports</span> <span class="o">=</span> <span class="n">cache</span><span class="o">.</span><span class="n">namespace</span><span class="p">(</span><span class="s2">"exports"</span><span class="p">,</span> <span class="n">max_value_bytes</span><span class="o">=</span><span class="mi">2</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">)</span>
 <span class="k">await</span> <span class="n">exports</span><span class="o">.</span><span class="n">aset_bytes</span><span class="p">(</span><span class="s2">"report"</span><span class="p">,</span> <span class="n">payload</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="mi">300</span><span class="p">)</span>
 <span class="k">await</span> <span class="n">exports</span><span class="o">.</span><span class="n">aget_bytes</span><span class="p">(</span><span class="s2">"report"</span><span class="p">)</span>
@@ -727,6 +737,7 @@ migration; neither import nor lifespan creates a table.</p>
 atomic read-and-delete. Following Hinoki's <code>a</code>-prefix convention, awaitable
 methods start with <code>a</code> and their blocking twins (for sync handlers) use the
 unprefixed name:</p>
+<!-- doctest: skip reason="fragment: start is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">secrets</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">http</span>
@@ -1004,7 +1015,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 17:14:17 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

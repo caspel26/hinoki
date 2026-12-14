@@ -254,7 +254,7 @@
           <h1 id="concepts">Concepts<a class="headerlink" href="#concepts" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -267,6 +267,7 @@
 <p>An action's signature and decorator options state its route, inputs, access policy, transaction (<code>atomic=</code>), declared errors and response. Routing, binding, the OpenAPI document, the rules, the admin and MCP all read that one declaration. Actions are <a href="../function-endpoints/">plain functions</a>, optionally grouped in a <code>RouteGroup</code> with shared options, or <a href="../class-endpoints/">methods of an <code>API</code> class</a>. Each app lists them in its <code>routes.py</code>, and the project's <code>routes.py</code> mounts exposed apps with <code>Mount(...)</code> (<a href="../routes/">register routes</a>).</p>
 <h2 id="one-application-object">One application object<a class="headerlink" href="#one-application-object" title="Permanent link">&para;</a></h2>
 <p>A server process serves one <code>Hinoki</code> object: the one <code>project.application</code> in <code>hinoki.toml</code> names, or the target given to <code>hinoki serve</code>. Declare it at module level:</p>
+<!-- doctest: skip reason="imports stripe, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/main.py</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">stripe</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">errors</span>
@@ -322,7 +323,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/concepts.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

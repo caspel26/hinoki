@@ -61,6 +61,7 @@ class Registration(Schema):
 
 ## Normalize text
 
+<!-- doctest: continue -->
 ```python
 class Signup(Schema):
     handle: Annotated[str, Field(strip=True, lower=True, min_length=3, max_length=32)]
@@ -79,6 +80,7 @@ normalization.
 
 ## Reshape input with `@before_validate`
 
+<!-- doctest: continue -->
 ```python
 from typing import Any
 
@@ -233,6 +235,7 @@ lookup per field. Consequences: field values are not in `vars(instance)`. A clas
 combine only one base that declares fields with slots; declare the others with
 `slots=False`:
 
+<!-- doctest: continue -->
 ```python
 class Audited(Schema, slots=False):
     created_by: str

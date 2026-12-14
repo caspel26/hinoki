@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,13 +566,14 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>15 min read</span>
           </p>
           
         </header>
         
 <p><code>hinoki.admin</code> gives staff a list, search, create, edit, bulk actions and a dashboard for your models, behind its own sign-in page, users and per-model permissions. It ships in <code>hinoki-api</code> (no extra to install); nothing is served until you mount it with <code>Mount("/admin", site)</code>, its migrations are applied explicitly, and importing it never touches a database.</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
 
@@ -587,6 +596,7 @@
 
 <span class="n">site</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">User</span><span class="p">)</span>  <span class="c1"># a model with the default admin</span>
 </code></pre></div>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/routes.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">Mount</span>
 
@@ -731,6 +741,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <p><code>password</code> changes the signed-in user's password. The form asks for the current password, a new one (at least <code>admin.min_password_length</code> characters) and the new one again. A wrong current password, two different new ones or a password that breaks the length rule answer <code>422</code> with the reason on the form; an expired form answers <code>403</code>. Success ends every other session of the user and redirects (<code>303</code>) to the admin root (<code>?done=password</code>) with a new session.</p>
 <h3 id="the-logo">The logo<a class="headerlink" href="#the-logo" title="Permanent link">&para;</a></h3>
 <p>The sidebar and the sign-in card show a bookmark icon by default. <code>logo=</code> replaces it with another built-in icon or with an image you serve yourself:</p>
+<!-- doctest: skip reason="fragment: Admin is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">Admin</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Blog Studio"</span><span class="p">,</span> <span class="n">logo</span><span class="o">=</span><span class="s2">"layers"</span><span class="p">)</span>  <span class="c1"># a built-in icon</span>
 <span class="n">Admin</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Blog Studio"</span><span class="p">,</span> <span class="n">logo</span><span class="o">=</span><span class="s2">"/static/logo.svg"</span><span class="p">)</span>  <span class="c1"># an image from your app</span>
 </code></pre></div>
@@ -836,6 +847,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
     <span class="k">def</span><span class="w"> </span><span class="nf">needs_rehash</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">stored</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">LEGACY</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">needs_rehash</span><span class="p">(</span><span class="n">stored</span><span class="p">)</span>
 </code></pre></div>
+<!-- doctest: skip reason="imports myproject, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin.users</span><span class="w"> </span><span class="kn">import</span> <span class="n">AdminAccounts</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">myproject.hashers</span><span class="w"> </span><span class="kn">import</span> <span class="n">LegacyPasswordHasher</span>
@@ -885,12 +897,14 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <h2 id="serve-it-under-another-path">Serve it under another path<a class="headerlink" href="#serve-it-under-another-path" title="Permanent link">&para;</a></h2>
 <p>The <code>Mount</code> prefix decides where the admin lives; links, assets and the cookie path follow it. <code>Mount("/ops", site)</code> serves it at <code>/ops</code>. <code>Admin(prefix="/staff")</code> adds a path of its own after the mount (<code>/ops/staff</code>). An admin included without a <code>Mount</code> is served at <code>/admin</code>; <code>Admin(prefix="")</code> serves it at the root of its mount.</p>
 <p><code>Admin(trailing_slash=True)</code> serves every admin page at its path with a trailing slash instead: the sign-in page at <code>/admin/login/</code>, the overview at <code>/admin/</code>, a list at <code>/admin/posts/</code>, a row at <code>/admin/posts/7/</code>, and pages and actions you add the same way. Canonical trailing-slash paths answer directly with no redirect. A <code>GET</code> (or <code>HEAD</code> when enabled) to a slashless admin path such as <code>/admin</code> or <code>/admin/login</code> answers <code>308 Permanent Redirect</code> to the matching trailing-slash URL, preserving query parameters; <code>POST</code> to a slashless path answers <code>405</code>. This works both standalone and under <code>Mount("/admin", site)</code> (a <code>Mount</code> prefix itself never ends with <code>/</code>). Links, form targets, <code>Location</code> headers and <code>site.url(...)</code> end with <code>/</code>; the stylesheet and other files under <code>/admin/static/</code> keep their file paths, and the cookie path stays <code>/admin</code>. The option is off by default:</p>
+<!-- doctest: skip reason="needs admin.secret in the settings" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Mount</span><span class="p">,</span> <span class="n">admin</span>
 
 <span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Blog Studio"</span><span class="p">,</span> <span class="n">trailing_slash</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">Mount</span><span class="p">(</span><span class="s2">"/admin"</span><span class="p">,</span> <span class="n">site</span><span class="p">)])</span>
 </code></pre></div>
 <p>By default <code>Admin(implicit_head=None)</code> inherits implicit <code>HEAD</code> from any enclosing <code>Mount</code> and from <code>Hinoki</code>. When an application sets <code>Hinoki(implicit_head=False)</code>, <code>HEAD /admin/login</code> answers <code>405</code> unless you opt the admin back in; opting the admin in stays scoped to the admin and does not enable implicit <code>HEAD</code> for other routes on the app:</p>
+<!-- doctest: skip reason="needs admin.secret in the settings" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Mount</span><span class="p">,</span> <span class="n">admin</span>
 
 <span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Blog Studio"</span><span class="p">,</span> <span class="n">implicit_head</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -1015,7 +1029,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -14,6 +14,7 @@ A class that only puts three functions under a prefix gains nothing over a `Rout
 
 ## A plain class
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/reports.py
 from hinoki import API, Schema, http
@@ -41,6 +42,7 @@ class Reports(API, path="/reports"):
 
 An action whose path is `""` (or `"/"`) takes the class prefix exactly, so a single-endpoint class maps to its own path:
 
+<!-- doctest: skip reason="fragment: API is defined outside this block" -->
 ```python
 class Logout(API, path="/auth/logout"):
     @http.post("")  # served at POST /auth/logout
@@ -53,6 +55,7 @@ Outside a class or `RouteGroup`, an empty path is refused when the route is incl
 
 A subclass inherits every routed method. Members are resolved by name, most derived first:
 
+<!-- doctest: skip reason="fragment: Reports is defined outside this block" -->
 ```python
 # notes/apps/billing/reports.py (continued)
 class ArchiveReports(Reports, path="/archive"):  # /archive/counts, own prefix
@@ -76,6 +79,7 @@ Include only the classes you serve. A base and a subclass with the same prefix a
 
 `@crud(...)` generates list and retrieve, plus the writes you give a `Schema` for, on a class whose only base is `API`. Hooks change what the generated actions do; any other decorated method is a handwritten action:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from typing import Any
@@ -118,6 +122,7 @@ class Invoices(API):
         return InvoiceOut.from_model(changed[0])
 ```
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable
@@ -138,6 +143,7 @@ The `access=` of `crud(...)` covers generated actions only; a handwritten method
 
 When a resource needs no code, `crud(...)` is a value, not a class:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable, crud
@@ -174,6 +180,7 @@ A class that keeps the stock constructor and sets no `response_headers` is eligi
 
 A class takes the same defaults as a [`RouteGroup`](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides), as keywords next to `path=`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/invoices.py
 from hinoki import API, Public, Schema, errors, http
@@ -255,6 +262,7 @@ Rules:
 
 ## Test it
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/invoicestest.py
 from notes.apps.billing.api import Invoices

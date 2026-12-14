@@ -3,6 +3,7 @@
 A project created with `hinoki new` already has a test that runs a request
 through the whole stack, without a network socket:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/healthtest.py
 from hinoki.testing import ASGIClient
@@ -29,6 +30,7 @@ bytes.
 `token=` sends `Authorization: Bearer <token>`, so a test exercises the real
 provider and policy:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/billingtest.py
 from hinoki.testing import ASGIClient
@@ -92,6 +94,7 @@ middleware and rules from the manifest. This example only calls `/health`, so
 its new database needs no tables; to give a test migrated tables, copy them as
 [below](https://hinoki.caspel.dev/dev/testing.md#give-each-test-its-own-database):
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/settingstest.py
 from hinoki.testing import ASGIClient
@@ -124,6 +127,7 @@ test's temporary directory with the app's own migrations and build the
 application on it, as
 [`examples/notes/notes_tests/conftest.py`](https://github.com/caspel26/hinoki/blob/main/examples/notes/notes_tests/conftest.py) does:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/conftest.py
 from collections.abc import AsyncIterator
@@ -183,6 +187,7 @@ export NOTES_TEST_DATABASE_URL=postgres://postgres:hinoki@127.0.0.1:54399/notes_
 NOTES_DATABASE__URL="$NOTES_TEST_DATABASE_URL" uv run hinoki migrations apply
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/conftest.py
 import os
@@ -244,6 +249,7 @@ document cannot drift from what the action really does.
 
 The path is only the path: a `?` or `#` in it raises `ValueError` instead of being routed as part of the path (which would answer a 404 for the wrong reason). Send the query string with `query=`:
 
+<!-- doctest: skip reason="fragment: client is defined outside this block" -->
 ```python
 reply = await client.get("/items", query="limit=10&offset=20")
 ```
@@ -252,6 +258,7 @@ reply = await client.get("/items", query="limit=10&offset=20")
 
 `ASGIClient` and `SyncClient` accept `data=` and `files=` and build the multipart boundary and `Content-Type` header for you. Use a sequence of file tuples to send repeated field names in order:
 
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 ```python
 # tests/uploadtest.py
 async with ASGIClient(app) as client:
@@ -269,6 +276,7 @@ Each file tuple is `(field_name, filename, content_bytes, content_type)`. Form d
 
 `headers=` accepts a mapping or a sequence of `(name, value)` pairs. Use pairs to send a repeated header; Hinoki's request header mapping joins repeated values with `", "`. A client can add a default `Host` header to each request:
 
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 ```python
 # tests/headerstest.py
 async with ASGIClient(app, host="api.example.com") as client:
@@ -283,6 +291,7 @@ The default remains no `Host` header. Set `headers={"host": "other.example.com"}
 
 `client.get()` waits for the end of a streamed response and returns the whole body. To see the head and the pieces as they are sent, use `client.stream()`; leaving the block tells the application that the client disconnected, so the source of the stream is closed:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/eventstest.py
 from hinoki.testing import ASGIClient
@@ -327,6 +336,17 @@ uv run --locked --group docs mkdocs build --strict
 ```
 
 PostgreSQL-dependent Python and Rust tests require `HINOKI_TEST_DATABASE_URL`; without it those tests are skipped. Migration conformance tests for MySQL and MariaDB also require `HINOKI_TEST_MYSQL_URL` and `HINOKI_TEST_MARIADB_URL`, respectively. CI provides disposable real-server services. See [toolchain and CI](https://hinoki.caspel.dev/dev/toolchain.md) for the Rust complexity check, the pre-commit hooks and the packaging checks.
+
+## Documentation examples are tests
+
+`tests/docsexamplestest.py` runs every fenced `python` block of `docs/` as part of `pytest`. Each page runs in its own child process (10 seconds per block, network connections refused); each block gets a fresh namespace and a disposable SQLite database, and top-level `await` works. An unmarked block that raises fails the test: the example has drifted from the implementation. Blocks that cannot run are marked on the line before the fence:
+
+```markdown
+<!-- doctest: skip reason="needs Redis" -->
+<!-- doctest: continue -->
+```
+
+`skip` needs a reason of at least 8 characters. `continue` runs the block in the namespace of the previous block of the page, for a snippet that builds on it. Run one page with `uv run --locked python -m tests.docexamples docs/<page>.md`; the child prints a JSON list of results. The local `docs/*-DESIGN.md` notes are not run.
 
 ## See also
 

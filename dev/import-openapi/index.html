@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="import-an-openapi-document">Import an OpenAPI document<a class="headerlink" href="#import-an-openapi-document" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:47:36 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -620,6 +628,7 @@ legacy_api/api/&lt;tag&gt;.py       hand-owned after the first write: one RouteG
 legacy_api/hinoki-import.json manifest: spec hash, file hashes, names, renames, skipped operations, TODOs
 </code></pre></div>
 <p>For <code>GET /idps/{idp-id}</code> (<code>operationId: get_idp</code>, tag <code>identity</code>, a bearer scheme at the root, a <code>page</code> query parameter and a 404 that shares the <code>Error</code> component) it writes:</p>
+<!-- doctest: skip reason="fragment: RouteGroup is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># legacy_api/api/identity.py</span>
 <span class="n">identity</span> <span class="o">=</span> <span class="n">RouteGroup</span><span class="p">(</span><span class="n">tags</span><span class="o">=</span><span class="p">(</span><span class="s2">"identity"</span><span class="p">,),</span> <span class="n">access</span><span class="o">=</span><span class="n">security</span><span class="o">.</span><span class="n">bearer_access</span><span class="p">)</span>
 
@@ -633,6 +642,7 @@ legacy_api/hinoki-import.json manifest: spec hash, file hashes, names, renames, 
     <span class="s2">"Read one identity provider."</span>
     <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span><span class="s2">"get_idp"</span><span class="p">)</span>
 </code></pre></div>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># legacy_api/schemas.py</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Idp</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span>
@@ -646,6 +656,7 @@ legacy_api/hinoki-import.json manifest: spec hash, file hashes, names, renames, 
 <span class="k">class</span><span class="w"> </span><span class="nc">GetIdpQuery</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">page</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">)]</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span>
 </code></pre></div>
+<!-- doctest: skip reason="fragment: define is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># legacy_api/errors.py</span>
 <span class="n">Http404</span> <span class="o">=</span> <span class="n">define</span><span class="p">(</span>
     <span class="s2">"Http404"</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"http_404"</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">"No such provider."</span>
@@ -653,6 +664,7 @@ legacy_api/hinoki-import.json manifest: spec hash, file hashes, names, renames, 
 <span class="n">contract</span> <span class="o">=</span> <span class="n">ErrorContract</span><span class="p">(</span><span class="n">body</span><span class="o">=</span><span class="n">schemas</span><span class="o">.</span><span class="n">Error</span><span class="p">,</span> <span class="n">code_field</span><span class="o">=</span><span class="s2">"code"</span><span class="p">)</span>
 </code></pre></div>
 <p>Every operation keeps its <code>operation_id=</code> exactly as written in the document (a string literal, never an identifier), so <code>operationId</code> survives even when the Python function had to be renamed. Write methods (<code>post</code>, <code>put</code>, <code>patch</code>, <code>delete</code>) get <code>atomic=True</code>. Wire it up like any route list:</p>
+<!-- doctest: skip reason="imports legacy_api, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">legacy_api</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">legacy_api.routes</span><span class="w"> </span><span class="kn">import</span> <span class="n">routes</span>
@@ -807,7 +819,7 @@ legacy_api/hinoki-import.json manifest: spec hash, file hashes, names, renames, 
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 16:47:36 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/import-openapi.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

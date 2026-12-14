@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="sync-and-async-code">Sync and async code<a class="headerlink" href="#sync-and-async-code" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -566,6 +574,7 @@
         
 <p>Each worker runs one event loop. <code>async def</code> is the native style; a plain <code>def</code> handler or hook is fully supported and runs on a bounded thread pool, with the request's context and blocking ORM twins that never block the loop.</p>
 <p>Two actions added to the <code>invoices</code> group of <a href="../function-endpoints/">function endpoints</a>, answering with a one-field <code>Schema</code>:</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py  (in the invoices group's module)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span>
 
@@ -733,6 +742,7 @@
 </table>
 <h2 id="calling-async-only-methods-from-sync-code">Calling async-only methods from sync code<a class="headerlink" href="#calling-async-only-methods-from-sync-code" title="Permanent link">&para;</a></h2>
 <p>Raw SQL (<code>Database.afetch</code>, <code>afetch_one</code>, <code>aexecute</code>) and typed cache helpers (<code>Cache.aget_schema</code>, <code>aset_schema</code>, <code>aget_or_set</code>) are async-only and have no blocking twin. From a sync handler, hook, command or <code>with app.blocking():</code>, hand the coroutine to <code>run_sync(...)</code>:</p>
+<!-- doctest: skip reason="fragment: Summary is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.blocking</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_sync</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.cache</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cache</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">Database</span>
@@ -750,6 +760,7 @@
 <p>A script has no Hinoki loop. <code>app.blocking()</code> opens the application's modules on
 a private loop for the calling thread, and the blocking model, transaction,
 cache, mail and HTTP client calls work inside it:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">notes.main</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_app</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.notes.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Note</span>
 
@@ -812,7 +823,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sync-async.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

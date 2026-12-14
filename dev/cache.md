@@ -46,6 +46,7 @@ Hinoki sync context:
 `ValueRecord.get` needs a Hinoki sync context (a sync handler, hook, command or `with app.blocking():`); in async code await `ValueRecord.aget`
 ```
 
+<!-- doctest: continue -->
 ```python
 class Visits(Schema):
     count: int
@@ -75,6 +76,7 @@ records without raising the backend-wide default, pass `max_value_bytes=` to
 `cache.namespace(...)` or to an individual byte, JSON, schema or `aupdate_bytes`
 call:
 
+<!-- doctest: skip reason="fragment: cache is defined outside this block" -->
 ```python
 exports = cache.namespace("exports", max_value_bytes=2 * 1024 * 1024)
 await exports.aset_bytes("report", payload, ttl=300)
@@ -170,6 +172,7 @@ atomic read-and-delete. Following Hinoki's `a`-prefix convention, awaitable
 methods start with `a` and their blocking twins (for sync handlers) use the
 unprefixed name:
 
+<!-- doctest: skip reason="fragment: start is defined outside this block" -->
 ```python
 import secrets
 

@@ -4,6 +4,7 @@ Options that describe a model beyond its columns are decorators, read top to
 bottom like action decorators. There is no nested `class Meta`; only names stay
 class keywords.
 
+<!-- doctest: skip reason="fragment: Customer is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py
 from datetime import datetime
@@ -52,6 +53,7 @@ as `from hinoki.orm import unique, timestamps` working.
 `@db.unique("a", "b")` adds `UNIQUE (a, b)` to the table; it needs two or more
 distinct columns. A single column uses `field(unique=True)`.
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 @db.unique("customer_id", "reference", name="uq_quotes_customer_reference")
 class Quote(Model):

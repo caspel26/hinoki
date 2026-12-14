@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>17 min read</span>
           </p>
           
@@ -689,12 +697,13 @@ one makes every create pass the value. Opt in to
   internally, such as
   <code>remember</code>, <code>concrete</code> or <code>write_update</code>. Both raise <code>RegistrationError</code> when
   the class is defined; rename yours:</p>
+<p><!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Session</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">pk</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">keep_signed_in</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># `def remember` is refused</span>
         <span class="o">...</span>
-</code></pre></div>
+</code></pre></div></p>
 </li>
 </ul>
 <h2 id="column-types">Column types<a class="headerlink" href="#column-types" title="Permanent link">&para;</a></h2>
@@ -877,6 +886,7 @@ SQLite converts a number stored alone in it, so a large integer loses digits and
 </tr>
 </tbody>
 </table>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
 
@@ -885,6 +895,7 @@ SQLite converts a number stored alone in it, so a large integer loses digits and
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
     <span class="n">amount</span><span class="p">:</span> <span class="n">Decimal</span>
 </code></pre></div>
+<!-- doctest: skip reason="fragment: Price is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="c1"># every backend</span>
 <span class="n">cheap</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Price</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">amount</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"9.99"</span><span class="p">))</span>
@@ -984,6 +995,7 @@ migration plan, project or admin registration, or a foreign key to it).</p>
 <p><code>field()</code> can also check values before every ORM write. Use
 <code>constraints=Field(...)</code> for built-in checks and <code>validators=(...)</code> for
 synchronous application rules:</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
 
@@ -1025,6 +1037,7 @@ constraints remain authoritative.</p>
 <h2 id="share-fields-abstract-models-and-mixins">Share fields: abstract models and mixins<a class="headerlink" href="#share-fields-abstract-models-and-mixins" title="Permanent link">&para;</a></h2>
 <p>An abstract model has no table: it is not migrated, cannot be queried and only
 exists to be subclassed.</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Keyed</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">abstract</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
@@ -1132,6 +1145,7 @@ and <code>@db.unique(...)</code> constraints continue to include soft-deleted ro
 partial unique index for live rows needs a custom SQL migration.</p>
 <h2 id="relate-models-through-a-link-table">Relate models through a link table<a class="headerlink" href="#relate-models-through-a-link-table" title="Permanent link">&para;</a></h2>
 <p><code>many_to_many(...)</code> is a class attribute, not a column: the model keeps its own columns and Hinoki generates (or adopts) a bridge model that holds the links.</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Label</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
@@ -1180,7 +1194,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

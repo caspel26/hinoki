@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="websockets">WebSockets<a class="headerlink" href="#websockets" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:23 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -567,6 +575,7 @@
 <p><code>@http.websocket</code> declares a WebSocket action the way <code>@http.get</code> declares an HTTP one.
 The handler is an <code>async def</code> that receives an <code>http.WebSocket</code> and exchanges whole
 messages with the client: text, binary or JSON checked against a <code>Schema</code>.</p>
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># chat/echo.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
 
@@ -679,6 +688,7 @@ actions are not part of generated CRUD.</p>
 
 <span class="n">READ</span> <span class="o">=</span> <span class="n">Access</span><span class="p">(</span><span class="n">Tokens</span><span class="p">(),</span> <span class="n">permissions</span><span class="o">=</span><span class="p">[</span><span class="s2">"chat:read"</span><span class="p">])</span>
 </code></pre></div>
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># chat/inbox.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">http</span>
 
@@ -715,6 +725,7 @@ first one the client offered and returns it in the <code>101</code> answer
 (<code>socket.subprotocol</code>). A client that offers none of them is refused with <code>400</code>.
 A mapping gives each subprotocol its own <code>Access</code>, which runs after the
 action's:</p>
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># chat/feed.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
 
@@ -767,6 +778,7 @@ action's:</p>
 <p>Reading or sending on a closed connection raises <code>http.WebSocketClosed</code> (with <code>code</code> and
 <code>reason</code>); a handler may let it propagate, since it is not an error. Text that
 is not JSON closes with <code>1007</code>, JSON that fails validation with <code>1008</code>.</p>
+<!-- doctest: skip reason="imports chat, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">chat.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">READ</span>
@@ -888,7 +900,7 @@ group's <code>prefix</code> and <code>access</code>.)</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:38:23 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/websockets.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

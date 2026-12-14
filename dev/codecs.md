@@ -33,6 +33,7 @@ The complete request body and every part are buffered in memory. The default bod
 
 Per action, or for the whole application (an action's own choice wins):
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -49,6 +50,7 @@ app = Hinoki(
 )
 ```
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 from hinoki.http import Request
@@ -122,6 +124,7 @@ async def image_link(image_id: str) -> ImageLink:
 
 `XMLRenderer` renders the handler's result as `application/xml; charset=utf-8` with an XML declaration. It is written by the Rust encoder, which accepts what the JSON encoder accepts: `dict`, `list`, `tuple`, `str`, `int`, `float`, `bool`, `None`, `Schema` instances, UUIDs, datetimes and `dump()` objects, at any depth. `date`, `time`, `timedelta`, `Decimal`, `bytes`, sets and frozensets, IP addresses and networks, `PurePath`, `Secret` (written masked) and enum members are written in their wire form at any depth, as in `JSONRenderer`: a `Decimal` as its text, `bytes` as base64, a set as a sorted list, an enum member as its value. A `JSONRenderer`'s own options (`default`, `prepare`, `sort_keys`) do not apply to it:
 
+<!-- doctest: continue -->
 ```python
 from hinoki.renderers import JSONRenderer, XMLRenderer
 
@@ -151,6 +154,7 @@ Attributes and namespace prefixes are ignored on reading, and mixed text and ele
 
 ## Configure the Rust JSON encoder
 
+<!-- doctest: continue -->
 ```python
 JSONRenderer(indent=2, sort_keys=True)  # pretty, stable output
 JSONRenderer(default=str)  # values outside a Schema the hook sees first

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="schemas">Schemas<a class="headerlink" href="#schemas" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -592,6 +600,7 @@ strictly. Models describe tables; a column reaches a client only when a
 </code></pre></div>
 <p>Validation, construction and JSON serialization run in Rust.</p>
 <h2 id="validate-input">Validate input<a class="headerlink" href="#validate-input" title="Permanent link">&para;</a></h2>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">data</span> <span class="o">=</span> <span class="n">InvoiceIn</span><span class="o">.</span><span class="n">validate</span><span class="p">({</span><span class="s2">"reference"</span><span class="p">:</span> <span class="s2">"INV-1"</span><span class="p">})</span>
 </code></pre></div>
 <ul>
@@ -613,6 +622,7 @@ strictly. Models describe tables; a column reaches a client only when a
 fields directly, <code>if patch.field is not UNSET:</code> checks that a value was
 provided and narrows <code>X | Unset</code> to <code>X</code> for type checkers.</p>
 <h2 id="convert-to-and-from-rows">Convert to and from rows<a class="headerlink" href="#convert-to-and-from-rows" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
 <span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">aupdate_from</span><span class="p">(</span><span class="n">patch</span><span class="p">)</span>
@@ -636,10 +646,12 @@ wire path: JSON-compatible input, aliases resolved, errors with wire names.
 return.</p>
 <p>An instance is frozen. <code>replace(**changes)</code> returns a validated copy; an
 unknown name raises <code>TypeError</code>:</p>
+<!-- doctest: skip reason="fragment: InvoiceOut is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">card</span> <span class="o">=</span> <span class="n">InvoiceOut</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">payload</span><span class="p">)</span>
 <span class="n">paid</span> <span class="o">=</span> <span class="n">card</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
 <p><code>dump()</code> projects to JSON-compatible data:</p>
+<!-- doctest: skip reason="fragment: out is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">out</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">out</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">{</span><span class="s2">"id"</span><span class="p">,</span> <span class="s2">"reference"</span><span class="p">})</span>
 <span class="n">out</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">by_alias</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
@@ -681,6 +693,7 @@ method stays on the class:</p>
 <p>A strict type checker reports such a field as an incompatible override of the
 base method, and then reads <code>Report.fields</code> as the field, hence the comments
 above. An alias keeps the same wire name without them:</p>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Report</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">columns</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="s2">"fields"</span><span class="p">)</span>
 </code></pre></div>
@@ -689,6 +702,7 @@ these names (nor those of the private <code>_build_schema</code> and <code>_vali
 methods). The class definition raises <code>RegistrationError</code> and shows the alias to
 write.</p>
 <h2 id="wire-aliases">Wire aliases<a class="headerlink" href="#wire-aliases" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/schemas.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">CustomerOut</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">display_name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">alias</span><span class="o">=</span><span class="s2">"displayName"</span><span class="p">)]</span>
@@ -704,6 +718,7 @@ default path is translated, an explicit <code>Invalid(path=...)</code> is alread
 path. <code>name: str = Field(alias="...")</code> works too. Aliases are unique and cannot
 contain <code>.</code>, <code>[</code> or <code>]</code>. Models take no aliases.</p>
 <h2 id="document-a-field">Document a field<a class="headerlink" href="#document-a-field" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">TagOut</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
         <span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Tag label."</span><span class="p">,</span> <span class="n">examples</span><span class="o">=</span><span class="p">(</span><span class="s2">"priority"</span><span class="p">,))</span>
@@ -715,6 +730,7 @@ to the property and change nothing about validation.</p>
 <h2 id="many-to-many-ids-fields">Many-to-many ids fields<a class="headerlink" href="#many-to-many-ids-fields" title="Permanent link">&para;</a></h2>
 <p><code>derive(Post, only=("title", "tag_ids"))</code> adds the ids field of a <code>many_to_many</code> relation when <code>only=</code> names it (<code>tag_ids</code> here comes from <code>ids_name="tag_ids"</code>; the default is <code>tags_ids</code>: a <code>set</code> of the target's keys with <code>Field(max_length=max_items)</code>); <code>derive(Post)</code> and <code>exclude=</code> take columns only, so a derived <code>Schema</code> never carries the field unless it is asked for. The field holds keys only: Hinoki never loads related rows while a <code>Schema</code> is serialized, so a read needs <code>prefetch_related</code> first (generated CRUD does it, and <code>from_model</code> reads the loaded keys). See <a href="../crud/#many-to-many-fields">many-to-many fields</a>.</p>
 <h2 id="computed-fields">Computed fields<a class="headerlink" href="#computed-fields" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">computed_field</span>
 
 
@@ -734,6 +750,7 @@ unknown-field error. The method takes only <code>self</code> and needs a return
 annotation; a name clash with a field is a <code>RegistrationError</code>.
 <code>computed_fields()</code> returns them; subclasses inherit them.</p>
 <h2 id="class-configuration">Class configuration<a class="headerlink" href="#class-configuration" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">SchemaConfig</span><span class="p">,</span> <span class="n">SchemaExtra</span>
 
 
@@ -768,6 +785,7 @@ follow the override while OpenAPI keeps <code>format: "date-time"</code>:</p>
 <p>Fields that are not <code>datetime</code>, <code>time</code> (<code>datetime_precision</code> only), or a
 container/nested <code>Schema</code> refuse these options with <code>RegistrationError</code>.</p>
 <h2 id="generic-schemas">Generic schemas<a class="headerlink" href="#generic-schemas" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">reader</span>  <span class="c1"># an `Access` policy</span>
@@ -841,7 +859,7 @@ following are intentionally out of scope:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schemas.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

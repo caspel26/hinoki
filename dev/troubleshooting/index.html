@@ -254,7 +254,7 @@
           <h1 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>2 min read</span>
           </p>
           
@@ -284,6 +284,8 @@
 <p>Sync handlers and sync hooks share a bounded pool and queue. Move database and network calls to async handlers, keep sync hooks short, or size the pool; see <a href="../sync-async/#size-the-pool">sync and async code</a>.</p>
 <h2 id="a-migration-is-marked-destructive">A migration is marked destructive<a class="headerlink" href="#a-migration-is-marked-destructive" title="Permanent link">&para;</a></h2>
 <p>Read the generated SQL and the data it removes, and test it against a disposable copy before passing <code>--allow-destructive</code>. See <a href="../migrations/">migrations</a>.</p>
+<h2 id="an-error-code-or-a-failing-request-is-unclear">An error code or a failing request is unclear<a class="headerlink" href="#an-error-code-or-a-failing-request-is-unclear" title="Permanent link">&para;</a></h2>
+<p><code>hinoki explain CODE</code> prints what an error code means, how to fix it and where it is raised. For a request a test client journaled, <code>hinoki explain ID</code> shows its SQL and transaction timeline, and <code>--as-test</code> writes a pytest case replaying it. See <a href="../explain/">Explain an error or replay a request</a>.</p>
 <h2 id="report-a-problem">Report a problem<a class="headerlink" href="#report-a-problem" title="Permanent link">&para;</a></h2>
 <p>Collect the environment without reading settings or opening a database:</p>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>version<span class="w"> </span>--verbose<span class="w"> </span>--format<span class="w"> </span>json
@@ -312,13 +314,13 @@ hinoki<span class="w"> </span>doctor
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#error-cannot-load-notesmainapp">error: cannot load notes.main:app</a></li><li><a href="#settings-report-a-missing-or-unknown-variable">Settings report a missing or unknown variable</a></li><li><a href="#the-database-connection-fails-at-startup">The database connection fails at startup</a></li><li><a href="#servername-is-not-supported-by-the-granian-server">server.&lt;name&gt; is not supported by the granian server</a></li><li><a href="#cannot-listen-on-hostport">cannot listen on HOST:PORT</a></li><li><a href="#every-request-answers-400-disallowed_host-or-503-not_ready">Every request answers 400 disallowed_host or 503 not_ready</a></li><li><a href="#relationnotloaded">RelationNotLoaded</a></li><li><a href="#hinoki-check-reports-unverifiable">hinoki check reports unverifiable</a></li><li><a href="#sync-handlers-answer-503-overloaded">Sync handlers answer 503 overloaded</a></li><li><a href="#a-migration-is-marked-destructive">A migration is marked destructive</a></li><li><a href="#report-a-problem">Report a problem</a></li></ul>
+            <ul><li><a href="#error-cannot-load-notesmainapp">error: cannot load notes.main:app</a></li><li><a href="#settings-report-a-missing-or-unknown-variable">Settings report a missing or unknown variable</a></li><li><a href="#the-database-connection-fails-at-startup">The database connection fails at startup</a></li><li><a href="#servername-is-not-supported-by-the-granian-server">server.&lt;name&gt; is not supported by the granian server</a></li><li><a href="#cannot-listen-on-hostport">cannot listen on HOST:PORT</a></li><li><a href="#every-request-answers-400-disallowed_host-or-503-not_ready">Every request answers 400 disallowed_host or 503 not_ready</a></li><li><a href="#relationnotloaded">RelationNotLoaded</a></li><li><a href="#hinoki-check-reports-unverifiable">hinoki check reports unverifiable</a></li><li><a href="#sync-handlers-answer-503-overloaded">Sync handlers answer 503 overloaded</a></li><li><a href="#a-migration-is-marked-destructive">A migration is marked destructive</a></li><li><a href="#an-error-code-or-a-failing-request-is-unclear">An error code or a failing request is unclear</a></li><li><a href="#report-a-problem">Report a problem</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 16:54:15 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/troubleshooting.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

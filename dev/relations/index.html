@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="relations">Relations<a class="headerlink" href="#relations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 02:05:22 UTC">December 11, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -631,6 +639,7 @@ not <code>UniqueViolation</code>, so it is not translated to <code>409</code>: c
 first, or register an error handler for it.</p>
 <p>Text such as <code>on_delete="cascade"</code>, and <code>SET_NULL</code> on a non-nullable field, are
 refused with <code>RegistrationError</code> at import:</p>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="nd">@db</span><span class="o">.</span><span class="n">indexed</span><span class="p">(</span><span class="s2">"invoice_id"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Payment</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
@@ -643,6 +652,7 @@ refused with <code>RegistrationError</code> at import:</p>
 database enforces it.</p>
 <h3 id="python-side-on_delete-for-adopted-schemas">Python-side <code>on_delete</code> for adopted schemas<a class="headerlink" href="#python-side-on_delete-for-adopted-schemas" title="Permanent link">&para;</a></h3>
 <p>A schema created by another framework (a Django PostgreSQL database, for example) often holds foreign keys with no <code>ON DELETE</code> rule, so the database refuses to delete a parent that still has children. <code>foreign_key(..., enforce="python")</code> keeps the rule in Python instead:</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Device</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="s2">"devices"</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">pk</span><span class="p">()</span>
@@ -666,6 +676,7 @@ database enforces it.</p>
 <li>Collection locks matched rows with <code>FOR UPDATE</code> where the backend supports it, and the root delete removes only the collected keys. Rows inserted by another transaction after collection are caught by the database's own <code>NO ACTION</code> constraint at commit; without a real foreign-key constraint on the table, a concurrent insert is not caught.</li>
 </ul>
 <h2 id="load-related-rows">Load related rows<a class="headerlink" href="#load-related-rows" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">invoices</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">select_related</span><span class="p">(</span><span class="s2">"customer"</span><span class="p">)</span>
 <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">invoice</span><span class="o">.</span><span class="n">customer</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">invoice</span> <span class="ow">in</span> <span class="n">invoices</span><span class="p">]</span>
@@ -705,6 +716,7 @@ Changing the foreign key after loading raises <code>RelationNotLoaded</code> unt
 query again.</p>
 <h2 id="one-to-one">One-to-one<a class="headerlink" href="#one-to-one" title="Permanent link">&para;</a></h2>
 <p>A one-to-one relation is a foreign key with <code>unique=True</code>:</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">BillingProfile</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
@@ -726,6 +738,7 @@ migration on PostgreSQL, MySQL and MariaDB.</p>
 <h2 id="many-to-many">Many-to-many<a class="headerlink" href="#many-to-many" title="Permanent link">&para;</a></h2>
 <p>Declare the relation on a model; Hinoki generates and migrates the bridge table
 (<code>&lt;owner table&gt;_&lt;name&gt;</code>, one column per side, a composite unique constraint).</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Tag</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -738,6 +751,7 @@ migration on PostgreSQL, MySQL and MariaDB.</p>
         <span class="n">Tag</span><span class="p">,</span> <span class="n">related_name</span><span class="o">=</span><span class="s2">"posts"</span><span class="p">,</span> <span class="n">ids_name</span><span class="o">=</span><span class="s2">"tag_ids"</span>
     <span class="p">)</span>
 </code></pre></div>
+<!-- doctest: skip reason="fragment: post is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="k">await</span> <span class="n">post</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">aadd</span><span class="p">(</span><span class="n">red</span><span class="p">,</span> <span class="n">blue</span><span class="p">)</span>  <span class="c1"># idempotent</span>
 <span class="k">await</span> <span class="n">post</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">aset</span><span class="p">([</span><span class="n">red</span><span class="p">],</span> <span class="n">within</span><span class="o">=</span><span class="n">Tag</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">owner</span><span class="o">=</span><span class="n">user</span><span class="p">))</span>
@@ -793,6 +807,7 @@ and when planning migrations), and an
 association model with extra columns stays available as in earlier releases
 (declare two foreign keys and a composite unique constraint).</p>
 <h3 id="an-association-model-with-its-own-columns">An association model with its own columns<a class="headerlink" href="#an-association-model-with-its-own-columns" title="Permanent link">&para;</a></h3>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Tag</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
@@ -813,6 +828,7 @@ association model with extra columns stays available as in earlier releases
 </code></pre></div>
 <p>The composite unique constraint stops duplicate pairs and indexes <code>invoice_id</code>;
 <code>@db.indexed("tag_id")</code> indexes the other side. Link and read:</p>
+<!-- doctest: skip reason="fragment: Tag is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">tag</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Tag</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"priority"</span><span class="p">)</span>
 <span class="k">await</span> <span class="n">InvoiceTag</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">invoice_id</span><span class="o">=</span><span class="n">invoice</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">tag_id</span><span class="o">=</span><span class="n">tag</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
@@ -827,6 +843,7 @@ carry its own columns, such as when the tag was added.</p>
 <p>A foreign key in an <a href="../models/#share-fields-abstract-models-and-mixins">abstract model or mixin</a>
 is registered once per table model that inherits it. Give the reverse relation
 a per-model name with the <code>{model}</code> placeholder (the class name in lower case):</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">CustomerOwned</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">abstract</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
     <span class="n">customer_id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">foreign_key</span><span class="p">(</span>
@@ -882,7 +899,7 @@ abstract model. <code>{model}</code> is the only placeholder.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 02:05:22 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/relations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

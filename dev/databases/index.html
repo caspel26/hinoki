@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="configure-a-database">Configure a database<a class="headerlink" href="#configure-a-database" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -574,10 +582,11 @@ SQL features overlap. With nothing configured, the database is local SQLite at
 <p><strong>Declare it.</strong> <code>hinoki new notes --database postgresql</code> does this for you;
    otherwise add the field to your settings class. Name a TOML file only if
    you will use one (step 2): the file named by <code>toml=</code> must exist.</p>
+<p><!-- doctest: skip reason="fragment: settings is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/settings.py</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ProjectSettings</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">AppSettings</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"NOTES_"</span><span class="p">,</span> <span class="n">dotenv</span><span class="o">=</span><span class="s2">".env"</span><span class="p">):</span>
     <span class="n">database</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">DatabaseSettings</span>
-</code></pre></div>
+</code></pre></div></p>
 </li>
 <li>
 <p><strong>Populate it.</strong> With nothing set, <code>DatabaseSettings</code> points at a local
@@ -903,6 +912,7 @@ no longer match it. See <a href="../cli/#db"><code>hinoki db</code></a> and
 <code>Database.connect</code> and makes it current with <code>use_database</code>, so model queries
 find it. Run it from the project root so a relative SQLite path and <code>.env</code>
 match the server's:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># scripts/unpaid.py</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
 
@@ -953,6 +963,7 @@ only logged.</p>
 <p>A <code>DatabaseModule</code> in <code>modules=</code>, or installed with <code>app.install(...)</code>, replaces
 the one Hinoki builds from the settings, for example to use a URL chosen at
 runtime:</p>
+<!-- doctest: skip reason="fragment: app is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/main.py (excerpt)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">DatabaseModule</span>
 
@@ -1013,7 +1024,7 @@ per-backend behaviour.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/databases.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

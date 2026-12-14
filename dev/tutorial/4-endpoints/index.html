@@ -266,7 +266,7 @@
           <h1 id="3-endpoints">3. Endpoints<a class="headerlink" href="#3-endpoints" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -277,6 +277,7 @@ no business rule and no SQL.</p>
 <p>First, who may call. A bearer token resolves to a <code>Member</code> through its SHA-256 digest (the table never holds the token), and the policy
 names the permission that every task action requires. The policy lives in the
 members app, so every app reuses it:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/members/security.py</span>
 <span class="sd">"""Authentication: an opaque bearer token resolved to a ``Member``."""</span>
 
@@ -328,6 +329,7 @@ parameter once; only what it declares is accepted:</p>
 <p>Then the actions. List, retrieve, create and delete are generated from the
 model by <code>@crud</code>; the one action it cannot know, <code>complete</code>, is handwritten in
 the same class:</p>
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/tasks/api.py</span>
 <span class="sd">"""HTTP layer of the tasks app: generated CRUD plus one handwritten action."""</span>
 
@@ -390,6 +392,7 @@ that mixes public and protected actions, annotate <code>Caller[Member] | None</c
 <a href="../../crud/#hooks-in-the-class-form">hooks</a> in the CRUD guide.</p>
 <p>The project's <code>tracker/routes.py</code> defines the public <code>GET /health</code> check and
 mounts each exposed app explicitly with <code>Mount(...)</code>:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/routes.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">Mount</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
 
@@ -444,6 +447,7 @@ list</a>.</p>
 <p>The two smaller apps follow the same shape. <code>members</code> has one handwritten
 action, <code>GET /members/me</code>, and <code>activity</code> has a read-only generated list scoped
 to the caller:</p>
+<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/activity/api.py</span>
 <span class="sd">"""HTTP layer of the activity app, mounted at ``/activity`` by hinoki.toml."""</span>
 
@@ -510,7 +514,7 @@ default <code>/&lt;app name&gt;</code>), which is why <code>path=""</code> above
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/4-endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

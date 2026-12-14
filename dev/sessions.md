@@ -9,6 +9,7 @@ Configure a store explicitly. The CSRF key must be at least 32 bytes; keep it in
 a secret setting or environment variable, and configure the same value on every
 worker:
 
+<!-- doctest: skip reason="fragment: secret_from_environment is defined outside this block" -->
 ```python
 from collections.abc import Mapping
 
@@ -118,6 +119,7 @@ the store is down.
 
 The bootstrap action must establish a token before asking for the CSRF value:
 
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 ```python
 @http.get("/csrf")
 async def csrf_bootstrap(session: Session) -> dict[str, str]:

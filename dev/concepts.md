@@ -14,6 +14,7 @@ An action's signature and decorator options state its route, inputs, access poli
 
 A server process serves one `Hinoki` object: the one `project.application` in `hinoki.toml` names, or the target given to `hinoki serve`. Declare it at module level:
 
+<!-- doctest: skip reason="imports stripe, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 import stripe

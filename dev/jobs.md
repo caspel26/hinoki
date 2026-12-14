@@ -9,6 +9,7 @@ retries, per-job timeouts, dead-letter state and a `hinoki worker` CLI runner.
 Subclass `Job[PayloadSchema]` and implement either `async def arun(...)` or
 sync `def run(...)` (which runs on the worker's bounded thread pool):
 
+<!-- doctest: skip reason="needs the hinoki_jobs table migrated" -->
 ```python
 from hinoki import Schema, db
 from hinoki.jobs import Job, JobContext, JobsModule
@@ -52,6 +53,7 @@ database. When several requested queues have ready jobs, the backend claims the
 highest-priority job first. It breaks ties by earliest availability, then by job
 ID.
 
+<!-- doctest: skip reason="fragment: SendInvoiceEmail is defined outside this block" -->
 ```python
 from hinoki.jobs import JobsModule, MemoryJobBackend
 

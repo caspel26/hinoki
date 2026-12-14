@@ -2,6 +2,7 @@
 
 `expose_as_mcp` publishes selected HTTP actions as tools for a remote MCP client. Each tool call is dispatched through the app like an HTTP request, so the action's authentication, access policy, validation and transaction still apply.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki

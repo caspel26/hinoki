@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="test-an-application">Test an application<a class="headerlink" href="#test-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -566,6 +574,7 @@
         
 <p>A project created with <code>hinoki new</code> already has a test that runs a request
 through the whole stack, without a network socket:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/healthtest.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGIClient</span>
 
@@ -586,6 +595,7 @@ bytes.</p>
 <h2 id="test-protected-actions">Test protected actions<a class="headerlink" href="#test-protected-actions" title="Permanent link">&para;</a></h2>
 <p><code>token=</code> sends <code>Authorization: Bearer &lt;token&gt;</code>, so a test exercises the real
 provider and policy:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/billingtest.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGIClient</span>
 
@@ -635,6 +645,7 @@ names as <code>project.application</code>, so <code>Hinoki(...)</code> fills rou
 middleware and rules from the manifest. This example only calls <code>/health</code>, so
 its new database needs no tables; to give a test migrated tables, copy them as
 <a href="#give-each-test-its-own-database">below</a>:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/settingstest.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGIClient</span>
 
@@ -661,6 +672,7 @@ next. To start every test from empty, migrated tables, migrate a database in the
 test's temporary directory with the app's own migrations and build the
 application on it, as
 <a href="https://github.com/caspel26/hinoki/blob/main/examples/notes/notes_tests/conftest.py"><code>examples/notes/notes_tests/conftest.py</code></a> does:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/conftest.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
@@ -713,6 +725,7 @@ the project migrations once per test session, and pass the URL via
 <span class="nb">export</span><span class="w"> </span><span class="nv">NOTES_TEST_DATABASE_URL</span><span class="o">=</span>postgres://postgres:hinoki@127.0.0.1:54399/notes_test
 <span class="nv">NOTES_DATABASE__URL</span><span class="o">=</span><span class="s2">"</span><span class="nv">$NOTES_TEST_DATABASE_URL</span><span class="s2">"</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>migrations<span class="w"> </span>apply
 </code></pre></div>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/conftest.py</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
@@ -761,10 +774,12 @@ document cannot drift from what the action really does.</p>
 <code>query=</code> option of every call is the query string), plus
 <code>request(method, path, ...)</code> for any other method.</p>
 <p>The path is only the path: a <code>?</code> or <code>#</code> in it raises <code>ValueError</code> instead of being routed as part of the path (which would answer a 404 for the wrong reason). Send the query string with <code>query=</code>:</p>
+<!-- doctest: skip reason="fragment: client is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">reply</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items"</span><span class="p">,</span> <span class="n">query</span><span class="o">=</span><span class="s2">"limit=10&amp;offset=20"</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="test-file-uploads">Test file uploads<a class="headerlink" href="#test-file-uploads" title="Permanent link">&para;</a></h2>
 <p><code>ASGIClient</code> and <code>SyncClient</code> accept <code>data=</code> and <code>files=</code> and build the multipart boundary and <code>Content-Type</code> header for you. Use a sequence of file tuples to send repeated field names in order:</p>
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/uploadtest.py</span>
 <span class="k">async</span> <span class="k">with</span> <span class="n">ASGIClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
@@ -777,6 +792,7 @@ document cannot drift from what the action really does.</p>
 <p>Each file tuple is <code>(field_name, filename, content_bytes, content_type)</code>. Form data may be a mapping or an ordered sequence of <code>(name, text)</code> pairs; sequences retain repeated names. Do not pass <code>json=</code> or raw <code>body=</code> together with <code>data=</code>/<code>files=</code>; the helper owns the multipart content type and boundary. The application enforces its configured complete-body and per-part limits. This helper sends complete in-memory bodies and does not model streaming uploads. For streamed responses see <a href="#test-streams">test streams</a>.</p>
 <h2 id="headers-and-hosts">Headers and hosts<a class="headerlink" href="#headers-and-hosts" title="Permanent link">&para;</a></h2>
 <p><code>headers=</code> accepts a mapping or a sequence of <code>(name, value)</code> pairs. Use pairs to send a repeated header; Hinoki's request header mapping joins repeated values with <code>", "</code>. A client can add a default <code>Host</code> header to each request:</p>
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/headerstest.py</span>
 <span class="k">async</span> <span class="k">with</span> <span class="n">ASGIClient</span><span class="p">(</span><span class="n">app</span><span class="p">,</span> <span class="n">host</span><span class="o">=</span><span class="s2">"api.example.com"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
@@ -786,6 +802,7 @@ document cannot drift from what the action really does.</p>
 <p>The default remains no <code>Host</code> header. Set <code>headers={"host": "other.example.com"}</code> on a call to override the client's host. Because the clients run in-process, they do not log the startup warning about the default <code>allowed_hosts = *</code> that a served worker logs (<a href="../web-security/#allowed_hosts">Hosts, CORS and HTTPS</a>).</p>
 <h2 id="test-streams">Test streams<a class="headerlink" href="#test-streams" title="Permanent link">&para;</a></h2>
 <p><code>client.get()</code> waits for the end of a streamed response and returns the whole body. To see the head and the pieces as they are sent, use <code>client.stream()</code>; leaving the block tells the application that the client disconnected, so the source of the stream is closed:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/eventstest.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGIClient</span>
 
@@ -818,6 +835,12 @@ cargo<span class="w"> </span><span class="nb">test</span><span class="w"> </span
 uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>--group<span class="w"> </span>docs<span class="w"> </span>mkdocs<span class="w"> </span>build<span class="w"> </span>--strict
 </code></pre></div>
 <p>PostgreSQL-dependent Python and Rust tests require <code>HINOKI_TEST_DATABASE_URL</code>; without it those tests are skipped. Migration conformance tests for MySQL and MariaDB also require <code>HINOKI_TEST_MYSQL_URL</code> and <code>HINOKI_TEST_MARIADB_URL</code>, respectively. CI provides disposable real-server services. See <a href="../toolchain/">toolchain and CI</a> for the Rust complexity check, the pre-commit hooks and the packaging checks.</p>
+<h2 id="documentation-examples-are-tests">Documentation examples are tests<a class="headerlink" href="#documentation-examples-are-tests" title="Permanent link">&para;</a></h2>
+<p><code>tests/docsexamplestest.py</code> runs every fenced <code>python</code> block of <code>docs/</code> as part of <code>pytest</code>. Each page runs in its own child process (10 seconds per block, network connections refused); each block gets a fresh namespace and a disposable SQLite database, and top-level <code>await</code> works. An unmarked block that raises fails the test: the example has drifted from the implementation. Blocks that cannot run are marked on the line before the fence:</p>
+<div class="language-markdown highlight"><pre><span></span><code>&lt;!-- doctest: skip reason="needs Redis" --&gt;
+&lt;!-- doctest: continue --&gt;
+</code></pre></div>
+<p><code>skip</code> needs a reason of at least 8 characters. <code>continue</code> runs the block in the namespace of the previous block of the page, for a snippet that builds on it. Run one page with <code>uv run --locked python -m tests.docexamples docs/&lt;page&gt;.md</code>; the child prints a JSON list of results. The local <code>docs/*-DESIGN.md</code> notes are not run.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../new-project/">Create a project</a>: what the generated tests and settings contain.</li>
@@ -849,13 +872,13 @@ uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </
           
             <ul><li><a href="#test-protected-actions">Test protected actions</a></li><li><a href="#use-a-disposable-database">Use a disposable database</a>
             <ul><li><a href="#give-each-test-its-own-database">Give each test its own database</a></li><li><a href="#test-against-a-disposable-postgresql-server">Test against a disposable PostgreSQL server</a></li></ul>
-          </li><li><a href="#test-email">Test email</a></li><li><a href="#catch-undeclared-errors">Catch undeclared errors</a></li><li><a href="#test-file-uploads">Test file uploads</a></li><li><a href="#headers-and-hosts">Headers and hosts</a></li><li><a href="#test-streams">Test streams</a></li><li><a href="#synchronous-tests-and-time">Synchronous tests and time</a></li><li><a href="#test-the-layers-separately">Test the layers separately</a></li><li><a href="#repository-checks">Repository checks</a></li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#test-email">Test email</a></li><li><a href="#catch-undeclared-errors">Catch undeclared errors</a></li><li><a href="#test-file-uploads">Test file uploads</a></li><li><a href="#headers-and-hosts">Headers and hosts</a></li><li><a href="#test-streams">Test streams</a></li><li><a href="#synchronous-tests-and-time">Synchronous tests and time</a></li><li><a href="#test-the-layers-separately">Test the layers separately</a></li><li><a href="#repository-checks">Repository checks</a></li><li><a href="#documentation-examples-are-tests">Documentation examples are tests</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/testing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

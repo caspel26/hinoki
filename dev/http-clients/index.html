@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="http-clients">HTTP clients<a class="headerlink" href="#http-clients" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -618,6 +626,7 @@ endpoint</a> are fetched with such a client.</p>
 <p>Handler parameters are resolved by type, so a client that handlers should
 receive needs a class of its own. This keeps handlers free of globals, lets each
 application build the client from its settings, and lets tests install a fake:</p>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Billing</span><span class="p">(</span><span class="n">HTTPClient</span><span class="p">):</span>
     <span class="k">pass</span>
 
@@ -650,6 +659,7 @@ own, as an <code>async with</code> block.</p>
 Give a client an <code>error=</code> to turn both kinds of failure into one application
 exception, as an argument (<code>HTTPClient(base_url=..., error=BillingUnavailable)</code>)
 or as a class keyword, and map single statuses per call:</p>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">BillingUnavailable</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
     <span class="k">pass</span>
 
@@ -750,6 +760,7 @@ resolve URLs and validate headers exactly as real ones do.</p>
 <h2 id="host-override-and-repeated-response-headers">Host override and repeated response headers<a class="headerlink" href="#host-override-and-repeated-response-headers" title="Permanent link">&para;</a></h2>
 <p><code>HTTPClient.arequest(..., host="tenant.example.test")</code> (and the <code>aget</code>, <code>apost</code>, ... twins) writes that value as the <code>Host</code> header while the connection, the TLS server name and the pool key still use the URL. The value must be <code>name[:port]</code>, an IPv4 address or a bracketed IPv6 address with an optional port; a CR, LF, NUL, space, <code>@</code> or <code>/</code> raises <code>ValueError</code> before any connection is made. A <code>host</code> entry in <code>headers=</code> is still ignored, and the override is dropped if a followed redirect leaves the origin.</p>
 <p><code>ClientResponse.headers</code> keeps the last value of a repeated header. <code>ClientResponse.header_items</code> lists every header in wire order with repeats kept, so several <code>Set-Cookie</code> headers are all there:</p>
+<!-- doctest: skip reason="fragment: client is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">res</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="s2">"https://api.example.com/login"</span><span class="p">,</span> <span class="n">host</span><span class="o">=</span><span class="s2">"tenant.example.test"</span><span class="p">)</span>
 <span class="n">cookies</span> <span class="o">=</span> <span class="p">[</span><span class="n">value</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">res</span><span class="o">.</span><span class="n">header_items</span> <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">"set-cookie"</span><span class="p">]</span>
 </code></pre></div>
@@ -758,6 +769,7 @@ resolve URLs and validate headers exactly as real ones do.</p>
 <p><code>HTTPClient.fake(...)</code>, called on your client class, returns a client that opens
 no socket: it answers from registered routes or an in-memory <code>Hinoki</code> app. Give it
 to <code>ClientsModule</code> in place of the real one:</p>
+<!-- doctest: skip reason="fragment: Billing is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http.clients</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientsModule</span><span class="p">,</span> <span class="n">FakeReply</span>
 
 <span class="n">billing</span> <span class="o">=</span> <span class="n">Billing</span><span class="o">.</span><span class="n">fake</span><span class="p">(</span>
@@ -795,7 +807,7 @@ server for those transport behaviors.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/http-clients.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="build-your-own-components">Build your own components<a class="headerlink" href="#build-your-own-components" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:48:17 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>14 min read</span>
           </p>
           
@@ -591,6 +599,7 @@
   {{ body }}
 <span class="p">&lt;/</span><span class="nt">article</span><span class="p">&gt;</span>
 </code></pre></div>
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># in a handler that returns a ui.Page</span>
 <span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
     <span class="n">Card</span><span class="p">(</span>
@@ -610,6 +619,7 @@
 <h2 id="fields-and-placeholders">Fields and placeholders<a class="headerlink" href="#fields-and-placeholders" title="Permanent link">&para;</a></h2>
 <p>Assign <code>template</code> as a class attribute without an annotation. Use inline text, a relative file name ending in <code>.html</code> such as <code>"templates/card.html"</code>, or <code>ui.Template.file(absolute_path)</code>. Hinoki resolves a relative file name from the module that assigns it. It reads the file when the component is loaded, and the file must be at most 64 KiB of UTF-8.</p>
 <p>A class template can branch on its field values, for example:</p>
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Status</span><span class="p">(</span><span class="n">ui</span><span class="o">.</span><span class="n">Component</span><span class="p">):</span>
     <span class="n">template</span> <span class="o">=</span> <span class="p">(</span>
         <span class="s2">"{</span><span class="si">% i</span><span class="s2">f ready %}&lt;strong&gt;{{ label }}&lt;/strong&gt;"</span>
@@ -627,6 +637,7 @@ for conditional syntax.</p>
 the class. For example, put <code>&lt;b&gt;{{ label }}&lt;/b&gt;</code> in
 <code>templates/components/LedgerValue.html</code> and use this component with
 <code>ui.PageRenderer(templates="templates")</code>:</p>
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">LedgerValue</span><span class="p">(</span><span class="n">ui</span><span class="o">.</span><span class="n">Component</span><span class="p">):</span>
     <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
 </code></pre></div>
@@ -662,6 +673,7 @@ placeholder syntax check that each placeholder names a field of the right kind.<
 </table>
 <p>A value is rendered as text this way: <code>None</code> (an optional field) is empty, a <code>bool</code> is <code>true</code> or <code>false</code>, an <code>Enum</code> is its <code>.value</code>, a <code>date</code> is ISO, a <code>datetime</code> is converted to the application's timezone and shown as <code>YYYY-MM-DD HH:MM</code> (a naive one is taken as UTC), and everything else is <code>str(value)</code>. A <code>str</code> subclass such as <code>Raw</code> is just a <code>str</code>: it is escaped.</p>
 <p>A value whose type does not match its field is a <code>ValidationError</code> when the component is built, with the field's path, as for any <code>Schema</code>; in a handler that is a <code>500</code>:</p>
+<!-- doctest: skip reason="fragment: Progress is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">Progress</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"Packed"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="s2">"sixty"</span><span class="p">)</span>
 <span class="c1"># ValidationError: details=[ErrorDetail(path='value', code='type', message=...)]</span>
 </code></pre></div>
@@ -676,6 +688,7 @@ component shop.components.Widget: {{ body }} holds blocks: place a slot with {{{
 <p>A subclass of <code>ui.Component</code> without a <code>template</code> is an abstract base: it is never loaded and cannot render.</p>
 <h2 id="a-component-is-a-schema">A component is a <code>Schema</code><a class="headerlink" href="#a-component-is-a-schema" title="Permanent link">&para;</a></h2>
 <p>A component class needs no decorator. It is a <code>Schema</code>, so it is keyword-only and frozen, validated when it is built, understood by mypy and the IDE, and it has the <code>Schema</code> methods. A subclass adds fields to its base.</p>
+<!-- doctest: skip reason="fragment: Progress is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">Progress</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"Packed"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>  <span class="c1"># a block</span>
 <span class="n">Progress</span><span class="p">(</span><span class="s2">"Packed"</span><span class="p">,</span> <span class="mi">60</span><span class="p">)</span>  <span class="c1"># TypeError: ... takes 1 positional argument but 3 were given</span>
 <span class="n">Progress</span><span class="o">.</span><span class="n">validate</span><span class="p">({</span><span class="s2">"label"</span><span class="p">:</span> <span class="s2">"Packed"</span><span class="p">,</span> <span class="s2">"value"</span><span class="p">:</span> <span class="mi">60</span><span class="p">})</span>  <span class="c1"># from decoded JSON</span>
@@ -922,7 +935,7 @@ component shop.components.Widget: /srv/shop/shop/t.html: not valid UTF-8
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 00:48:17 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/ui-components.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="schemas-from-models">Schemas from models<a class="headerlink" href="#schemas-from-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -567,6 +575,7 @@
 <p>A <code>Schema</code> can take its fields and constraints from a <code>Model</code> with
 <code>@derive(Model, ...)</code>. Response handlers convert rows explicitly with
 <code>from_model</code>.</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/schemas.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">derive</span>
@@ -631,6 +640,7 @@ second <code>@derive</code>. (<code>exclude=()</code> selects every column.)</p>
 <h2 id="inherit-from-a-derived-schema">Inherit from a derived schema<a class="headerlink" href="#inherit-from-a-derived-schema" title="Permanent link">&para;</a></h2>
 <p>A subclass inherits its base's fields; <code>only</code> and <code>exclude</code> cannot remove them.
 A derivation that would leave out a column the base declares fails closed:</p>
+<!-- doctest: skip reason="fragment: derive is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@derive</span><span class="p">(</span><span class="n">Invoice</span><span class="p">,</span> <span class="n">only</span><span class="o">=</span><span class="p">(</span><span class="s2">"reference"</span><span class="p">,))</span>  <span class="c1"># RegistrationError: inherited field 'id'</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ReferenceOnly</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="p">):</span> <span class="o">...</span>
 </code></pre></div>
@@ -638,6 +648,7 @@ A derivation that would leave out a column the base declares fails closed:</p>
 widens the inherited columns is allowed.</p>
 <h2 id="convert-rows">Convert rows<a class="headerlink" href="#convert-rows" title="Permanent link">&para;</a></h2>
 <p>Return a <code>Schema</code>, never a <code>Model</code>:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
@@ -797,7 +808,7 @@ nested subclass instances in its fields cannot leak.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 17:42:09 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/model-schemas.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="load-your-applications-user">Load your application's user<a class="headerlink" href="#load-your-applications-user" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 16:45:10 UTC">December 7, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -575,6 +583,7 @@ verifies the token.</p>
 <h2 id="look-the-user-up-by-a-unique-column">Look the user up by a unique column<a class="headerlink" href="#look-the-user-up-by-a-unique-column" title="Permanent link">&para;</a></h2>
 <p><code>lookup_user(model, column)</code> is the declarative form. It selects the row of <code>model</code>
 whose unique <code>column</code> equals <code>Caller.id</code>:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/security.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
@@ -608,6 +617,7 @@ whose unique <code>column</code> equals <code>Caller.id</code>:</p>
     <span class="n">user</span><span class="o">=</span><span class="n">lookup_user</span><span class="p">(</span><span class="n">Account</span><span class="p">,</span> <span class="s2">"subject"</span><span class="p">),</span>
 <span class="p">)</span>
 </code></pre></div>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/accounts.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">http</span>
 
@@ -633,6 +643,7 @@ read.</p>
 <h2 id="write-your-own-resolver">Write your own resolver<a class="headerlink" href="#write-your-own-resolver" title="Permanent link">&para;</a></h2>
 <p>A function works for any lookup the declarative form cannot express. It takes the
 verified <code>Caller</code> and returns the user, or <code>None</code>:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Access</span><span class="p">,</span> <span class="n">Caller</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Account</span>
@@ -694,6 +705,7 @@ claim, so one subject never selects another issuer's user.</p>
 policy, and hooks annotated <code>Caller[Account]</code> pass the registration check. The user
 type is the resolver's: the model of a <code>lookup_user</code>, or the return annotation of a
 function.</p>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">crud</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuerySet</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">RowScope</span><span class="p">,</span> <span class="n">from_user</span>
@@ -718,6 +730,7 @@ function.</p>
 <p>For rows that belong to the caller, <code>owned_by(Note, "account_id", key=from_user("id"))</code> is the same scope under one name; see <a href="../crud/#rows-owned-by-the-caller">rows owned by the caller</a>.</p>
 <h2 id="resolve-the-user-after-parameter-binding">Resolve the user after parameter binding<a class="headerlink" href="#resolve-the-user-after-parameter-binding" title="Permanent link">&para;</a></h2>
 <p>By default (<code>user_timing="before_binding"</code>), <code>Access(user=...)</code> resolves the user before path, query, and body parameters are bound. When you want malformed UUIDs or invalid <code>Schema</code> payloads to return <code>422</code> before looking up the application user (while still enforcing <code>401</code> authentication and <code>403</code> permission checks first), pass <code>user_timing="after_binding"</code>:</p>
+<!-- doctest: skip reason="fragment: Access is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">member</span> <span class="o">=</span> <span class="n">Access</span><span class="p">(</span>
     <span class="n">auth</span><span class="o">=</span><span class="n">tokens</span><span class="p">,</span>
     <span class="n">user</span><span class="o">=</span><span class="n">lookup_user</span><span class="p">(</span><span class="n">Account</span><span class="p">,</span> <span class="s2">"subject"</span><span class="p">),</span>
@@ -801,7 +814,7 @@ routes</a> and the
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 16:45:10 UTC">December 7, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/user-resolution.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

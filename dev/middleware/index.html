@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="add-middleware">Add middleware<a class="headerlink" href="#add-middleware" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -581,6 +589,7 @@ and an application served by Kiso can use it.</p>
 <p>Declare it on an action, or for the whole application. <code>middleware=</code> on
 <code>Hinoki(...)</code> is the explicit form; a project lists it in <code>hinoki.toml</code>
 instead (<a href="#declaring-middleware-in-hinokitoml">below</a>):</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/main.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
 
@@ -608,6 +617,7 @@ Tracker example does this with one middleware that adds a version header
 (<a href="https://github.com/caspel26/hinoki/blob/main/examples/tracker/tracker/middleware.py"><code>middleware.py</code></a>,
 listed on line 4 of its
 <a href="https://github.com/caspel26/hinoki/blob/main/examples/tracker/hinoki.toml"><code>hinoki.toml</code></a>).</p>
+<!-- doctest: skip reason="fragment: Tenant is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># shop/middleware.py</span>
 <span class="n">tenant</span> <span class="o">=</span> <span class="n">Tenant</span><span class="p">()</span>
 <span class="n">timing</span> <span class="o">=</span> <span class="p">[</span><span class="n">Timing</span><span class="p">(),</span> <span class="n">Audit</span><span class="p">()]</span>  <span class="c1"># a list or tuple is flattened</span>
@@ -639,6 +649,7 @@ metrics label), lower-case <code>headers</code>, the raw <code>query</code> stri
 <code>scheme</code> and <code>request_id</code>. It has no body and cannot change the request:
 <code>headers</code> is a read-only mapping, so authentication and the action see the
 headers the client sent.</p>
+<!-- doctest: skip reason="fragment: Middleware is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Forge</span><span class="p">(</span><span class="n">Middleware</span><span class="p">):</span>
     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">MiddlewareRequest</span><span class="p">,</span> <span class="n">call_next</span><span class="p">:</span> <span class="n">Next</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
         <span class="n">request</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"authorization"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"Bearer x"</span>  <span class="c1"># TypeError: a 500</span>
@@ -726,7 +737,7 @@ the lane. For narrowing a global <code>error_formatter</code> by status code, se
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:54 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/middleware.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

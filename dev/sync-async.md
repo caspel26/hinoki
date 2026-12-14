@@ -4,6 +4,7 @@ Each worker runs one event loop. `async def` is the native style; a plain `def` 
 
 Two actions added to the `invoices` group of [function endpoints](https://hinoki.caspel.dev/dev/function-endpoints.md), answering with a one-field `Schema`:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py  (in the invoices group's module)
 from hinoki import Schema
@@ -64,6 +65,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 
 Raw SQL (`Database.afetch`, `afetch_one`, `aexecute`) and typed cache helpers (`Cache.aget_schema`, `aset_schema`, `aget_or_set`) are async-only and have no blocking twin. From a sync handler, hook, command or `with app.blocking():`, hand the coroutine to `run_sync(...)`:
 
+<!-- doctest: skip reason="fragment: Summary is defined outside this block" -->
 ```python
 from hinoki.blocking import run_sync
 from hinoki.cache import Cache
@@ -86,6 +88,7 @@ A script has no Hinoki loop. `app.blocking()` opens the application's modules on
 a private loop for the calling thread, and the blocking model, transaction,
 cache, mail and HTTP client calls work inside it:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from notes.main import create_app
 from notes.apps.notes.models import Note

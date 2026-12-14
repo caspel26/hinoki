@@ -266,7 +266,7 @@
           <h1 id="4-implement-a-business-rule">4. Implement a business rule<a class="headerlink" href="#4-implement-a-business-rule" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 21:53:10 UTC">November 26, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>2 min read</span>
           </p>
           
@@ -288,6 +288,7 @@ HTTP handler:</p>
   so there is no race between reading a row, checking ownership and updating it.</li>
 </ul>
 <p>It starts with one scoped query that every action reuses:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/tasks/operations.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
@@ -304,6 +305,7 @@ HTTP handler:</p>
     <span class="k">return</span> <span class="n">Task</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">owner_id</span><span class="o">=</span><span class="n">owner_id</span><span class="p">)</span>
 </code></pre></div>
 <p>Writes put the owner in the statement itself:</p>
+<!-- doctest: skip reason="fragment: UUID is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/tasks/operations.py (continued)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">complete_task</span><span class="p">(</span><span class="n">owner_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">task_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Task</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Mark an own open task done in one statement."""</span>
@@ -380,7 +382,7 @@ status (409 for <code>Conflict</code>) and a stable code:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 21:53:10 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/3-operations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

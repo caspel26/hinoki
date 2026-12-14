@@ -266,7 +266,7 @@
           <h1 id="7-run-and-test-it">7. Run and test it<a class="headerlink" href="#7-run-and-test-it" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 21:53:10 UTC">November 26, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -287,6 +287,7 @@ database</a>):</p>
 </code></pre></div>
 <p><code>main.py</code> declares the application at module level. It names no route, event
 handler, middleware or rule, because <code>Hinoki()</code> reads them from <code>hinoki.toml</code>:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/main.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
 
@@ -399,6 +400,7 @@ wrote. Without the header every one of them answers <code>401</code>.</p>
 <code>tracker_tests/conftest.py</code> migrates each app, in the order of its <code>requires</code>,
 into a SQLite file in a temporary directory, creates the members Ann and Ben and
 builds the application with <code>create_app(settings)</code> around that file:</p>
+<!-- doctest: skip reason="fragment: pytest is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker_tests/conftest.py (excerpt)</span>
 <span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">world</span><span class="p">(</span><span class="n">tmp_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">World</span><span class="p">]:</span>
@@ -416,6 +418,7 @@ builds the application with <code>create_app(settings)</code> around that file:<
 </code></pre></div>
 <p>Operations need no HTTP, so test them directly. Then drive the whole stack with
 the in-process client:</p>
+<!-- doctest: skip reason="fragment: World is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker_tests/trackerapitest.py (excerpt)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_completing_twice_is_a_conflict_and_done_tasks_are_kept</span><span class="p">(</span>
     <span class="n">world</span><span class="p">:</span> <span class="n">World</span><span class="p">,</span>
@@ -475,7 +478,7 @@ error it did not declare. For tests without <code>async</code>, use <code>SyncCl
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 21:53:10 UTC">November 26, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/6-run.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

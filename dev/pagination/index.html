@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="pagination">Pagination<a class="headerlink" href="#pagination" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>12 min read</span>
           </p>
           
@@ -566,6 +574,7 @@
         
 <p>An action opts into page-number pagination with <code>pagination=PageNumberPagination()</code>, or into <a href="#cursor-keyset-pagination">cursor pagination</a> with <code>pagination=CursorPagination()</code>. A size you leave out comes from the application's <code>pagination</code> settings group; without settings the defaults are <code>page_size=20</code> and <code>max_page_size=100</code>. The framework parses and validates <code>page</code> and <code>page_size</code>, injects a <code>PageParams</code> value, and documents both query parameters in OpenAPI.</p>
 <p>The Billing app lists invoices a page at a time. The handler asks the model for one page, and <code>Page.map()</code> turns its rows into <code>Schema</code> instances:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">RouteGroup</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="n">Page</span><span class="p">,</span> <span class="n">PageNumberPagination</span><span class="p">,</span> <span class="n">PageParams</span>
@@ -601,6 +610,7 @@
 <p>Use the queryset's <code>apaginate</code>/<code>paginate</code> methods for database rows. They append the primary key as the last sort key (after any <code>order_by</code>), so rows with equal sort values keep one position across pages. <code>Page.of(rows, params)</code> slices an in-memory sequence and counts that sequence; it is not a substitute for database pagination on large tables.</p>
 <h3 id="concurrent-count-and-rows">Concurrent count and rows<a class="headerlink" href="#concurrent-count-and-rows" title="Permanent link">&para;</a></h3>
 <p>Pass <code>concurrent=True</code> to run the <code>COUNT(*)</code> and page-row queries together on PostgreSQL or MySQL pools with <code>max_size &gt;= 2</code>:</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/fast"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">PageNumberPagination</span><span class="p">(),</span> <span class="n">atomic</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_invoices_fast</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">PageParams</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">[</span><span class="n">InvoiceOut</span><span class="p">]:</span>
     <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">apaginate</span><span class="p">(</span><span class="n">page</span><span class="p">,</span> <span class="n">concurrent</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span><span class="o">.</span><span class="n">map</span><span class="p">(</span>
@@ -610,6 +620,7 @@
 <p>Because the two queries check out separate pool connections, they may observe slightly different snapshots under concurrent writes (the same trade-off as any non-transactional read). Inside an active transaction (<code>atomic=True</code> or <code>async with db.atomic():</code>), on SQLite, or when the pool has <code>max_size &lt; 2</code>, <code>apaginate(..., concurrent=True)</code> automatically runs the count and row queries sequentially on one connection so transactions preserve read-your-writes and single-connection pools never deadlock.</p>
 <h3 id="direct-schema-projection">Direct schema projection<a class="headerlink" href="#direct-schema-projection" title="Permanent link">&para;</a></h3>
 <p>Use <code>apaginate_as</code> (or <code>paginate_as</code> in sync handlers) to project rows directly to a <code>Schema</code> in Rust without constructing intermediate Python <code>Model</code> or <code>Schema</code> objects on the response path:</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/projected"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">PageNumberPagination</span><span class="p">())</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_invoices_projected</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">PageParams</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Page</span><span class="p">[</span><span class="n">InvoiceOut</span><span class="p">]:</span>
     <span class="k">return</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">apaginate_as</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="p">,</span> <span class="n">page</span><span class="p">,</span> <span class="n">concurrent</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -617,6 +628,7 @@
 <p>The returned <code>Page[InvoiceOut]</code> carries the pre-encoded JSON bytes and owned rows. Returning it from a handler emits the exact same JSON as <code>(await Invoice.all().apaginate(page)).map(InvoiceOut.from_model)</code> and passes <code>validate_response=True</code> checks. Accessing <code>.items</code>, calling <code>.map()</code>, or inspecting elements materializes the <code>InvoiceOut</code> instances from the owned rows without issuing a second database query. Scalar fields, <code>select_related</code>, and 1-level <code>prefetch_related</code> (reverse foreign keys and many-to-many) are encoded directly in Rust; schemas with computed fields, hooks, validators, custom <code>dump()</code>, or scoped prefetches fall back to normal Python hydration transparently.</p>
 <h2 id="cursor-keyset-pagination">Cursor (keyset) pagination<a class="headerlink" href="#cursor-keyset-pagination" title="Permanent link">&para;</a></h2>
 <p><code>pagination=CursorPagination(...)</code> pages by position instead of by offset. A response carries <code>next</code> and <code>previous</code> cursors that clients should treat as opaque; the database starts each page at the cursor's row through the sort index, so a page costs the same at any depth, and no <code>COUNT</code> runs. Use it for long, growing lists or feeds; keep page numbers when users jump to page <em>n</em> or need a total.</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="n">CursorPage</span><span class="p">,</span> <span class="n">CursorPagination</span><span class="p">,</span> <span class="n">CursorParams</span>
 
@@ -641,6 +653,7 @@
 <p>The <code>pagination</code> settings group also takes <code>cursor_secret</code> and <code>cursor_ttl_seconds</code>; sizes resolve as described above, and <code>page_size</code>/<code>max_page_size</code> apply to <code>limit</code>. The measurements are in <code>benchmarks/README.md</code> (<code>cursorbench.py</code>).</p>
 <h2 id="limitoffset-pagination-capping-and-custom-envelopes">Limit/offset pagination, capping and custom envelopes<a class="headerlink" href="#limitoffset-pagination-capping-and-custom-envelopes" title="Permanent link">&para;</a></h2>
 <p>Use <code>LimitOffsetPagination</code> with <code>OffsetParams</code> and <code>OffsetPage[T]</code> when an endpoint takes <code>?limit=N&amp;offset=M</code>. With response validation enabled, the return annotation must match the page type so the response and OpenAPI document describe the same fields.</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
@@ -685,6 +698,7 @@
 <li>A <code>page_size</code> above <code>max_page_size</code> or a <code>limit</code> above <code>max_limit</code> is clamped to the maximum instead of answering <code>422</code>. Non-integer values and values below <code>1</code> (or below <code>0</code> for <code>offset</code>) still answer <code>422</code>.</li>
 <li>Works on handwritten routes and on <code>crud(..., pagination=PageNumberPagination(on_overflow="clamp"))</code> alike.</li>
 </ul>
+<!-- doctest: skip reason="imports notes.apps.notes, a project module that is not in this repository" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="n">Page</span><span class="p">,</span> <span class="n">PageNumberPagination</span><span class="p">,</span> <span class="n">PageParams</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.notes.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Note</span>
@@ -703,6 +717,7 @@
 <li>Page and offset lists append the primary key as a final tie-breaker by default (<code>stable=True</code>) so pages stay stable. Pass <code>stable=False</code> on <code>PageNumberPagination(stable=False)</code> or <code>LimitOffsetPagination(stable=False)</code> (on a route or in <code>crud(pagination=...)</code>), or <code>stable=False</code> directly to <code>QuerySet.apaginate(...)</code> / <code>QuerySet.apaginate_offset(...)</code>, or <code>stable_order=False</code> to <code>crud(...)</code>, to preserve the queryset's own <code>ORDER BY</code> without appending the primary key; see <a href="../crud/#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths</a>. When tie-breaking is off and the <code>ORDER BY</code> is not unique (or omitted), rows with equal sort keys may repeat or be skipped across pages.</li>
 </ul>
 <h3 id="ordering-modes-example">Ordering modes example<a class="headerlink" href="#ordering-modes-example" title="Permanent link">&para;</a></h3>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">MAX_NUMBER</span><span class="p">,</span>
@@ -802,7 +817,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/pagination.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

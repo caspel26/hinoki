@@ -345,6 +345,7 @@ The `note:` and `database:` lines are on standard error. `adopt` changed no tabl
 
 The files below are the project's, run in this order by the page's test. The first line of each names the file.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/security.py
 from hinoki import Access
@@ -368,6 +369,7 @@ member = Access(
 
 `hinoki new` wrote a `notes/api.py` with a `health` route; replace the file. The `/health` probe and `/whoami-ip` are used in step 4.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/api.py
 from datetime import datetime
@@ -443,6 +445,7 @@ def whoami_ip(request: http.Request) -> Peer:
     return Peer(scheme=request.scheme, client=client, host=request.host)
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/routes.py
 from hinoki import Includable

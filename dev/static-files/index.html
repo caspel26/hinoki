@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,13 +566,14 @@
           <h1 id="serve-static-files">Serve static files<a class="headerlink" href="#serve-static-files" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 18:18:27 UTC">December 11, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>10 min read</span>
           </p>
           
         </header>
         
 <p><code>http.Static</code> serves the files of a directory under a URL prefix: stylesheets, scripts, images, fonts or the build of a frontend. It answers <code>GET</code> and <code>HEAD</code> only, never lists a directory and never follows a request path into the file system.</p>
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># portal/main.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -597,6 +606,7 @@
 </code></pre></div>
 <p>A <code>Static</code> is an ordinary route (<code>GET {prefix}/{*path}</code>, with <code>HEAD</code>), so the host check, CORS, the security headers, the request id and <code>access=</code> apply as they do for any action. It is hidden from the OpenAPI document and from <code>llms.txt</code>, and application MCP never exposes it.</p>
 <h2 id="declare-a-mount">Declare a mount<a class="headerlink" href="#declare-a-mount" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="signature sketch, not code" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">http</span><span class="o">.</span><span class="n">Static</span><span class="p">(</span><span class="n">prefix</span><span class="p">,</span> <span class="n">directory</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 <ul>
@@ -620,6 +630,7 @@
 <span class="n">directory</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"portal/static"</span>
 </code></pre></div>
 <p><code>Hinoki()</code> adds each <code>[[static]]</code> mount to the routes it loads from <code>[project] routes</code>. Like <code>routes</code>, the manifest mounts are used only when <code>include=</code> is left out; with an explicit <code>include=</code> (even <code>include=[]</code>) pass them by hand:</p>
+<!-- doctest: skip reason="needs a hinoki.toml project" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.project</span><span class="w"> </span><span class="kn">import</span> <span class="n">manifest_static</span>
 
@@ -759,6 +770,7 @@
 <p><strong>Point <code>Static</code> only at a directory that no one but the deployer can write to.</strong> An HTML or SVG file served from the application's own origin can run script with the application's cookies, so a directory that holds user uploads is a stored-XSS hole. Uploads belong in <a href="../storage/"><code>hinoki.storage</code></a>, not in a served directory.</p>
 <p>Two facts limit the damage of a mistake, and neither replaces the rule. An <code>.svg</code> and an <code>.xml</code> file, which can both run script when they are opened directly, are sent with <code>content-security-policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox</code>. An <code>.html</code> file is served as <code>text/html</code> with no policy of its own, because a built frontend needs its scripts: it runs with the application's origin, which is why the directory must stay yours.</p>
 <h2 id="protect-a-mount">Protect a mount<a class="headerlink" href="#protect-a-mount" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># portal/reports.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -819,6 +831,7 @@
 </code></pre></div>
 <h2 id="serve-a-single-page-app">Serve a single-page app<a class="headerlink" href="#serve-a-single-page-app" title="Permanent link">&para;</a></h2>
 <p><code>http.Static</code> has no <code>index.html</code> and no fallback route, so a frontend's entry point is a route you write. Mount the build's asset directory and answer the page with <a href="../streaming/"><code>http.File</code></a>:</p>
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># portal/main.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -874,7 +887,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 18:18:27 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/static-files.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

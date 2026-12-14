@@ -33,6 +33,7 @@ Validation, construction and JSON serialization run in Rust.
 
 ## Validate input
 
+<!-- doctest: continue -->
 ```python
 data = InvoiceIn.validate({"reference": "INV-1"})
 ```
@@ -59,6 +60,7 @@ provided and narrows `X | Unset` to `X` for type checkers.
 
 ## Convert to and from rows
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 invoice = await Invoice.acreate(data, customer_id=customer.id)
@@ -86,6 +88,7 @@ return.
 An instance is frozen. `replace(**changes)` returns a validated copy; an
 unknown name raises `TypeError`:
 
+<!-- doctest: skip reason="fragment: InvoiceOut is defined outside this block" -->
 ```python
 card = InvoiceOut.validate(payload)
 paid = card.replace(paid=True)
@@ -93,6 +96,7 @@ paid = card.replace(paid=True)
 
 `dump()` projects to JSON-compatible data:
 
+<!-- doctest: skip reason="fragment: out is defined outside this block" -->
 ```python
 out.dump(exclude_unset=True)
 out.dump(include={"id", "reference"})
@@ -140,6 +144,7 @@ A strict type checker reports such a field as an incompatible override of the
 base method, and then reads `Report.fields` as the field, hence the comments
 above. An alias keeps the same wire name without them:
 
+<!-- doctest: continue -->
 ```python
 class Report(Schema):
     columns: list[str] = Field(default_factory=list, alias="fields")
@@ -152,6 +157,7 @@ write.
 
 ## Wire aliases
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/schemas.py (continued)
 class CustomerOut(Schema):
@@ -171,6 +177,7 @@ contain `.`, `[` or `]`. Models take no aliases.
 
 ## Document a field
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 class TagOut(Schema):
     name: Annotated[
@@ -188,6 +195,7 @@ to the property and change nothing about validation.
 
 ## Computed fields
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 from hinoki.schema import computed_field
 
@@ -211,6 +219,7 @@ annotation; a name clash with a field is a `RegistrationError`.
 
 ## Class configuration
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 from hinoki.schema import SchemaConfig, SchemaExtra
 
@@ -254,6 +263,7 @@ container/nested `Schema` refuse these options with `RegistrationError`.
 
 ## Generic schemas
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import http
 

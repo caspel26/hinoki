@@ -14,6 +14,7 @@ verifies the token.
 `lookup_user(model, column)` is the declarative form. It selects the row of `model`
 whose unique `column` equals `Caller.id`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/security.py
 from collections.abc import Sequence
@@ -49,6 +50,7 @@ writer = Access(
 )
 ```
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/accounts.py
 from hinoki import Caller, http
@@ -79,6 +81,7 @@ read.
 A function works for any lookup the declarative form cannot express. It takes the
 verified `Caller` and returns the user, or `None`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 from hinoki import Access, Caller
 
@@ -151,6 +154,7 @@ policy, and hooks annotated `Caller[Account]` pass the registration check. The u
 type is the resolver's: the model of a `lookup_user`, or the return annotation of a
 function.
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 from hinoki import API, Caller, crud
 from hinoki.orm import QuerySet
@@ -180,6 +184,7 @@ For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user(
 
 By default (`user_timing="before_binding"`), `Access(user=...)` resolves the user before path, query, and body parameters are bound. When you want malformed UUIDs or invalid `Schema` payloads to return `422` before looking up the application user (while still enforcing `401` authentication and `403` permission checks first), pass `user_timing="after_binding"`:
 
+<!-- doctest: skip reason="fragment: Access is defined outside this block" -->
 ```python
 member = Access(
     auth=tokens,

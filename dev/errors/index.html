@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>29 min read</span>
           </p>
           
@@ -642,6 +650,7 @@
 </tr>
 </tbody>
 </table>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">PaymentDeclined</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">BadRequest</span><span class="p">):</span>  <span class="c1"># answers 400 on its own</span>
     <span class="n">code</span> <span class="o">=</span> <span class="s2">"payment_declined"</span>
     <span class="n">message</span> <span class="o">=</span> <span class="s2">"The payment was declined."</span>
@@ -666,6 +675,7 @@
     <span class="n">message</span><span class="o">=</span><span class="s2">"The identity provider was not found"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/idp/</span><span class="si">{idp_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="p">(</span><span class="n">IdpNotFound</span><span class="p">,))</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_idp</span><span class="p">(</span><span class="n">idp_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">IdpOut</span><span class="p">:</span>
     <span class="k">raise</span> <span class="n">IdpNotFound</span><span class="p">()</span>
@@ -771,6 +781,7 @@
 <p>The OpenAPI document lists the typed details only for the actions that declare the error (see <a href="#describe-the-error-body-in-openapi">below</a>), and an MCP tool description names the schema and its fields: <code>409 invoice_locked (details: list of LockInfo with invoice_id, locked_by)</code>. With <a href="../rules/#an-opt-in-rule-consistent-error-codes"><code>rules.Actions.require_consistent_errors()</code></a> (<code>HNK-API-004</code>) <code>hinoki check</code> reports two declared errors that share a code but not a status or a <code>details_schema</code>.</p>
 <h2 id="exceptions-you-cannot-change">Exceptions you cannot change<a class="headerlink" href="#exceptions-you-cannot-change" title="Permanent link">&para;</a></h2>
 <p>A library or the database raises its own exception, which is not an HTTP error, and the client would receive <code>500 internal_error</code>. Answer it with a function on the app. The function receives the exception and returns the <code>APIError</code> to send; an instance can set its own <code>status</code>:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/main.py (continued)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
 
@@ -860,6 +871,7 @@
 </code></pre></div>
 <p><code>errors.scoped(...)</code> returns a callable that answers <code>None</code> for any status outside <code>statuses</code> and works with <code>Hinoki(error_formatter=...)</code>, <code>app.errors.set_formatter(...)</code> and <code>Profile(error_formatter=...)</code>.</p>
 <p>To give one feature its own error shape, pass the formatter to its <code>Mount</code>. It answers every error under the prefix, an unmatched path there included, before the application's formatter; a formatter that returns <code>None</code>, or a status outside <code>error_statuses</code>, leaves the answer to the application's:</p>
+<!-- doctest: skip reason="fragment: v2_routes is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mount</span>
 
@@ -960,6 +972,7 @@
 <p>A body <code>{"count": "x"}</code> for <code>count: int</code> becomes <code>{"type": "int_parsing", "loc": ["body", "payload", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}</code>. The mapping covers <code>required</code>, type mismatches, <code>ge</code>/<code>le</code>/<code>gt</code>/<code>lt</code>, <code>min_length</code>/<code>max_length</code>, <code>one_of</code>, <code>pattern</code>, <code>extra_forbidden</code> and <code>datetime</code>. Anything else, and a union failure, becomes a generic <code>value_error</code> with Hinoki's own message. Messages are pydantic's English templates; the detailed text of the UUID parser is not reproduced, and a length bound on a mapping reads as a list's.</p>
 <h3 id="describe-the-error-body-in-openapi">Describe the error body in OpenAPI<a class="headerlink" href="#describe-the-error-body-in-openapi" title="Permanent link">&para;</a></h3>
 <p>The OpenAPI document describes Hinoki's default error bodies (a formatter that answers invalid input with another status than <code>422</code> also sets <code>ErrorContract(validation_status=400)</code>). When a formatter changes the shape, declare it with an <code>ErrorContract</code> so the document matches:</p>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span>
@@ -1128,6 +1141,7 @@
 </ul>
 <h2 id="database-constraint-errors-on-handwritten-routes">Database constraint errors on handwritten routes<a class="headerlink" href="#database-constraint-errors-on-handwritten-routes" title="Permanent link">&para;</a></h2>
 <p>By default, Hinoki translates <code>UniqueViolation</code> and <code>ProtectedError</code> to <code>409</code>, while <code>ForeignKeyViolation</code>, <code>CheckViolation</code> and <code>NotNullViolation</code> stay unhandled <code>500</code> server errors. Pass <code>db_errors=errors.DbErrors(...)</code> on an action (<code>@http.post(..., db_errors=...)</code>), a <code>RouteGroup</code>, an <code>API</code> class, a <code>Mount</code> or <code>Hinoki(...)</code> to map database constraint failures declaratively on handwritten routes:</p>
+<!-- doctest: skip reason="imports notes.apps.billing, a project module that is not in this repository" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.billing.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Invoice</span>
 
@@ -1166,6 +1180,7 @@
 </ul>
 <h3 id="choose-the-duplicate-error-for-one-write">Choose the duplicate error for one write<a class="headerlink" href="#choose-the-duplicate-error-for-one-write" title="Permanent link">&para;</a></h3>
 <p>Use <code>errors.on_duplicate(...)</code> around a single insert or update when one action needs a specific status (<code>400</code> or <code>409</code>) and error code for a <code>UniqueViolation</code>:</p>
+<!-- doctest: skip reason="fragment: Invoice and InvoiceIn come from the earlier examples" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/invoices/import"</span><span class="p">,</span> <span class="n">atomic</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">import_invoice</span><span class="p">(</span><span class="n">payload</span><span class="p">:</span> <span class="n">InvoiceIn</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
     <span class="k">with</span> <span class="n">errors</span><span class="o">.</span><span class="n">on_duplicate</span><span class="p">(</span>
@@ -1214,7 +1229,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

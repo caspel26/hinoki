@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="build-with-a-coding-agent">Build with a coding agent<a class="headerlink" href="#build-with-a-coding-agent" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -696,6 +704,7 @@ hinoki<span class="w"> </span>openapi<span class="w"> </span>--breaking-against<
 <p><code>hinoki llms</code> renders the same document as an <a href="../openapi/#llms">llms.txt</a> text of your application's own operations, for an agent that works on a client of it; <code>Hinoki(llms_url="/llms.txt")</code> serves it. Neither is on by default.</p>
 <h2 id="generate-request-bodies">Generate request bodies<a class="headerlink" href="#generate-request-bodies" title="Permanent link">&para;</a></h2>
 <p><code>request_cases</code> reads an OpenAPI document and returns one <code>RequestCase</code> per operation with a JSON body: <code>method</code>, <code>path</code>, a valid <code>body</code>, and <code>invalid</code>, a list of <code>(description, body)</code> pairs that each break one constraint.</p>
+<!-- doctest: skip reason="imports shop, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/bodiestest.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.ai.samples</span><span class="w"> </span><span class="kn">import</span> <span class="n">request_cases</span>
 
@@ -772,7 +781,7 @@ hinoki<span class="w"> </span>openapi<span class="w"> </span>--breaking-against<
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/ai-workflow.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

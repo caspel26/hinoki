@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="lifecycle-hooks">Lifecycle hooks<a class="headerlink" href="#lifecycle-hooks" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:17:22 UTC">December 2, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -567,6 +575,7 @@
 <p>A model can react to its own writes with <code>before_save</code>, <code>before_create</code>,
 <code>after_create</code> and <code>after_save</code>. Each is an ordinary method, <code>def</code> or
 <code>async def</code>, taking only <code>self</code>. A model without hooks pays nothing.</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 
@@ -680,6 +689,7 @@ them; an exception in one is logged and does not undo the commit. See
   (<a href="../crud/#model-hooks-and-kiso">CRUD</a>).</li>
 </ul>
 <h2 id="where-hooks-run">Where hooks run<a class="headerlink" href="#where-hooks-run" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
     <span class="o">...</span>
 
@@ -738,7 +748,7 @@ is not stopped.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 18:17:22 UTC">December 2, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/model-hooks.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

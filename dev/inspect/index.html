@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,8 +566,8 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
-            <span>14 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -676,6 +684,16 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <td>warn about a route that left the native lane since this <a href="#lane-snapshot">lane snapshot</a></td>
 <td>off</td>
 </tr>
+<tr>
+<td><code>--suggest</code></td>
+<td>print the <a href="#check-fixes">mechanical fixes</a> as a unified diff and change nothing; the exit status is the one <code>check</code> would give</td>
+<td>off</td>
+</tr>
+<tr>
+<td><code>--fix</code></td>
+<td>apply the same fixes to the source files (cannot be combined with <code>--suggest</code>)</td>
+<td>off</td>
+</tr>
 </tbody>
 </table>
 <p>Before the rules run, <code>check</code> loads and checks the application's <code>ui.Component</code> classes and composes the templates as startup does: the configured theme (<code>[ui] theme</code>) and the app's templates directory (<code>[ui] templates</code> in <code>hinoki.toml</code>) with the built-in components, and each included admin and page renderer with its own theme and override directory. Every template problem found is an <code>error:</code> line with its file, line and column, followed by the source line and a caret, and the exit status is <code>2</code> (<a href="../templates/#checked-at-startup">page templates</a>).</p>
@@ -726,6 +744,31 @@ lane is printed under <code>Lane changes:</code> (the JSON key <code>lane_change
 when there is a change). A lane change never changes the exit status, but an
 unreadable snapshot, or an application with no native lane, exits <code>2</code>; see
 <a href="#lane-snapshot">the lane snapshot</a>.</p>
+<h3 id="check-fixes">Mechanical fixes<a class="headerlink" href="#check-fixes" title="Permanent link">&para;</a></h3>
+<p><code>check --suggest</code> prints the fixes that cannot change behaviour as a unified diff
+and writes nothing; <code>check --fix</code> applies them, and only with that flag. Today one
+rule has such a fix: <a href="../rules/"><code>HNK-DB-001</code></a> pins the model's current derived
+table name with a <code>table=</code> class keyword, so the physical table keeps its name.
+Every other rule asks for a decision (a policy, a transaction, a return type, an
+index that needs a migration), and waivers are never edited.</p>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>check<span class="w"> </span>--suggest
+</code></pre></div>
+<div class="language-diff highlight"><pre><span></span><code><span class="gd">--- a/blog/models.py</span>
+<span class="gi">+++ b/blog/models.py</span>
+<span class="gu">@@ -1,6 +1,6 @@</span>
+<span class="w"> </span>from hinoki.orm import Model, field
+
+
+<span class="gd">-class Note(Model):</span>
+<span class="gi">+class Note(Model, table="blog_notes"):</span>
+<span class="w"> </span>    id: int = field(primary_key=True)
+<span class="w"> </span>    title: str = field(max_length=40)
+</code></pre></div>
+<p>A fix is refused, with a <code>not fixed:</code> line on standard error, when the class is not
+found exactly once, its header has a starred argument, or the file changed since the
+rules ran; the rest still apply, and the exit status stays <code>1</code> while a violation
+remains. A second <code>--fix</code> finds nothing to change. With <code>--format json</code> the diff goes
+to standard error so the report stays valid JSON.</p>
 <p>Exit status is <code>0</code> when no rule fails, <code>1</code> for violations and <code>2</code> when the target
 or the checks cannot run. An application with no rules passes with <code>0 rule(s)</code> and
 a warning on standard error, since nothing was checked. What each rule checks, and
@@ -937,7 +980,9 @@ values with no printable default (secrets, unset values). See
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#doctor">Diagnose a project with doctor</a></li><li><a href="#check">Check the rules with check</a></li><li><a href="#routes">List routes with routes</a>
+            <ul><li><a href="#doctor">Diagnose a project with doctor</a></li><li><a href="#check">Check the rules with check</a>
+            <ul><li><a href="#check-fixes">Mechanical fixes</a></li></ul>
+          </li><li><a href="#routes">List routes with routes</a>
             <ul><li><a href="#lane-snapshot">Lane snapshot</a></li></ul>
           </li><li><a href="#events">List event handlers with events</a></li><li><a href="#openapi">Export the OpenAPI document with openapi</a></li><li><a href="#llms">Render llms.txt with llms</a></li><li><a href="#settings">Show settings with settings</a></li><li><a href="#version">Report versions with version</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
@@ -945,7 +990,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

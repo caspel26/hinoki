@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>20 min read</span>
           </p>
           
@@ -621,7 +629,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <tr>
 <td>Inspect</td>
 <td><code>hinoki check</code></td>
-<td>Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-<code>head=True</code> actions (<code>atomic_get_head</code> in JSON); <code>--theme PATH</code> checks one theme directory without a project.</td>
+<td>Run the architecture rules and report public, host-exempt, header opt-out, untransacted and atomic-GET-with-<code>head=True</code> actions (<code>atomic_get_head</code> in JSON); <code>--theme PATH</code> checks one theme directory without a project; <code>--suggest</code> prints the mechanical fixes as a diff and <code>--fix</code> applies them.</td>
 <td><a href="../inspect/#check">Inspect</a></td>
 </tr>
 <tr>
@@ -641,6 +649,12 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <td><code>hinoki events</code></td>
 <td>Every event handler in execution order, the event limits and the apps' <code>events</code> targets.</td>
 <td><a href="../inspect/#events">Inspect</a></td>
+</tr>
+<tr>
+<td></td>
+<td><code>hinoki explain ID\|CODE</code></td>
+<td>An error code's meaning, fix and where it is raised, or a journaled request as a timeline; <code>--as-test</code> writes a pytest replay with synthetic values.</td>
+<td><a href="../explain/">Explain</a></td>
 </tr>
 <tr>
 <td></td>
@@ -713,6 +727,12 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <td><code>hinoki parity run\|init</code></td>
 <td>Send one request catalogue to two servers and compare status, headers and body; write a starter catalogue from OpenAPI.</td>
 <td><a href="../parity/">Compare two servers</a></td>
+</tr>
+<tr>
+<td></td>
+<td><code>hinoki diff-contract REF CAND</code></td>
+<td>Compare two OpenAPI documents (file, URL or <code>module:app</code>) and optionally live GET answers; exit 1 on unapproved differences.</td>
+<td><a href="../diff-contract/">Diff two contracts</a></td>
 </tr>
 <tr>
 <td></td>
@@ -977,6 +997,7 @@ rendered default: supply the value in the application (<a href="../models/">mode
 hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>sqlite://demo.db
 hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span><span class="s2">"sqlite:///</span><span class="k">$(</span><span class="nb">pwd</span><span class="k">)</span><span class="s2">/demo.db"</span>
 </code></pre></div>
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@db</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="s2">"orgs"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Org</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
     <span class="c1"># TODO: the database generates id; Hinoki writes every column, so supply it in the application (see docs/models.md)</span>
@@ -1038,7 +1059,7 @@ what the server supports), SQLite generated columns from 3.26. See
 <h2 id="mcp"><code>mcp</code><a class="headerlink" href="#mcp" title="Permanent link">&para;</a></h2>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>mcp
 </code></pre></div>
-<p>The development server uses MCP over stdio. It accepts <code>--rules</code>, repeatable <code>--package</code>, repeatable <code>--models</code>, and <code>--waivers</code> with the same target meanings as <code>check</code>. <code>--rules</code> defaults to the application's rules and <code>--package</code> to the package that contains it, as for <a href="../inspect/#check"><code>hinoki check</code></a>. <code>--requests PATH</code> names the file the <code>recent_requests</code> tool reads (default <code>.hinoki/requests.jsonl</code>; see <code>server.recent_requests</code>). <code>--scenarios off|read|write</code> controls whether <code>run_scenario</code> is registered: <code>read</code> allows GET, HEAD, OPTIONS and QUERY; <code>write</code> allows every supported method. Scenarios start the real app, run handlers and lifespan hooks, and may write data even for a GET. Keep the tool server owner-controlled and point the app at a disposable database.</p>
+<p>The development server uses MCP over stdio. It accepts <code>--rules</code>, repeatable <code>--package</code>, repeatable <code>--models</code>, and <code>--waivers</code> with the same target meanings as <code>check</code>. <code>--rules</code> defaults to the application's rules and <code>--package</code> to the package that contains it, as for <a href="../inspect/#check"><code>hinoki check</code></a>. <code>--requests PATH</code> names the file the <code>recent_requests</code> tool reads (default <code>.hinoki/requests.jsonl</code>; see <code>server.recent_requests</code>). <code>--scenarios off|read|write</code> controls whether <code>run_scenario</code> is registered: <code>read</code> allows GET, HEAD, OPTIONS and QUERY; <code>write</code> allows every supported method. Scenarios start the real app, run handlers and lifespan hooks, and may write data even for a GET. Keep the tool server owner-controlled and point the app at a disposable database. <code>--tests</code> registers <code>run_tests</code>, which runs pytest in a child process and returns only the failures; it executes your test code, so enable it only yourself.</p>
 <p>The development MCP is separate from application MCP, which is mounted with <code>expose_as_mcp</code> and an explicit action allowlist. See the <a href="../dev-mcp/">development MCP guide</a> for tool inputs and results.</p>
 <h2 id="skills"><code>skills</code><a class="headerlink" href="#skills" title="Permanent link">&para;</a></h2>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>skills<span class="w"> </span>list
@@ -1149,7 +1170,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

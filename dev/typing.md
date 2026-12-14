@@ -45,6 +45,7 @@ Or in `mypy.ini`:
 plugins = hinoki.mypy_plugin
 ```
 
+<!-- doctest: skip reason="fragment: Task is defined outside this block" -->
 ```python
 from hinoki.orm import Model, field, pk
 

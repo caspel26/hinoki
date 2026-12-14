@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="stream-a-response">Stream a response<a class="headerlink" href="#stream-a-response" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 11:27:39 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -569,6 +577,7 @@ bytes or text, <code>EventStream</code> for server-sent events and <code>File</c
 disk. The handler returns the object; the status, the headers and the source of
 the body are fixed at that point, so access, validation, rate limits, errors and
 the request timeout all happen before the first byte.</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/exports.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
 
@@ -614,6 +623,7 @@ annotation that allows it answers <code>500</code>, and the stream is closed.</p
   application is created.</li>
 </ul>
 <h2 id="eventstream-and-event"><code>EventStream</code> and <code>Event</code><a class="headerlink" href="#eventstream-and-event" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/events.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
 
@@ -652,6 +662,7 @@ proxies do not close the connection; the default is <code>execution.sse_keepaliv
 (15 seconds) and <code>keepalive=None</code> turns it off. A client that reconnects sends
 <code>Last-Event-ID</code>; read it from <code>request.headers</code> as above.</p>
 <h2 id="file"><code>File</code><a class="headerlink" href="#file" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/downloads.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -840,6 +851,7 @@ when asked; see <a href="../compression/">compress responses</a>.</p>
 <h2 id="test-a-stream">Test a stream<a class="headerlink" href="#test-a-stream" title="Permanent link">&para;</a></h2>
 <p><code>ASGIClient.stream()</code> gives the head and the pieces as they are sent, and leaving
 the block simulates a disconnect:</p>
+<!-- doctest: skip reason="fragment: ASGIClient is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">with</span> <span class="n">ASGIClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="k">async</span> <span class="k">with</span> <span class="n">client</span><span class="o">.</span><span class="n">stream</span><span class="p">(</span><span class="s2">"GET"</span><span class="p">,</span> <span class="s2">"/notes/events"</span><span class="p">,</span> <span class="n">token</span><span class="o">=</span><span class="s2">"t"</span><span class="p">)</span> <span class="k">as</span> <span class="n">reply</span><span class="p">:</span>
         <span class="n">first</span> <span class="o">=</span> <span class="k">await</span> <span class="n">anext</span><span class="p">(</span><span class="n">reply</span><span class="o">.</span><span class="n">chunks</span><span class="p">())</span>
@@ -884,7 +896,7 @@ stops with <code>BodyTooLarge</code> after <code>max_bytes</code> (10 MiB by def
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 11:27:39 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/streaming.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

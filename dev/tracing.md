@@ -34,13 +34,13 @@ tracing = TracingModule(
 )
 
 
-@http.get("/ping", access=Public("health"))
+@http.get("/ping", access=Public("liveness probe"))
 async def ping() -> dict[str, str]:
     trace = current_trace()
     return {"trace_id": trace.trace_id if trace else ""}
 
 
-app = Hinoki(routes=[ping], modules=[tracing])
+app = Hinoki(include=[ping], modules=[tracing])
 ```
 
 * **Server spans**: recorded by the request pipeline with method, route, status

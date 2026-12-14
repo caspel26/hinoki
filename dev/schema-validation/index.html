@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="validate-input">Validate input<a class="headerlink" href="#validate-input" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -649,6 +657,7 @@ answers 422.</p>
   operation.</li>
 </ul>
 <h2 id="normalize-text">Normalize text<a class="headerlink" href="#normalize-text" title="Permanent link">&para;</a></h2>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Signup</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">handle</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">strip</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">lower</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">32</span><span class="p">)]</span>
 
@@ -663,6 +672,7 @@ normalizer receives it. Only <code>str</code> fields accept these options; <code
 construction. The OpenAPI document describes the constraints, not the
 normalization.</p>
 <h2 id="reshape-input-with-before_validate">Reshape input with <code>@before_validate</code><a class="headerlink" href="#reshape-input-with-before_validate" title="Permanent link">&para;</a></h2>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">before_validate</span>
@@ -817,6 +827,7 @@ the slots; a class that defines <code>__copy__</code>, <code>__deepcopy__</code>
 lookup per field. Consequences: field values are not in <code>vars(instance)</code>. A class can
 combine only one base that declares fields with slots; declare the others with
 <code>slots=False</code>:</p>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Audited</span><span class="p">(</span><span class="n">Schema</span><span class="p">,</span> <span class="n">slots</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
     <span class="n">created_by</span><span class="p">:</span> <span class="nb">str</span>
 
@@ -872,7 +883,7 @@ lone surrogate) is refused with <code>type</code>.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schema-validation.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

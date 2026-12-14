@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="build-html-pages-from-blocks">Build HTML pages from blocks<a class="headerlink" href="#build-html-pages-from-blocks" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -604,6 +612,7 @@
         <span class="n">subtitle</span><span class="o">=</span><span class="s2">"Placed this week"</span><span class="p">,</span>
     <span class="p">)</span>
 </code></pre></div>
+<!-- doctest: skip reason="imports shop, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># shop/main.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
 
@@ -667,6 +676,7 @@
 <p><code>ui.Badge</code>, <code>ui.Avatar</code> and <code>ui.Tone</code> are cell values and colours; <code>ui.Stat</code> goes inside <code>ui.Stats</code>. Text, numbers, dates and <code>None</code> in a cell or a detail value are escaped as text; a <code>datetime</code> is shown as <code>YYYY-MM-DD HH:MM</code> in the application's timezone (<code>timezone</code> in the <a href="../utilities/#application-timezone">settings</a>); the page above shows <code>2026-12-01 23:30</code> for 22:30 UTC under <code>Europe/Rome</code>. <code>Raw</code> is not special in a cell: it is escaped like any text.</p>
 <p>The <code>UiDocument</code> component uses the shared <code>Document</code> skeleton for the page head, skip link and surrounding HTML. It provides the main content area, page stylesheets and scripts. The admin uses the same skeleton and supplies its script as a rendered block. The sign-in page also has a keyboard skip link that focuses the form's main region.</p>
 <h2 id="uipage"><code>ui.Page</code><a class="headerlink" href="#uipage" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span><span class="o">*</span><span class="n">blocks</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">subtitle</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span> <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span> <span class="n">scripts</span><span class="o">=</span><span class="p">())</span>
 </code></pre></div>
 <ul>
@@ -681,6 +691,7 @@
 <div class="language-text highlight"><pre><span></span><code>TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages are read-only
 </code></pre></div>
 <h2 id="uipagerenderer"><code>ui.PageRenderer</code><a class="headerlink" href="#uipagerenderer" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="signature sketch, not code" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">PageRenderer</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">assets</span><span class="o">=</span><span class="s2">"/_ui"</span><span class="p">,</span> <span class="n">theme</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">site</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span> <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span> <span class="n">scripts</span><span class="o">=</span><span class="p">(),</span> <span class="n">lang</span><span class="o">=</span><span class="s2">"en"</span><span class="p">,</span> <span class="n">templates</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 <table>
@@ -785,7 +796,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 02:12:15 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/ui-pages.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

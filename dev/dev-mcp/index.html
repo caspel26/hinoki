@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,13 +566,13 @@
           <h1 id="give-an-agent-the-development-mcp">Give an agent the development MCP<a class="headerlink" href="#give-an-agent-the-development-mcp" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
-            <span>4 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>6 min read</span>
           </p>
           
         </header>
         
-<p><code>hinoki mcp</code> starts an MCP server on stdio that describes your app, its rules and its models to a coding agent. It never writes source code, rules or waivers. The one exception to reading only is <code>run_scenario</code>, which you enable with <code>--scenarios</code>: it runs real handlers and can change data (<a href="#run-requests-against-the-app">below</a>).</p>
+<p><code>hinoki mcp</code> starts an MCP server on stdio that describes your app, its rules and its models to a coding agent. It never writes source code, rules or waivers. Two tools go beyond reading and are off by default: <code>run_scenario</code> (<code>--scenarios</code>) runs real handlers and can change data (<a href="#run-requests-against-the-app">below</a>), and <code>run_tests</code> (<code>--tests</code>) runs your test suite (<a href="#run-tests-and-read-only-the-failures">below</a>).</p>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>mcp
 </code></pre></div>
 <p>The application defaults to <code>project.application</code> in <code>hinoki.toml</code>, the rules to the app's own rules (<code>Hinoki(rules=...)</code>, else the <code>[project] rules</code> of <code>hinoki.toml</code>) and the package to the application's package; pass <code>--models</code> to describe models. Projects made by <code>hinoki new</code> contain a <code>.mcp.json</code> that starts this server for the agent (pass <code>--no-mcp</code>, or answer no to the MCP prompt, to omit it). Protocol messages go to stdout as newline-delimited JSON-RPC; diagnostics go to stderr.</p>
@@ -612,6 +620,11 @@
 <td><code>--scenarios off\|read\|write</code></td>
 <td><code>off</code></td>
 <td>Registers <code>run_scenario</code> (see below)</td>
+</tr>
+<tr>
+<td><code>--tests</code></td>
+<td>off</td>
+<td>Registers <code>run_tests</code> (see below)</td>
 </tr>
 </tbody>
 </table>
@@ -661,6 +674,21 @@
 <td><code>{}</code> or <code>{"limit": 20, "status_min": 400, "path_contains": "/invoices"}</code></td>
 <td>The newest requests the development server answered (<code>method</code>, <code>path</code>, <code>query</code>, <code>status</code>, <code>duration_ms</code>, <code>lane</code>), oldest first; <code>limit</code> is 1 to 200</td>
 </tr>
+<tr>
+<td><code>run_check</code></td>
+<td><code>{}</code> or <code>{"phase": "static"}</code></td>
+<td>Only the failing diagnostics of <code>hinoki check</code> (<code>rule</code>, <code>subject</code>, <code>location</code>, <code>message</code>, <code>fix</code>), with <code>ok</code>, <code>failing</code> and <code>truncated</code>; waived and warning diagnostics are left out</td>
+</tr>
+<tr>
+<td><code>run_doctor</code></td>
+<td><code>{}</code></td>
+<td>Only the failed <code>hinoki doctor</code> checks (<code>id</code>, <code>message</code>, <code>fix</code>), with <code>ok</code>, <code>failed</code> and the number of <code>warnings</code></td>
+</tr>
+<tr>
+<td><code>run_tests</code></td>
+<td><code>{"selectors": [...], "keyword": "...", "timeout": 120}</code>, all optional; needs <code>--tests</code></td>
+<td>Only the failing tests and counts (<a href="#run-tests-and-read-only-the-failures">below</a>)</td>
+</tr>
 </tbody>
 </table>
 <p><code>recent_requests</code> reads the file Kiso writes when <code>server.recent_requests</code> is set; it keeps about the last 1 to 2 MiB, and without it the result is empty with a note. The <code>query</code> field is the raw query string and is not redacted: keep tokens out of query strings and treat the file as sensitive.</p>
@@ -694,6 +722,60 @@
 <p class="admonition-title">Scenarios run your real handlers</p>
 <p>The app's lifespan and handlers run in-process, so even <code>read</code> can change data (a <code>GET</code> handler may write). Each request has a 15-second limit. Enable scenarios only yourself, never on an agent's request, and only against a disposable database.</p>
 </div>
+<h2 id="run-tests-and-read-only-the-failures">Run tests and read only the failures<a class="headerlink" href="#run-tests-and-read-only-the-failures" title="Permanent link">&para;</a></h2>
+<p><code>--tests</code> adds <code>run_tests</code>. It starts <code>python -m pytest</code> in the server's working directory as a child process (no shell) and returns only what failed, so a passing run costs a few dozen bytes and a failing one a few hundred, instead of the whole pytest report.</p>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>selectors</code></td>
+<td>Up to 20 test paths or node ids (<code>tests/orders_test.py::test_total</code>) inside the project; nothing starting with <code>-</code> is accepted</td>
+</tr>
+<tr>
+<td><code>keyword</code></td>
+<td>A plain <code>-k</code> expression</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>Seconds, 1 to 600, default 120. The child and its process group are killed when it passes</td>
+</tr>
+</tbody>
+</table>
+<p>No other pytest option can be passed. The result:</p>
+<div class="language-json highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"tool_version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"ok"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"timed_out"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"counts"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"passed"</span><span class="p">:</span><span class="w"> </span><span class="mi">41</span><span class="p">,</span><span class="w"> </span><span class="nt">"failed"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"skipped"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"failures"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"tests/orders_test.py::test_total"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"kind"</span><span class="p">:</span><span class="w"> </span><span class="s2">"failure"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"AssertionError: total must include tax"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"file"</span><span class="p">:</span><span class="w"> </span><span class="s2">"tests/orders_test.py"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"line"</span><span class="p">:</span><span class="w"> </span><span class="mi">12</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"request_id"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"truncated"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span>
+<span class="p">}</span>
+</code></pre></div>
+<ul>
+<li><code>message</code> is one line of at most 300 characters. <code>file</code> and <code>line</code> come from the last traceback frame; <code>request_id</code> is the last <code>request_id=...</code> value in that test's report or captured output, else <code>null</code>.</li>
+<li>At most 50 failures and about 16,000 bytes are returned; <code>truncated</code> is <code>true</code> when some were left out. Output of passing tests is never returned. When pytest dies without writing its report, or times out, the result has an <code>error</code> and the last 2,000 bytes of output.</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title"><code>--tests</code> executes your project's code</p>
+<p>Test files, fixtures and <code>conftest.py</code> run with your permissions and your environment. Enable it only yourself, against a disposable database, and never on an agent's request.</p>
+</div>
+<p>An agent loop: call <code>run_tests</code>; for each failure read the code with <code>explain_error</code> when the message names an error code or rule id (and <code>recent_requests</code> for the <code>request_id</code>); change the code; call <code>run_tests</code> again with the failing <code>selectors</code> until <code>ok</code> is <code>true</code>; then call <code>run_check</code> and <code>run_doctor</code> and fix whatever they list.</p>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>mcp<span class="w"> </span>--tests
+</code></pre></div>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li>A failed app startup is reported to the client without its message, which may contain a connection string; the details go to stderr.</li>
@@ -729,13 +811,13 @@
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#options">Options</a></li><li><a href="#tools">Tools</a></li><li><a href="#run-requests-against-the-app">Run requests against the app</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#options">Options</a></li><li><a href="#tools">Tools</a></li><li><a href="#run-requests-against-the-app">Run requests against the app</a></li><li><a href="#run-tests-and-read-only-the-failures">Run tests and read only the failures</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/dev-mcp.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

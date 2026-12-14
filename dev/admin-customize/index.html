@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,13 +566,14 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>55 min read</span>
           </p>
           
         </header>
         
 <p>A <code>ModelAdmin</code> states only what the model does not already say. Class attributes shape the list and the form; methods change behaviour; templates and themes change the look.</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
@@ -684,6 +693,7 @@ purging is hidden and refused unless the model admin opts in with
 "delete", row)</code>.</p>
 <h2 id="override-behaviour">Override behaviour<a class="headerlink" href="#override-behaviour" title="Permanent link">&para;</a></h2>
 <p>Each method below is called by the framework; override what you need and call <code>super()</code> for the rest.</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
@@ -737,6 +747,7 @@ purging is hidden and refused unless the model admin opts in with
 <li>Mass assignment, excluded columns and out-of-scope rows are refused by the framework.</li>
 </ul>
 <p>To mask a value by permission:</p>
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/admin.py (continued)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.admin.users</span><span class="w"> </span><span class="kn">import</span> <span class="n">AdminUser</span>
 
@@ -752,6 +763,7 @@ purging is hidden and refused unless the model admin opts in with
 <p><code>display_for</code> covers list cells, badges and titles. The edit form still holds the stored value, so also refuse <code>change</code> in <code>can</code>, or <code>exclude</code> the column, for a value the caller must never read.</p>
 <h2 id="show-and-search-a-related-column">Show and search a related column<a class="headerlink" href="#show-and-search-a-related-column" title="Permanent link">&para;</a></h2>
 <p>Name <code>relation__column</code> in <code>columns</code> or <code>search</code> to read through a foreign key:</p>
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ResellerAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Reseller</span><span class="p">]):</span>
     <span class="n">columns</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"name"</span><span class="p">,)</span>
 
@@ -769,6 +781,7 @@ purging is hidden and refused unless the model admin opts in with
 <li>A search looks at the first 1000 related rows that match, per relation column, before <code>can</code> and <code>display_for</code> are applied. Past that, results can be missing.</li>
 </ul>
 <h2 id="save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row<a class="headerlink" href="#save-empty-text-edit-json-add-buttons-to-a-row" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/admin.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ArticleAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Article</span><span class="p">]):</span>
     <span class="n">blank</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"summary"</span><span class="p">,)</span>  <span class="c1"># a `str` column that may be saved as ""</span>
@@ -797,6 +810,7 @@ purging is hidden and refused unless the model admin opts in with
 <p>When the options are truncated the form says so; narrow them with <code>?link_q_&lt;ids_name&gt;=text</code> on the form URL (the text is cut at 100 characters and matched against the target admin's <code>search</code> columns, or its primary key). A target that is not registered or not viewable leaves the field read-only: the form shows no count and ignores any posted value. A name in <code>readonly</code> shows the links without changing them. The row and its links are written in the request's transaction, so a refused link rolls the row back too.</p>
 <h2 id="add-a-bulk-action">Add a bulk action<a class="headerlink" href="#add-a-bulk-action" title="Permanent link">&para;</a></h2>
 <p>Mark an async method with <code>@action</code>. The list shows the button once rows are selected:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
@@ -822,6 +836,7 @@ purging is hidden and refused unless the model admin opts in with
 </ul>
 <h3 id="build-the-confirmation-from-the-rows">Build the confirmation from the rows<a class="headerlink" href="#build-the-confirmation-from-the-rows" title="Permanent link">&para;</a></h3>
 <p><code>confirm=</code> on <code>@admin.action</code> (and on <code>BulkAction</code>) also takes a function of an <code>admin.ConfirmContext</code> that returns an <code>admin.Confirmation(title, body)</code>, sync or async. Override <code>delete_confirmation(context)</code> the same way for the delete page and for a bulk delete; returning <code>None</code> keeps the built-in text:</p>
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py (continued)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">publish_text</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">ConfirmContext</span><span class="p">[</span><span class="n">Post</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Confirmation</span><span class="p">:</span>
     <span class="n">titles</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">post</span><span class="o">.</span><span class="n">title</span> <span class="k">for</span> <span class="n">post</span> <span class="ow">in</span> <span class="n">context</span><span class="o">.</span><span class="n">rows</span><span class="p">[:</span><span class="mi">5</span><span class="p">])</span>
@@ -858,6 +873,7 @@ purging is hidden and refused unless the model admin opts in with
 </ul>
 <h2 id="add-a-page">Add a page<a class="headerlink" href="#add-a-page" title="Permanent link">&para;</a></h2>
 <p><code>@site.page</code> adds a page of your own inside the admin: a support lookup, a report, a one-field action. It inherits the sign-in, the permission check, the CSRF check, the security headers, the layout, the theme and the sidebar, so it looks and behaves like the model pages.</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
 
@@ -1036,6 +1052,7 @@ purging is hidden and refused unless the model admin opts in with
 </table>
 <p><code>Redirect(notice=None, query=None, to=None, tone=None)</code> answers <code>303</code> back to the same page (or to <code>to=</code>, which must be a safe relative path inside the admin), with <code>?done=...</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own. The notice is green; <code>tone=Tone.WARN</code> (or any other <code>Tone</code>) colours it differently.</p>
 <h3 id="charts">Charts<a class="headerlink" href="#charts" title="Permanent link">&para;</a></h3>
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/ratings-per-day"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Ratings per day"</span><span class="p">,</span> <span class="n">permission</span><span class="o">=</span><span class="s2">"ratings:view"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">ratings_per_day</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
     <span class="n">newest</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
@@ -1073,6 +1090,7 @@ lists the buckets across DST changes and the backends that support a zone.
 The card below is a sparkline of the last 14 local days in Rome, and the page
 plots the last 24 local hours. Both read the rows of one scope function, so
 neither counts a row the caller may not see:</p>
+<!-- doctest: skip reason="fragment: Order is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">zoneinfo</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZoneInfo</span>
 
@@ -1125,6 +1143,7 @@ neither counts a row the caller may not see:</p>
 </code></pre></div>
 <h3 id="read-rows-on-a-page">Read rows on a page<a class="headerlink" href="#read-rows-on-a-page" title="Permanent link">&para;</a></h3>
 <p><code>page.row</code> and <code>page.rows</code> read the way the model pages do. They start from the registered <code>ModelAdmin.queryset</code> for the caller, leave out soft-deleted rows, and ask <code>can</code> (with the admin's own users, that includes the model grants).</p>
+<!-- doctest: skip reason="fragment: page is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">post</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">row</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="n">post_id</span><span class="p">)</span>  <span class="c1"># a Post, or a 404</span>
 <span class="n">drafts</span> <span class="o">=</span> <span class="k">await</span> <span class="n">page</span><span class="o">.</span><span class="n">rows</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">posts</span><span class="p">:</span> <span class="n">posts</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">published</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">20</span><span class="p">))</span>
 </code></pre></div>
@@ -1137,6 +1156,7 @@ neither counts a row the caller may not see:</p>
 </ul>
 <h3 id="reuse-blocks-across-pages">Reuse blocks across pages<a class="headerlink" href="#reuse-blocks-across-pages" title="Permanent link">&para;</a></h3>
 <p>A block function is a plain, typed function that takes values and returns blocks. There is nothing to register. Return one block when you can, usually a <code>Section</code> or a <code>Table</code>, as <code>results</code> above does. This second block function shows one record, on the page the finder links to. (A <a href="../ui-components/"><code>ui.Component</code></a> is something else: a block with a checked template, below.)</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
@@ -1212,6 +1232,7 @@ neither counts a row the caller may not see:</p>
 </tbody>
 </table>
 <p>A block function can also be a class, when you want to subclass it and change one part. It is plain Python, with no base class to inherit:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
@@ -1249,6 +1270,7 @@ neither counts a row the caller may not see:</p>
     <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">value</span><span class="p">:</span> <span class="nb">int</span>
 </code></pre></div>
+<!-- doctest: skip reason="imports blog, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py (continued)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">blog.components</span><span class="w"> </span><span class="kn">import</span> <span class="n">Meter</span>
 
@@ -1263,6 +1285,7 @@ neither counts a row the caller may not see:</p>
 <p>The page shows <code>&lt;span class="meter"&gt;Used: &lt;b&gt;40&lt;/b&gt;%&lt;/span&gt;</code> and a link under the section. The admin's <code>Content-Security-Policy</code> is unchanged, which is why a component cannot hold a <code>&lt;script&gt;</code>, a <code>&lt;style&gt;</code>, a <code>style=</code> attribute or an <code>on*=</code> handler. A slot holds <code>hinoki.ui</code> blocks and components; an <code>ActionButton</code>, a <code>Form</code> or an <code>ActionForm</code> in a slot is a logged error and a <code>500</code>.</p>
 <h3 id="a-detail-page-as-a-class">A detail page as a class<a class="headerlink" href="#a-detail-page-as-a-class" title="Permanent link">&para;</a></h3>
 <p>A page that shows one row needs no handler. Decorate a <code>DetailPage</code> subclass with <code>@site.detail(Model)</code> and say which fields to show; Hinoki reads the row with <a href="#read-rows-on-a-page"><code>page.row</code></a> and builds the page.</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
@@ -1372,6 +1395,7 @@ neither counts a row the caller may not see:</p>
 </ul>
 <h2 id="add-a-mutating-action">Add a mutating action<a class="headerlink" href="#add-a-mutating-action" title="Permanent link">&para;</a></h2>
 <p><code>@site.action</code> declares a POST-only mutation on a top-level or nested path, with separate permissions, CSRF protection, typed path parameters, an optional <code>form=</code> schema, an atomic transaction, and transactional audit logging via <code>Admin(audit=...)</code>.</p>
+<!-- doctest: skip reason="fragment: Team is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
@@ -1453,6 +1477,7 @@ neither counts a row the caller may not see:</p>
 </ul>
 <h3 id="confirm-an-action-and-return-with-return_to">Confirm an action and return with <code>return_to</code><a class="headerlink" href="#confirm-an-action-and-return-with-return_to" title="Permanent link">&para;</a></h3>
 <p>Combine a dynamic <code>confirm=</code> callback with <code>page.button(..., return_to=...)</code> and <code>action.return_to(fallback)</code> so the confirmation page names the exact record, the <strong>Cancel</strong> link returns to <code>return_to</code>, and confirming lands back on <code>return_to</code> with the action's notice:</p>
+<!-- doctest: skip reason="fragment: site and purge are defined in earlier admin examples" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/dashboard"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Dashboard"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">dashboard</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
@@ -1487,6 +1512,7 @@ neither counts a row the caller may not see:</p>
 <p>The first <code>POST</code> without <code>_confirmed</code> runs <code>confirm_purge</code>, renders the confirmation page (<code>200</code>) with a signed <code>_confirmed</code> token and a hidden <code>return_to</code> input (safe admin paths only), and sets <strong>Cancel</strong> to <code>return_to</code> (or the admin root if <code>return_to</code> was omitted or unsafe). Submitting that form verifies the signed token and runs <code>purge</code>, which redirects (<code>303</code>) to <code>dest</code> with <code>?done=...</code> merged into its query string.</p>
 <h2 id="show-a-rows-history">Show a row's history<a class="headerlink" href="#show-a-rows-history" title="Permanent link">&para;</a></h2>
 <p><code>Admin(history=read)</code> adds a <strong>History</strong> link to each row's edit page and a page at <code>/&lt;model&gt;/&lt;key&gt;/history</code>. <code>read</code> is an <code>async</code> function <code>(target_type, target_id, limit)</code> returning the newest <a href="#add-a-mutating-action"><code>AuditEntry</code></a> records of that row first, from wherever your <code>audit=</code> sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the <code>view</code> grant on the row and answers <code>404</code> otherwise, or when no <code>history=</code> is set:</p>
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_history</span><span class="p">(</span>
     <span class="n">target_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">target_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">admin</span><span class="o">.</span><span class="n">AuditEntry</span><span class="p">]:</span>
@@ -1513,6 +1539,7 @@ neither counts a row the caller may not see:</p>
 <p>Hinoki stores nothing itself: a sink that keeps no records has no history to show.</p>
 <h2 id="several-forms-on-one-page">Several forms on one page<a class="headerlink" href="#several-forms-on-one-page" title="Permanent link">&para;</a></h2>
 <p>A page declares one <code>form=</code> of its own. <code>page.action_form</code> adds more, each posting to an <code>@site.action</code> that declares <code>form=</code>:</p>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ChangePlan</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">plan_id</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">UUID</span><span class="p">,</span> <span class="n">admin</span><span class="o">.</span><span class="n">Choices</span><span class="p">(</span><span class="n">load_plans</span><span class="p">)]</span>
 
@@ -1536,12 +1563,14 @@ neither counts a row the caller may not see:</p>
 <p><code>action_form(handler, schema=None, *, submit="Save", initial=None, return_to=None, **params)</code> takes the handler or its path, like <code>button</code>. Leave <code>schema</code> out for an action that only <a href="#upload-a-file">takes files</a>; passing a schema the action does not declare is a <code>TypeError</code>. Permission, CSRF, the transaction and auditing are the action's own, and a caller who may not run the action does not see its form. A form schema cannot use the field names <code>csrf</code>, <code>_confirm</code>, <code>_confirmed</code>, <code>_form</code>, <code>_label</code> or <code>_tone</code>. Input that does not validate, or a <code>FormError</code> from the handler, shows the form again with what was typed.</p>
 <h3 id="choices-from-a-loader">Choices from a loader<a class="headerlink" href="#choices-from-a-loader" title="Permanent link">&para;</a></h3>
 <p><code>admin.Choices(loader)</code> turns a <code>str</code>, <code>int</code> or <code>UUID</code> field of a form schema into a select. <code>async loader(principal)</code> returns <code>(value, label)</code> pairs:</p>
+<!-- doctest: skip reason="fragment: Caller is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">load_plans</span><span class="p">(</span><span class="n">principal</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">UUID</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
     <span class="k">return</span> <span class="p">[(</span><span class="n">plan</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">plan</span><span class="o">.</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">plan</span> <span class="ow">in</span> <span class="k">await</span> <span class="n">Plan</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">active</span><span class="o">=</span><span class="kc">True</span><span class="p">)]</span>
 </code></pre></div>
 <p>The loader runs each time the form is shown and again when it is submitted: a value it does not return for that caller is refused. It may return at most 500 pairs; more is an error. It works in page forms and action forms.</p>
 <h2 id="upload-a-file">Upload a file<a class="headerlink" href="#upload-a-file" title="Permanent link">&para;</a></h2>
 <p>An action takes a file as a parameter of its handler, annotated <code>Annotated[UploadedFile, admin.File(...)]</code>. The parameter's name is the name of the form field:</p>
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">admin</span>
@@ -1583,6 +1612,7 @@ neither counts a row the caller may not see:</p>
 </ul>
 <h2 id="export-files-download">Export files (<code>Download</code>)<a class="headerlink" href="#export-files-download" title="Permanent link">&para;</a></h2>
 <p>A <code>GET</code> (or <code>POST</code>) page can return <code>Download(content, filename, media_type="text/csv; charset=utf-8")</code> to serve an attachment behind the same admin session, multi-permission checks, and security headers:</p>
+<!-- doctest: skip reason="fragment: site is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">io</span>
 
@@ -1611,6 +1641,7 @@ neither counts a row the caller may not see:</p>
 <p>For larger exports, return <code>admin.StreamDownload(chunks, filename, media_type="text/csv; charset=utf-8")</code> where <code>chunks</code> is an <code>AsyncIterable[bytes | str]</code>; it applies the same filename, media-type and security-header checks and streams via <code>Stream</code>. Use <code>admin.spreadsheet_text(value)</code> to prefix values starting with <code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>, tab, carriage return or their full-width forms with <code>'</code>.</p>
 <h2 id="edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)<a class="headerlink" href="#edit-child-rows-on-the-parents-page-inlines" title="Permanent link">&para;</a></h2>
 <p><code>inlines</code> puts a model's child rows inside its form, saved in the same transaction:</p>
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">MembershipAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Membership</span><span class="p">]):</span>
     <span class="n">columns</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"role"</span><span class="p">,)</span>
 
@@ -1626,9 +1657,11 @@ neither counts a row the caller may not see:</p>
 <li>its <code>check</code> and <code>save</code> run for each row, and <code>assign</code>, <code>readonly</code> and <code>exclude</code> apply.</li>
 </ul>
 <p>The foreign key to the parent is set by the admin and is never read from the form; a row that <code>assign</code> or <code>save</code> would put under another parent is refused. On the add page, <code>check</code> runs for the new rows once the parent has its key, still in the same transaction. Pass <code>fk="column"</code> when the child has several foreign keys to the parent:</p>
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">admin</span><span class="o">.</span><span class="n">Inline</span><span class="p">(</span><span class="n">Review</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="p">(</span><span class="s2">"body"</span><span class="p">,),</span> <span class="n">fk</span><span class="o">=</span><span class="s2">"author_id"</span><span class="p">)</span>
 </code></pre></div>
 <p>One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows (<code>limit=50</code>, configurable from <code>1</code> to <code>50</code>); edit the others on the child model's own list. Pass <code>readonly=True</code> to view child rows on the parent's edit page without edit inputs, blank add rows, delete checkboxes or hidden row keys (forged inline fields on a <code>POST</code> are refused, and a read-only inline is omitted on the add page):</p>
+<!-- doctest: skip reason="fragment: AccessLog is a child model defined in the project" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">admin</span><span class="o">.</span><span class="n">Inline</span><span class="p">(</span><span class="n">AccessLog</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="p">(</span><span class="s2">"ip_address"</span><span class="p">,</span> <span class="s2">"created_at"</span><span class="p">),</span> <span class="n">readonly</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
 </code></pre></div>
 <p>Inlines do not nest, and <code>fields</code> takes the child's own columns, without its primary key or many-to-many fields.</p>
@@ -2014,7 +2047,7 @@ neither counts a row the caller may not see:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>26 min read</span>
           </p>
           
@@ -668,6 +676,7 @@ allow: GET
 </code></pre></div>
 <h2 id="read-with-a-body-httpquery">Read with a body: <code>@http.query</code><a class="headerlink" href="#read-with-a-body-httpquery" title="Permanent link">&para;</a></h2>
 <p><code>QUERY</code> is the HTTP method for a read whose input does not fit a query string: it is safe and idempotent like <code>GET</code>, and carries a body like <code>POST</code>.</p>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">InvoiceSearch</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">text</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">40</span><span class="p">)]</span>
@@ -690,6 +699,7 @@ allow: GET
 </ul>
 <h2 id="bind-request-values">Bind request values<a class="headerlink" href="#bind-request-values" title="Permanent link">&para;</a></h2>
 <p>Typed path parameters come from the path, query parameters from the query string, and a body parameter from the request body. Declare <code>request: Request</code> as the first parameter when you need headers, cookies or raw request data; it is injected only when that parameter is annotated.</p>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">InvoiceLabel</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span>
@@ -705,6 +715,7 @@ allow: GET
 <p>Return a <code>Schema</code> built from the row: <code>InvoiceOut.from_model(row)</code> or <code>InvoiceOut.from_models(rows)</code> (<a href="../model-schemas/">model schemas</a>). A returned <code>dict</code> or <code>Model</code> where a <code>Schema</code> is declared is a <code>500 internal_error</code> (<a href="#the-response-is-checked-against-the-annotation">the response check</a>). Use a wrapper <code>Schema</code> for a discriminated response union too; bare union return annotations are rejected by OpenAPI generation.</p>
 <h2 id="query-strings-as-a-schema">Query strings as a Schema<a class="headerlink" href="#query-strings-as-a-schema" title="Permanent link">&para;</a></h2>
 <p><code>Query[...]</code> reads a whole query string into a <code>Schema</code>, for any method:</p>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">InvoiceFilter</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">paid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
@@ -719,6 +730,7 @@ allow: GET
 <p>Text is converted to the <code>int</code>, <code>float</code> and <code>bool</code> the <code>Schema</code> declares before the strict validation (a repeated key fills a <code>list</code> field, a single one still does). A value that does not convert, a repeated key for a scalar, a missing required field and an unknown key (by default) are <code>422</code> errors, reported with the parameter name as prefix. The <code>Schema</code> owns the whole query string, so the action takes no other query or page parameters, at most one <code>Query[...]</code>, and it cannot be a path parameter. OpenAPI lists one query parameter per field.</p>
 <h2 id="optional-and-constrained-query-parameters">Optional and constrained query parameters<a class="headerlink" href="#optional-and-constrained-query-parameters" title="Permanent link">&para;</a></h2>
 <p>A query parameter is <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code> or <code>UUID</code>. A default makes it optional, and <code>| None = None</code> says that it may be absent. <code>Field(...)</code> in <code>Annotated</code> adds constraints and documentation:</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/lookup"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lookup_invoices</span><span class="p">(</span>
@@ -745,6 +757,7 @@ allow: GET
 </ul>
 <h3 id="read-loose-query-parameters">Read loose query parameters<a class="headerlink" href="#read-loose-query-parameters" title="Permanent link">&para;</a></h3>
 <p>Query parameters are strict by default: <code>?limit=+5</code> and <code>?paid=yes</code> are <code>422</code>. <code>query_coerce=Coerce.LAX</code> (<code>from hinoki.schema import Coerce</code>) reads the bare <code>int</code>, <code>float</code>, <code>bool</code> and <code>UUID</code> query parameters of an action with the rules of a <a href="../schema-validation/#read-loose-input-coercelax">lax <code>Schema</code></a>. A <code>RouteGroup</code>, an <code>API</code> class and <code>Hinoki(...)</code> take the option too; the nearest scope wins (route, then group or class, then application), and <code>query_coerce=Coerce.STRICT</code> on an action keeps it strict inside a lax group.</p>
+<!-- doctest: skip reason="fragment: continues notes/apps/billing/api.py, where invoices is defined" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/legacy"</span><span class="p">,</span> <span class="n">query_coerce</span><span class="o">=</span><span class="n">Coerce</span><span class="o">.</span><span class="n">LAX</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">legacy_invoices</span><span class="p">(</span>
@@ -782,6 +795,7 @@ allow: GET
 <p>Anything else is refused as in strict mode, with the same problem: <code>5.0</code>, <code>1_000</code> and <code>0x1</code> for an <code>int</code>, <code>2</code> for a <code>bool</code>, <code>nan</code> and <code>inf</code> for a <code>float</code>. <code>Field(...)</code> constraints run on the converted value. <code>str</code> parameters, path parameters and <code>Query[...]</code> schemas (which follow their own <code>Schema</code> config) are not affected. On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a> a lax action is served by the Python pipeline (<code>hinoki routes --lanes</code> shows <code>lax_query_parameter</code>).</p>
 <h3 id="refuse-specific-query-keys">Refuse specific query keys<a class="headerlink" href="#refuse-specific-query-keys" title="Permanent link">&para;</a></h3>
 <p>Unknown query keys are ignored, except the ones named in <code>forbidden_query=</code>: each one present answers <code>422 validation_error</code> with an <code>extra_forbidden</code> problem under its name. A <code>RouteGroup</code> or an <code>API</code> class takes the option too, and an action adds its own names to theirs.</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/open"</span><span class="p">,</span> <span class="n">forbidden_query</span><span class="o">=</span><span class="p">(</span><span class="s2">"page"</span><span class="p">,))</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">open_invoices</span><span class="p">(</span><span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">InvoiceOut</span><span class="p">]:</span>
@@ -790,6 +804,7 @@ allow: GET
 <p><code>?page=2</code> is a <code>422</code> whose detail is <code>{"path": "page", "code": "extra_forbidden", "message": "Extra inputs are not permitted"}</code>; <code>?other=1</code> is still ignored. A name the action reads itself (a query parameter, a field or alias of its <code>Query[...]</code>, a pagination or <code>FilterSet</code> parameter), including one inherited from the group or class, raises <code>RegistrationError</code> when the routes are bound. On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a> such a route is served by the Python pipeline (<code>lane_reason</code> <code>forbidden_query</code>).</p>
 <h2 id="form-bodies">Form bodies<a class="headerlink" href="#form-bodies" title="Permanent link">&para;</a></h2>
 <p>A plain <code>Schema</code> parameter is a strict JSON body. Wrap it in <code>Form[...]</code> to read the same <code>Schema</code> from a form, whose values are all text:</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="nd">@invoices</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/import"</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="mi">201</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">import_invoice</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">Form</span><span class="p">[</span><span class="n">InvoiceIn</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">InvoiceOut</span><span class="p">:</span>
@@ -798,6 +813,7 @@ allow: GET
 <p>Before validation, text is converted to the <code>int</code>, <code>float</code> and <code>bool</code> the <code>Schema</code> declares (and a lone value of a <code>list</code> field becomes a one-item list); <code>Schema</code> and JSON stay strict. A value that does not convert, or several values for a scalar, fails with the normal <code>422</code> type error. Empty text is not turned into <code>None</code>, and nested <code>Schema</code> fields are not read from form keys. An action with a <code>Form[...]</code> parameter and no <code>parsers=</code> uses <code>FormParser</code> (add <code>MultiPartParser()</code> explicitly for multipart text fields). <code>Form[...]</code> is valid only for the <code>Schema</code> body of a POST, PUT, PATCH or QUERY action, takes only form parsers (a JSON body needs a plain <code>Schema</code> parameter, so one cannot be coerced by mistake), and appears in OpenAPI as <code>application/x-www-form-urlencoded</code>.</p>
 <h2 id="xml-bodies">XML bodies<a class="headerlink" href="#xml-bodies" title="Permanent link">&para;</a></h2>
 <p><code>XML[...]</code> reads a <code>Schema</code> from an <code>application/xml</code> body: the elements under the root become the fields, text is converted to the declared <code>int</code>, <code>float</code> and <code>bool</code>, and the strict validation follows.</p>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Line</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">sku</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">40</span><span class="p">)]</span>
@@ -817,6 +833,7 @@ allow: GET
 <p>A repeated element is a list (a single one still fills a <code>list</code> field), nested elements fill nested <code>Schema</code> fields, and an empty element is <code>None</code>. Attributes are not read and namespace prefixes are dropped (<code>&lt;a:x&gt;</code> and <code>&lt;b:x&gt;</code> are both <code>x</code>). Malformed XML, a DTD, a custom entity, mixed text and child elements, a character XML 1.0 forbids (a control character other than tab, carriage return and line feed, written directly or as <code>&amp;#1;</code>), an <code>encoding</code> declaration other than UTF-8, or exceeding <code>XMLParser(max_depth=..., max_elements=...)</code> is <code>400 invalid_xml</code>. <code>max_depth</code> defaults to 32 and may be raised to at most 1000 (<code>hinoki.parsers.MAX_XML_DEPTH</code>); a larger value raises <code>ValueError</code> when the parser is created. As with <code>Form[...]</code>, the action takes only <code>XMLParser</code> (selected when <code>parsers=</code> is omitted), and the OpenAPI document lists <code>application/xml</code>.</p>
 <h2 id="upload-files">Upload files<a class="headerlink" href="#upload-files" title="Permanent link">&para;</a></h2>
 <p>Bind a file by the multipart field name. An action that declares a file parameter and no <code>parsers=</code> gets <code>MultiPartParser()</code> automatically, with its default limits, unless the application's <code>parsers=</code> include one; pass <code>parsers=[MultiPartParser(...)]</code> to change them. <code>UploadedFile</code> contains the client filename, claimed content type and in-memory <code>bytes</code>; it does not save files or validate their content.</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="nd">@invoices</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
     <span class="s2">"/</span><span class="si">{invoice_id}</span><span class="s2">/attachments"</span><span class="p">,</span>
@@ -835,6 +852,7 @@ allow: GET
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">attach_scans</span><span class="p">(</span><span class="n">invoice_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">scans</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">UploadedFile</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Attached</span><span class="p">:</span> <span class="o">...</span>
 </code></pre></div>
 <p><code>UploadedFile</code> requires exactly one part with that name. <code>list[UploadedFile]</code> requires at least one and keeps repeated parts in order. To make a single file optional, write <code>file: UploadedFile | None = None</code>. Declare the text fields next to the files as a <code>Form[Schema]</code> parameter; they are converted and validated like any form body (a failure is <code>422</code> with the parameter's path, such as <code>meta.pages</code>). A plain JSON <code>Schema</code> body cannot be combined with files and is refused at registration. Use <code>request.POST</code> for undeclared text fields or <code>request.FILES</code> when names or repetitions are dynamic.</p>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <p><div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ScanMeta</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
     <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">pages</span><span class="p">:</span> <span class="nb">int</span>
@@ -856,6 +874,7 @@ allow: GET
 <p>Return a value matching the declared response type, or return <code>Response</code> (<code>from hinoki.http import Response</code>) when the handler must set a status, headers or body that a typed result cannot express, annotated as <code>InvoiceOut | Response</code>. Declare expected <code>APIError</code> subclasses in <code>errors=(...)</code>; their status, stable code and message feed the OpenAPI document and the strict test client (<a href="../errors/">errors</a>). Paginated actions are described in <a href="../pagination/">pagination</a>. <code>http.Redirect</code>, <code>http.HTML</code> and the cookie methods of <code>Response</code> are in <a href="../cookies/">cookies, redirects and HTML pages</a>; a handler may be annotated <code>-&gt; http.Redirect</code> or <code>-&gt; http.HTML</code>.</p>
 <h3 id="rate-limit-an-action">Rate limit an action<a class="headerlink" href="#rate-limit-an-action" title="Permanent link">&para;</a></h3>
 <p><code>RateLimit(limit, window)</code> admits <code>limit</code> requests per <code>window</code> seconds for one key. Its counters live in a database table that every worker and host shares, so the limit holds across workers and after a restart. A route names it with <code>rate_limit=</code>:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.ratelimit</span><span class="w"> </span><span class="kn">import</span> <span class="n">RateLimit</span>
@@ -919,6 +938,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 </table>
 <p><code>window</code> is a whole number of seconds from 1 to 86,400. Arguments are checked when the route is declared: <code>limit</code> is a whole number from 1 to 4,294,967,295 and at most one request per microsecond of the <code>window</code>, and <code>timeout</code> is from 0.001 to 5 seconds; anything else is a <code>ValueError</code>. Keys are hashed in the native core and only the digest is stored: no address, user id or custom key reaches SQL, logs or metrics. The table holds at most <code>max_rows</code> buckets (default 1,000,000) and the migration indexes its <code>state</code> column; expired rows are deleted in small batches, oldest first, while requests are counted, and once the table is full of live rows every new key of a <code>scope</code> counts in one shared overflow bucket of that <code>scope</code>, <code>unknown_factor</code> times as large, until rows expire. Keys already in the table keep their own buckets; the overflow bucket adds at most one row per <code>scope</code>, and while it is in use the <code>tenant</code> segment does not separate new keys. A flood of new keys therefore spends the overflow bucket and is refused, never admitted without a count. A key part is limited to 1,024 bytes, and an oversized one is answered <code>503</code>. One check, the wait for a connection, the sweep of expired rows and the count included, is bounded by <code>timeout</code> seconds (default 0.5, at most 5); the sweep gets at most half of it and runs before the count, so a stale "full" mark never refuses the first new key after rows expire. Hosts stamp buckets with their own clock, so keep host clocks in sync. A refusal and the unavailable and failed-open outcomes are counted in the <a href="../metrics/#what-is-exported">metrics</a>; an <code>unavailable</code> outcome also counts a key, tenant or clock function that raised.</p>
 <p>Any object with a <code>check</code> method is a policy too, when the application needs another store or rule:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.ratelimit</span><span class="w"> </span><span class="kn">import</span> <span class="n">RateLimitContext</span>
@@ -945,6 +965,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 <p>A refusal emits a <code>RateLimited</code> <a href="../events/#authentication-and-rate-limit-events">event</a> (policy class name, route template, <code>retry_after</code>; no key, caller or address) when the application has a handler for it. A handler cannot change the <code>429</code>.</p>
 <h3 id="the-response-is-checked-against-the-annotation">The response is checked against the annotation<a class="headerlink" href="#the-response-is-checked-against-the-annotation" title="Permanent link">&para;</a></h3>
 <p>Every action's return value is checked against its return annotation, and the annotation itself is checked when the app starts. There is nothing to switch on.</p>
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="nd">@invoices</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/</span><span class="si">{invoice_id}</span><span class="s2">/raw"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">raw_invoice</span><span class="p">(</span><span class="n">invoice_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">InvoiceOut</span><span class="p">:</span>
@@ -959,6 +980,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 </ul>
 <h3 id="answer-several-statuses">Answer several statuses<a class="headerlink" href="#answer-several-statuses" title="Permanent link">&para;</a></h3>
 <p>An action that answers more than one status declares the other statuses in <code>responses=</code>, each with its body <code>Schema</code> (or <code>None</code> for no body), and returns an <code>http.Answer</code> for them. <code>ResponseSpec</code> adds the headers a status sends and a description; on the declared status it may only add those, because its body is the return annotation. The annotation names <code>http.Answer</code> beside the typed result:</p>
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">ResponseSpec</span>
 
@@ -1039,7 +1061,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

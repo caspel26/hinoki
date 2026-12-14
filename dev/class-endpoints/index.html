@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="class-based-apis">Class-based APIs<a class="headerlink" href="#class-based-apis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -590,6 +598,7 @@
 </table>
 <p>A class that only puts three functions under a prefix gains nothing over a <code>RouteGroup</code>.</p>
 <h2 id="a-plain-class">A plain class<a class="headerlink" href="#a-plain-class" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/reports.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
 
@@ -613,6 +622,7 @@
 </code></pre></div>
 <p><code>path=</code> is the class prefix; each action's path is relative to it, so this action is served at <code>/billing/reports/counts</code> once <code>Reports</code> is in <code>routes.py</code>.</p>
 <p>An action whose path is <code>""</code> (or <code>"/"</code>) takes the class prefix exactly, so a single-endpoint class maps to its own path:</p>
+<!-- doctest: skip reason="fragment: API is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Logout</span><span class="p">(</span><span class="n">API</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/auth/logout"</span><span class="p">):</span>
     <span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">""</span><span class="p">)</span>  <span class="c1"># served at POST /auth/logout</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">logout</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span> <span class="o">...</span>
@@ -620,6 +630,7 @@
 <p>Outside a class or <code>RouteGroup</code>, an empty path is refused when the route is included.</p>
 <h2 id="inherit-and-override">Inherit and override<a class="headerlink" href="#inherit-and-override" title="Permanent link">&para;</a></h2>
 <p>A subclass inherits every routed method. Members are resolved by name, most derived first:</p>
+<!-- doctest: skip reason="fragment: Reports is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/reports.py (continued)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ArchiveReports</span><span class="p">(</span><span class="n">Reports</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/archive"</span><span class="p">):</span>  <span class="c1"># /archive/counts, own prefix</span>
     <span class="k">pass</span>
@@ -654,6 +665,7 @@
 <p>Include only the classes you serve. A base and a subclass with the same prefix are two copies of every inherited route, and the application refuses the second.</p>
 <h2 id="generated-crud-with-hooks">Generated CRUD with hooks<a class="headerlink" href="#generated-crud-with-hooks" title="Permanent link">&para;</a></h2>
 <p><code>@crud(...)</code> generates list and retrieve, plus the writes you give a <code>Schema</code> for, on a class whose only base is <code>API</code>. Hooks change what the generated actions do; any other decorated method is a handwritten action:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
@@ -694,6 +706,7 @@
             <span class="k">raise</span> <span class="n">InvoiceAlreadyPaid</span><span class="p">()</span>
         <span class="k">return</span> <span class="n">InvoiceOut</span><span class="o">.</span><span class="n">from_model</span><span class="p">(</span><span class="n">changed</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
 </code></pre></div>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/routes.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span>
 
@@ -734,6 +747,7 @@
 </table>
 <p>The <code>access=</code> of <code>crud(...)</code> covers generated actions only; a handwritten method states its own. <code>pay</code> changes the row only if it is still unpaid, in one statement, so two concurrent calls cannot both succeed. Hooks, <code>CrudAccess</code>, <code>owner=</code> and every keyword are in <a href="../crud/">Generate CRUD routes</a>.</p>
 <p>When a resource needs no code, <code>crud(...)</code> is a value, not a class:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/routes.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">crud</span>
 
@@ -763,6 +777,7 @@
 <p>A class that keeps the stock constructor and sets no <code>response_headers</code> is eligible for the <a href="../kiso/#the-native-handler-lane">native handler lane</a> like a function. <code>hinoki routes --lanes</code> shows the choice per route.</p>
 <h2 id="class-defaults-and-overrides">Class defaults and overrides<a class="headerlink" href="#class-defaults-and-overrides" title="Permanent link">&para;</a></h2>
 <p>A class takes the same defaults as a <a href="../function-endpoints/#group-defaults-and-overrides"><code>RouteGroup</code></a>, as keywords next to <code>path=</code>:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/invoices.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Public</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
 
@@ -875,6 +890,7 @@
 <li><strong>Let <code>crud</code> generate or omit, not compete.</strong> To write any generated action yourself, pass it in <code>omit=</code> (for example <code>omit=("list",)</code> or <code>omit=("update",)</code>), or leave <code>create=</code> / <code>update=</code> / <code>delete=True</code> out.</li>
 </ol>
 <h2 id="test-it">Test it<a class="headerlink" href="#test-it" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/invoicestest.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.billing.api</span><span class="w"> </span><span class="kn">import</span> <span class="n">Invoices</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">billing_staff</span>
@@ -972,7 +988,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/class-endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

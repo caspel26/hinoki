@@ -2,6 +2,7 @@
 
 `hinoki.admin` gives staff a list, search, create, edit, bulk actions and a dashboard for your models, behind its own sign-in page, users and per-model permissions. It ships in `hinoki-api` (no extra to install); nothing is served until you mount it with `Mount("/admin", site)`, its migrations are applied explicitly, and importing it never touches a database.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/apps/blog/adminsite.py
 from hinoki import admin
@@ -26,6 +27,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 site.register(User)  # a model with the default admin
 ```
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # blog/routes.py
 from hinoki import Includable, Mount
@@ -110,6 +112,7 @@ Usernames are stored in lower case: 1 to 150 letters, digits and `. _ @ + -`, st
 
 The sidebar and the sign-in card show a bookmark icon by default. `logo=` replaces it with another built-in icon or with an image you serve yourself:
 
+<!-- doctest: skip reason="fragment: Admin is defined outside this block" -->
 ```python
 Admin(site="Blog Studio", logo="layers")  # a built-in icon
 Admin(site="Blog Studio", logo="/static/logo.svg")  # an image from your app
@@ -206,6 +209,7 @@ class LegacyPasswordHasher(PasswordHasher):
         return stored.startswith(LEGACY) or super().needs_rehash(stored)
 ```
 
+<!-- doctest: skip reason="imports myproject, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import admin
 from hinoki.admin.users import AdminAccounts
@@ -250,6 +254,7 @@ The `Mount` prefix decides where the admin lives; links, assets and the cookie p
 
 `Admin(trailing_slash=True)` serves every admin page at its path with a trailing slash instead: the sign-in page at `/admin/login/`, the overview at `/admin/`, a list at `/admin/posts/`, a row at `/admin/posts/7/`, and pages and actions you add the same way. Canonical trailing-slash paths answer directly with no redirect. A `GET` (or `HEAD` when enabled) to a slashless admin path such as `/admin` or `/admin/login` answers `308 Permanent Redirect` to the matching trailing-slash URL, preserving query parameters; `POST` to a slashless path answers `405`. This works both standalone and under `Mount("/admin", site)` (a `Mount` prefix itself never ends with `/`). Links, form targets, `Location` headers and `site.url(...)` end with `/`; the stylesheet and other files under `/admin/static/` keep their file paths, and the cookie path stays `/admin`. The option is off by default:
 
+<!-- doctest: skip reason="needs admin.secret in the settings" -->
 ```python
 from hinoki import Hinoki, Mount, admin
 
@@ -259,6 +264,7 @@ app = Hinoki(include=[Mount("/admin", site)])
 
 By default `Admin(implicit_head=None)` inherits implicit `HEAD` from any enclosing `Mount` and from `Hinoki`. When an application sets `Hinoki(implicit_head=False)`, `HEAD /admin/login` answers `405` unless you opt the admin back in; opting the admin in stays scoped to the admin and does not enable implicit `HEAD` for other routes on the app:
 
+<!-- doctest: skip reason="needs admin.secret in the settings" -->
 ```python
 from hinoki import Hinoki, Mount, admin
 

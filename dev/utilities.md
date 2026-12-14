@@ -66,6 +66,7 @@ process can use different timezones; there is no `Hinoki(timezone=...)`.
 
 ## Model update timestamps
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 @db.timestamps()

@@ -78,6 +78,7 @@ from hinoki.schema import Coerce
 
 `QUERY` is the HTTP method for a read whose input does not fit a query string: it is safe and idempotent like `GET`, and carries a body like `POST`.
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 class InvoiceSearch(Schema):
@@ -105,6 +106,7 @@ curl -X QUERY http://127.0.0.1:8000/billing/invoices/search -H 'content-type: ap
 
 Typed path parameters come from the path, query parameters from the query string, and a body parameter from the request body. Declare `request: Request` as the first parameter when you need headers, cookies or raw request data; it is injected only when that parameter is annotated.
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 class InvoiceLabel(Schema):
@@ -126,6 +128,7 @@ Return a `Schema` built from the row: `InvoiceOut.from_model(row)` or `InvoiceOu
 
 `Query[...]` reads a whole query string into a `Schema`, for any method:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 class InvoiceFilter(Schema):
@@ -145,6 +148,7 @@ Text is converted to the `int`, `float` and `bool` the `Schema` declares before 
 
 A query parameter is `str`, `int`, `float`, `bool` or `UUID`. A default makes it optional, and `| None = None` says that it may be absent. `Field(...)` in `Annotated` adds constraints and documentation:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/lookup")
@@ -175,6 +179,7 @@ async def lookup_invoices(
 
 Query parameters are strict by default: `?limit=+5` and `?paid=yes` are `422`. `query_coerce=Coerce.LAX` (`from hinoki.schema import Coerce`) reads the bare `int`, `float`, `bool` and `UUID` query parameters of an action with the rules of a [lax `Schema`](https://hinoki.caspel.dev/dev/schema-validation.md#read-loose-input-coercelax). A `RouteGroup`, an `API` class and `Hinoki(...)` take the option too; the nearest scope wins (route, then group or class, then application), and `query_coerce=Coerce.STRICT` on an action keeps it strict inside a lax group.
 
+<!-- doctest: skip reason="fragment: continues notes/apps/billing/api.py, where invoices is defined" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/legacy", query_coerce=Coerce.LAX)
@@ -198,6 +203,7 @@ Anything else is refused as in strict mode, with the same problem: `5.0`, `1_000
 
 Unknown query keys are ignored, except the ones named in `forbidden_query=`: each one present answers `422 validation_error` with an `extra_forbidden` problem under its name. A `RouteGroup` or an `API` class takes the option too, and an action adds its own names to theirs.
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/open", forbidden_query=("page",))
@@ -211,6 +217,7 @@ async def open_invoices(limit: int = 20) -> list[InvoiceOut]:
 
 A plain `Schema` parameter is a strict JSON body. Wrap it in `Form[...]` to read the same `Schema` from a form, whose values are all text:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.post("/import", status=201)
@@ -224,6 +231,7 @@ Before validation, text is converted to the `int`, `float` and `bool` the `Schem
 
 `XML[...]` reads a `Schema` from an `application/xml` body: the elements under the root become the fields, text is converted to the declared `int`, `float` and `bool`, and the strict validation follows.
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 class Line(Schema):
@@ -248,6 +256,7 @@ A repeated element is a list (a single one still fills a `list` field), nested e
 
 Bind a file by the multipart field name. An action that declares a file parameter and no `parsers=` gets `MultiPartParser()` automatically, with its default limits, unless the application's `parsers=` include one; pass `parsers=[MultiPartParser(...)]` to change them. `UploadedFile` contains the client filename, claimed content type and in-memory `bytes`; it does not save files or validate their content.
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.post(
@@ -269,6 +278,7 @@ async def attach_scans(invoice_id: UUID, scans: list[UploadedFile]) -> Attached:
 
 `UploadedFile` requires exactly one part with that name. `list[UploadedFile]` requires at least one and keeps repeated parts in order. To make a single file optional, write `file: UploadedFile | None = None`. Declare the text fields next to the files as a `Form[Schema]` parameter; they are converted and validated like any form body (a failure is `422` with the parameter's path, such as `meta.pages`). A plain JSON `Schema` body cannot be combined with files and is refused at registration. Use `request.POST` for undeclared text fields or `request.FILES` when names or repetitions are dynamic.
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 class ScanMeta(Schema):
     title: str
@@ -296,6 +306,7 @@ Return a value matching the declared response type, or return `Response` (`from 
 
 `RateLimit(limit, window)` admits `limit` requests per `window` seconds for one key. Its counters live in a database table that every worker and host shares, so the limit holds across workers and after a restart. A route names it with `rate_limit=`:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/accounts/api.py
 from hinoki import http
@@ -333,6 +344,7 @@ The algorithm is a cell rate (GCRA): a burst of `limit` is admitted at once, the
 
 Any object with a `check` method is a policy too, when the application needs another store or rule:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/accounts/api.py
 from hinoki import errors, http
@@ -370,6 +382,7 @@ A refusal emits a `RateLimited` [event](https://hinoki.caspel.dev/dev/events.md#
 
 Every action's return value is checked against its return annotation, and the annotation itself is checked when the app starts. There is nothing to switch on.
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 @invoices.get("/{invoice_id}/raw")
@@ -387,6 +400,7 @@ async def raw_invoice(invoice_id: UUID) -> InvoiceOut:
 
 An action that answers more than one status declares the other statuses in `responses=`, each with its body `Schema` (or `None` for no body), and returns an `http.Answer` for them. `ResponseSpec` adds the headers a status sends and a description; on the declared status it may only add those, because its body is the return annotation. The annotation names `http.Answer` beside the typed result:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py (continued)
 from hinoki.http import ResponseSpec

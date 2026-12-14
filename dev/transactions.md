@@ -5,6 +5,7 @@ opens for the request and commits only after the handler returns and the
 response body is encoded and rendered. Set it once on a `RouteGroup` and every
 write method of the group is atomic:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from uuid import UUID
@@ -86,6 +87,7 @@ A temporary exception goes in `hinoki-rules.toml` instead ([waivers](https://hin
 
 `db.atomic` (`from hinoki import db`) opens the same kind of scope in your own code, on the database that is current for the task: the one a request makes active, or the one set with `hinoki.orm.use_database(...)`. Use it as a block:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/operations.py
 from hinoki import db
@@ -102,6 +104,7 @@ async def mark_paid(invoice: Invoice) -> None:
 
 or as a decorator on an `async def`, with or without parentheses:
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py
 @db.atomic
@@ -118,6 +121,7 @@ Each call of a decorated function opens its own scope: returning commits, an exc
 
 In a sync handler, hook or helper, use the same API without `await`: `with db.atomic():` as a block, or `@db.atomic` on a plain `def`. The sync model methods (`create`, `update`, `bulk_create`, ...) inside it run in the same transaction:
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py
 @db.atomic
@@ -139,6 +143,7 @@ The sync forms work on a worker thread served by Hinoki or inside [`app.blocking
 
 A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from `atomic=True`, `async with`, or a decorated function. An exception inside the inner scope rolls back only that savepoint; the outer transaction continues and commits when it ends. A decorated function called from an `atomic=True` action therefore joins the request's transaction as a savepoint rather than committing on its own.
 
+<!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py
 async def create_with_discount(data: InvoiceIn, coupon_id: UUID) -> Invoice:
@@ -166,6 +171,7 @@ On the native server lane, a handler is still Python code: Rust calls the Python
 Inside a transaction, `QuerySet.for_update()` locks the rows a read returns until
 it ends, and `F` expressions update a column without reading it first:
 
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 ```python
 # inside an async operation
 async with db.atomic():
@@ -181,6 +187,7 @@ on. See [lock rows](https://hinoki.caspel.dev/dev/queries.md#lock-rows) and
 
 A raised `APIError` rolls the transaction back. When some writes must survive the error, such as deleting an expired session and then answering `401`, raise the error with `commit=True`. The transaction commits, the `after_commit` callbacks run, and the error is answered as usual (and sent to `error_formatter`):
 
+<!-- doctest: skip reason="fragment: VerifyIn is defined outside this block" -->
 ```python
 # notes/apps/auth/api.py
 from hinoki import errors, http
@@ -215,6 +222,7 @@ Set `commit = True` on the class to always commit. Rules:
 
 `Database.after_commit(callback)` (for example `current_database().after_commit(...)`) registers a sync or async callable without arguments to run after the outermost transaction commits, which is where email, queue publishing and cache invalidation belong. Callbacks run in registration order; a rollback of the transaction, or of the savepoint scope that registered them, drops them, and an exception in one is logged without undoing the commit. Calling it outside a transaction raises `DatabaseError`. Model hooks register through `self.after_commit(callback)`; see [lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md).
 
+<!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 ```python
 # notes/apps/billing/operations.py
 from hinoki.orm import current_database
@@ -233,6 +241,7 @@ A callback failure is logged and never reported to the client: the commit has al
 
 Pass `on_error=` (a sync or async callable taking `BaseException`) to observe or record a post-commit failure — for example incrementing a metric or alerting — in addition to logging it:
 
+<!-- doctest: skip reason="fragment: current_database is defined outside this block" -->
 ```python
 current_database().after_commit(
     lambda: publish("invoice.issued", invoice.id),

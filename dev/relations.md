@@ -53,6 +53,7 @@ first, or register an error handler for it.
 Text such as `on_delete="cascade"`, and `SET_NULL` on a non-nullable field, are
 refused with `RegistrationError` at import:
 
+<!-- doctest: continue -->
 ```python
 # notes/apps/billing/models.py (continued)
 @db.indexed("invoice_id")
@@ -70,6 +71,7 @@ database enforces it.
 
 A schema created by another framework (a Django PostgreSQL database, for example) often holds foreign keys with no `ON DELETE` rule, so the database refuses to delete a parent that still has children. `foreign_key(..., enforce="python")` keeps the rule in Python instead:
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class Device(Model, table="devices"):
@@ -95,6 +97,7 @@ async def remove_user(user_id: int) -> None:
 
 ## Load related rows
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # inside an async operation
 invoices = await Invoice.all().select_related("customer")
@@ -124,6 +127,7 @@ query again.
 
 A one-to-one relation is a foreign key with `unique=True`:
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class BillingProfile(Model):
@@ -151,6 +155,7 @@ migration on PostgreSQL, MySQL and MariaDB.
 Declare the relation on a model; Hinoki generates and migrates the bridge table
 (`<owner table>_<name>`, one column per side, a composite unique constraint).
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 class Tag(Model):
     id: UUID = pk(default_factory=uuid4)
@@ -165,6 +170,7 @@ class Post(Model):
     )
 ```
 
+<!-- doctest: skip reason="fragment: post is defined outside this block" -->
 ```python
 # inside an async operation
 await post.tags.aadd(red, blue)  # idempotent
@@ -225,6 +231,7 @@ association model with extra columns stays available as in earlier releases
 
 ### An association model with its own columns
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class Tag(Model):
@@ -248,6 +255,7 @@ class InvoiceTag(Model):
 The composite unique constraint stops duplicate pairs and indexes `invoice_id`;
 `@db.indexed("tag_id")` indexes the other side. Link and read:
 
+<!-- doctest: skip reason="fragment: Tag is defined outside this block" -->
 ```python
 # inside an async operation
 tag = await Tag.acreate(name="priority")
@@ -267,6 +275,7 @@ A foreign key in an [abstract model or mixin](https://hinoki.caspel.dev/dev/mode
 is registered once per table model that inherits it. Give the reverse relation
 a per-model name with the `{model}` placeholder (the class name in lower case):
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class CustomerOwned(Model, abstract=True):

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -998,6 +1006,12 @@
 <p><strong>MCP for agents</strong>: <code>hinoki mcp</code> describes a project to a coding agent and runs requests against it only with <code>--scenarios</code>; <code>expose_as_mcp()</code> serves selected actions as tools to a remote MCP client; <code>hinoki skills</code> writes optional agent skills, and the generated <code>AGENTS.md</code> points at the docs' <code>llms.txt</code>.</p>
 <blockquote>
 <p><code>python/hinoki/ai/</code>, <code>docs/dev-mcp.md</code>, <code>docs/app-mcp.md</code>, <code>docs/ai-workflow.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Debug and contract tools</strong>: <code>hinoki explain</code> and <code>hinoki.journal</code> (an opt-in, bounded request journal for the test clients) explain a request or an error code and write a request as a pytest case with <code>--as-test</code>; <code>hinoki diff-contract</code> compares two OpenAPI documents and optionally live GET answers, with an allowlist and a nonzero exit on unapproved differences; <code>hinoki check --suggest</code> prints the mechanical fixes as a unified diff and <code>--fix</code> applies them; the development MCP server adds <code>run_check</code>, <code>run_doctor</code> and, with <code>hinoki mcp --tests</code>, <code>run_tests</code>, which return only failures; the Python examples in <code>docs/</code> run as tests.</p>
+<blockquote>
+<p><code>python/hinoki/journal.py</code>, <code>python/hinoki/cli/explain.py</code>, <code>python/hinoki/cli/diffcontract.py</code>, <code>python/hinoki/cli/checkfix.py</code>, <code>docs/explain.md</code>, <code>docs/diff-contract.md</code></p>
 </blockquote>
 </li>
 </ul>

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="protect-endpoints-with-authentication-and-access">Protect endpoints with authentication and access<a class="headerlink" href="#protect-endpoints-with-authentication-and-access" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>22 min read</span>
           </p>
           
@@ -567,6 +575,7 @@
 <p>Every endpoint is public until you attach an <code>Access</code> policy. A policy pairs an
 authentication provider (how a request proves who it is) with the permissions an
 action needs. Write both once and name the policy on each private action.</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/security.py</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
 
@@ -644,6 +653,7 @@ limits listed under <a href="../kiso/#the-native-handler-lane">guards that need 
 <h2 id="attach-a-policy">Attach a policy<a class="headerlink" href="#attach-a-policy" title="Permanent link">&para;</a></h2>
 <p>Name the policy with <code>access=</code> on the HTTP decorator and annotate a
 <code>Caller[User]</code> parameter to receive the authenticated caller:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/drafts.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">http</span>
 
@@ -763,6 +773,7 @@ is used, and a hasher that is garbage-collected shuts them down.</p>
             <span class="n">hasher</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 </code></pre></div>
 <p>Inject <code>PasswordService</code> into handlers (see <a href="../modules/">Application modules</a>):</p>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change_password</span><span class="p">(</span><span class="n">new_password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">passwords</span><span class="p">:</span> <span class="n">PasswordService</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
     <span class="k">return</span> <span class="k">await</span> <span class="n">passwords</span><span class="o">.</span><span class="n">hasher</span><span class="o">.</span><span class="n">ahash</span><span class="p">(</span><span class="n">new_password</span><span class="p">)</span>
 
@@ -1046,6 +1057,7 @@ both servers, including on Kiso's native lane; Rust still verifies the signature
 <p>Replace the source with one that uses <code>HTTPClient.fake</code>, and sign test tokens
 with an <code>EdDSA</code> key whose public JWK the fake publishes. Replacing the client in
 <code>ClientsModule</code> alone is not enough: the source holds its own reference.</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes_tests/sso_test.py</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
 
@@ -1168,6 +1180,7 @@ that lacks the permission it is <code>403</code>.</p>
 </ul>
 <h3 id="combine-providers-with-anyof">Combine providers with <code>AnyOf</code><a class="headerlink" href="#combine-providers-with-anyof" title="Permanent link">&para;</a></h3>
 <p><code>AnyOf</code> composes providers for one action without writing the loop yourself:</p>
+<!-- doctest: skip reason="fragment: HeaderToken is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Access</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">AnyOf</span>
 
@@ -1175,6 +1188,7 @@ that lacks the permission it is <code>403</code>.</p>
 <span class="n">user_access</span> <span class="o">=</span> <span class="n">Access</span><span class="p">(</span><span class="n">auth</span><span class="o">=</span><span class="n">user_auth</span><span class="p">,</span> <span class="n">permissions</span><span class="o">=</span><span class="p">[</span><span class="s2">"posts:read"</span><span class="p">])</span>
 </code></pre></div>
 <p>A list (or tuple) of providers as <code>auth</code> is shorthand for <code>AnyOf</code> with its default options. Write <code>AnyOf</code> when you need <code>challenge</code> or <code>on_invalid</code>, or want to name the combination and reuse it:</p>
+<!-- doctest: skip reason="fragment: Access is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">user_access</span> <span class="o">=</span> <span class="n">Access</span><span class="p">(</span><span class="n">auth</span><span class="o">=</span><span class="p">[</span><span class="n">HeaderToken</span><span class="p">(),</span> <span class="n">AccessToken</span><span class="p">(),</span> <span class="n">CookieSession</span><span class="p">()])</span>
 </code></pre></div>
 <ul>
@@ -1211,7 +1225,7 @@ that lacks the permission it is <code>403</code>.</p>
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
-        <a class="pager__link pager__link--prev" href="../parity/"><small>Previous</small><span>Compare two servers</span></a>
+        <a class="pager__link pager__link--prev" href="../explain/"><small>Previous</small><span>Explain and replay a request</span></a>
         <a class="pager__link pager__link--next" href="../user-resolution/"><small>Next</small><span>Load your application's user</span></a>
       </nav>
     </main>
@@ -1238,7 +1252,7 @@ that lacks the permission it is <code>403</code>.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 22:49:35 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/authentication.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

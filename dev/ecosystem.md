@@ -18,6 +18,7 @@ Hinoki has its own `Schema` and `Model` classes. It does not accept Pydantic, SQ
 
 Anything that works on plain Python data works with Hinoki. `Schema.to_dict()` and `Schema.dump()` return plain data, and a `Schema` is built from plain values:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/quotes/api.py
 from hinoki import Schema, http

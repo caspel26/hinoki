@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="w3c-tracing">W3C tracing<a class="headerlink" href="#w3c-tracing" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:51:07 UTC">December 6, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>1 min read</span>
           </p>
           
@@ -591,13 +599,13 @@ tests) to buffer completed spans without blocking request handling:</p>
 <span class="p">)</span>
 
 
-<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/ping"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">Public</span><span class="p">(</span><span class="s2">"health"</span><span class="p">))</span>
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/ping"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">Public</span><span class="p">(</span><span class="s2">"liveness probe"</span><span class="p">))</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">ping</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
     <span class="n">trace</span> <span class="o">=</span> <span class="n">current_trace</span><span class="p">()</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">"trace_id"</span><span class="p">:</span> <span class="n">trace</span><span class="o">.</span><span class="n">trace_id</span> <span class="k">if</span> <span class="n">trace</span> <span class="k">else</span> <span class="s2">""</span><span class="p">}</span>
 
 
-<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">routes</span><span class="o">=</span><span class="p">[</span><span class="n">ping</span><span class="p">],</span> <span class="n">modules</span><span class="o">=</span><span class="p">[</span><span class="n">tracing</span><span class="p">])</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">ping</span><span class="p">],</span> <span class="n">modules</span><span class="o">=</span><span class="p">[</span><span class="n">tracing</span><span class="p">])</span>
 </code></pre></div>
 <ul>
 <li><strong>Server spans</strong>: recorded by the request pipeline with method, route, status
@@ -638,7 +646,7 @@ tests) to buffer completed spans without blocking request handling:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:51:07 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tracing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

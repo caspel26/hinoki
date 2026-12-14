@@ -2,6 +2,7 @@
 
 `crud(...)` generates model-backed routes: list and retrieve always, create, update and delete when you ask for them. Use it as a value in `routes.py` for plain CRUD, or apply it to an `API` class to add hooks and handwritten actions ([class-based APIs](https://hinoki.caspel.dev/dev/class-endpoints.md)). For public signatures and option details, see the [generated CRUD API reference](https://hinoki.caspel.dev/dev/reference/crud.md).
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable, crud
@@ -24,6 +25,7 @@ routes: list[Includable] = [
 ]
 ```
 
+<!-- doctest: skip reason="fragment: derive is defined outside this block" -->
 ```python
 # notes/apps/billing/schemas.py (continued)
 @derive(Invoice, only=("reference", "paid"), partial=True)
@@ -46,6 +48,7 @@ Writes run in a transaction. `pagination=` selects the pagination policy of the 
 
 `access=` takes one `Access`, which protects **every** generated action including reads, or `CrudAccess` to set actions apart. An action without its own entry uses `default`; `None` means public:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py (variant)
 from hinoki.resources import CrudAccess
@@ -61,6 +64,7 @@ Here list and retrieve are public, create and update need `billing_staff`, delet
 
 Rules see a generated action under the module that declares the `crud(...)` value: the value in `notes/apps/billing/routes.py` produces `notes.apps.billing.routes.InvoiceCrud.list`, `.retrieve`, `.create`, `.update` and `.delete`, and the class form uses its class (`notes.apps.billing.api.Invoices.list`). So the scaffold's `match="notes.*"` rules check them, and a public list goes in `except_` like any other action:
 
+<!-- doctest: skip reason="fragment: Actions is defined outside this block" -->
 ```python
 Actions.require_access(
     match="notes.*",
@@ -97,6 +101,7 @@ class InvoiceFilters(FilterSet):
     ordering = ("issued", "reference")
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import crud
@@ -135,6 +140,7 @@ The list applies, in this order: `get_queryset(principal)` (tenant and visibilit
 
 `filter_queryset(self, query, params, principal)` is an optional hook of the class form; `params` is the `InvoiceFilters` instance (`params.paid`, `params.status` as a list, `params.issued` as `Bounds(from_, to)`, `params.search_term`, `params.is_null("discount")`, each `None` when the client did not send it):
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py
 from typing import Any
@@ -185,6 +191,7 @@ A custom `to_schema` hook may supply fields that are not model columns.
 | `change(item, scoped_queryset, values, principal)` | update | Updates the row |
 | `remove(item, scoped_queryset, principal)` | delete | Deletes the row |
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from typing import Any
@@ -214,6 +221,7 @@ Each hook may be `def` or `async def`. Sync hooks run on Hinoki's bounded execut
 
 When reads are public, `principal` is `None`; when the action has an access policy, it is the authenticated `Caller`. When every generated action that calls a hook has an access policy, you can annotate the parameter with a non-optional `Caller[User]` (no `| None` guard needed). At class declaration Hinoki checks that no public generated action can call a hook expecting a non-optional `Caller[...]`, and that `Caller[User]` matches the user type of a parameterized `BaseAuth[User]` provider; any mismatch raises `RegistrationError`. For mixed public/protected resources, annotate `Caller[User] | None` (or `Caller[Any] | None`).
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py (protected CRUD with typed Caller)
 from hinoki import API, Caller, crud
@@ -239,6 +247,7 @@ With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `s
 
 The decorated class may derive from `API` subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order, so hooks are declared on the decorated class itself. A base that is itself a `crud(...)` resource, or that declares `list`, `retrieve`, `create`, `update` or `delete` while `crud(...)` generates it, raises `RegistrationError`. Routes of the base are mounted under the CRUD path.
 
+<!-- doctest: skip reason="fragment: API is defined outside this block" -->
 ```python
 class UserOwned(API):
     def owner_label(self) -> str:
@@ -263,6 +272,7 @@ Use `RowScope` (`from hinoki.resources import RowScope`) to declare a reusable r
 * `RowScope.by_claim(Invoice, "tenant_id", "tenant_id")`: reads a verified JWT claim from `Caller.claims` (compatible with [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane)).
 * `RowScope.by_caller(Invoice, "account_id")`: matches a text column against `Caller.id`.
 
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 ```python
 from hinoki import API, Caller, crud
 from hinoki.resources import RowScope, from_user
@@ -305,6 +315,7 @@ With a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md) on the 
 
 For a resource whose rows belong to the calling principal (notes, drafts, saved searches), `owned_by(Model, column)` names the row scope that limits every generated action to the caller's rows. It returns a plain `RowScope`, so it adds no enforcement of its own and keeps every guarantee above.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/notes/routes.py
 from hinoki import API, crud
@@ -367,6 +378,7 @@ Things the scope does not check:
 
 When ownership or tenant membership lives on a related model, `RowScope.by`, `RowScope.by_claim`, `RowScope.by_caller` and `owned_by` accept a `__`-separated forward relation path of one or two hops (foreign key or one-to-one) ending in a column on the target model:
 
+<!-- doctest: skip reason="fragment: Card is defined outside this block" -->
 ```python
 from hinoki import API, crud
 from hinoki.resources import from_user, owned_by
@@ -401,6 +413,7 @@ Every mandatory boundary guarantee holds for relation-path scopes:
 
 Each action is generated **or** handwritten, never both. Omit any action via `omit=` (or leave `create=`, `update=`, or `delete=True` out) and declare an explicit method on the class:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from uuid import UUID
 
@@ -446,6 +459,7 @@ When `omit=("update",)` (or any other subset) drops a generated action, the rema
 
 CRUD configuration is plain Python values. Share one `Access` or `CrudAccess`, or bind your defaults once:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/resources.py
 from functools import partial
@@ -463,6 +477,7 @@ staff_crud = partial(crud, access=billing_staff)
 
 A model with `many_to_many(...)` ([relations](https://hinoki.caspel.dev/dev/relations.md#many-to-many)) exposes an ids field named `<field>_ids` by default: `tags` gives `tags_ids`. `ids_name=` overrides the default. The examples below declare `tags: ClassVar[ManyToMany[Tag]] = many_to_many(Tag, ids_name="tag_ids")`, so their schemas say `tag_ids`; without `ids_name` they would say `tags_ids`. The field is a bounded set of the target's keys. Declare it in the schemas and give the targets a scope with `links=`; `all_rows(Tag)` is the explicit way to allow every row:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 class PostOut(Schema):
     id: UUID
@@ -501,6 +516,7 @@ A route with `scope=` or an ids field runs on the [native lane](https://hinoki.c
 
 Set `owner="author_id"` to assign that column from the authenticated caller on create and constrain update and delete. `identity_key` extracts the owner value from `Caller.user`; its default reads `.id`. `assign` maps additional server-owned columns to functions of the caller's user object. Use `from_user("publication_id")` (from `hinoki`) to declare an attribute (or dotted attribute path such as `from_user("org.id")`) read from `Caller.user`; any callable such as `operator.attrgetter` also works:
 
+<!-- doctest: skip reason="fragment: Post is defined outside this block" -->
 ```python
 from hinoki import crud
 from hinoki.resources import from_user
@@ -557,6 +573,7 @@ UnknownCustomer = errors.define(
 )
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable, crud
@@ -596,6 +613,7 @@ A field left out keeps today's answer. `errors=` takes `CrudErrors`, never a tup
 | `not_found` | this model's `NotFound`, for a missing row and a row outside `scope=` or `get_queryset` alike | `retrieve`, `update`, `delete` | `404 not_found` |
 | `reference` | a `ForeignKeyViolation`, and a `ProtectedError` on delete | `create`, `update`, `delete` | the application's handler, else `500` |
 
+<!-- doctest: skip reason="fragment: ReferenceTaken is defined outside this block" -->
 ```python
 from hinoki import errors
 from hinoki.resources import CrudErrors, CrudFailure

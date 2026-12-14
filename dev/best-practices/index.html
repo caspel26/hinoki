@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -619,6 +627,7 @@
 <h2 id="2-api-contracts-and-schema">2. API contracts and <code>Schema</code><a class="headerlink" href="#2-api-contracts-and-schema" title="Permanent link">&para;</a></h2>
 <h3 id="separate-input-patch-and-output-schema-classes">Separate input, patch and output <code>Schema</code> classes<a class="headerlink" href="#separate-input-patch-and-output-schema-classes" title="Permanent link">&para;</a></h3>
 <p>Models describe tables; <code>Schema</code> classes describe the public wire contract. Never return a <code>Model</code> instance directly from an action. Define separate <code>Schema</code> classes by role:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/schemas.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
@@ -661,6 +670,7 @@
 <h2 id="3-security-authentication-and-access">3. Security, authentication and <code>Access</code><a class="headerlink" href="#3-security-authentication-and-access" title="Permanent link">&para;</a></h2>
 <h3 id="centralize-authorization-in-reusable-access-policies">Centralize authorization in reusable <code>Access</code> policies<a class="headerlink" href="#centralize-authorization-in-reusable-access-policies" title="Permanent link">&para;</a></h3>
 <p>Endpoints are public by default. Define authentication providers (<code>BearerAuth</code>, <code>JWTAuth</code>, <code>ClaimsJWTAuth</code>, <code>APIKeyAuth</code>, <code>HeaderAuth</code>) and <code>Permission</code> enums once, compose them into named <code>Access</code> policies, and attach them on the <code>RouteGroup</code> or action:</p>
+<!-- doctest: skip reason="fragment: User is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/security.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Access</span><span class="p">,</span> <span class="n">Caller</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.auth</span><span class="w"> </span><span class="kn">import</span> <span class="n">BearerAuth</span><span class="p">,</span> <span class="n">Permission</span>
@@ -701,6 +711,7 @@
 <li>Use <code>prefetch_related("invoices")</code> (or scoped <code>prefetch_related(tags=...)</code>) for reverse foreign keys and many-to-many relations (bounded chunked queries). See <a href="../relations/">relations</a>.</li>
 </ul>
 <p>For multi-row writes, prefer bulk methods over loops:</p>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># Batch writes instead of awaiting inside a loop</span>
 <span class="n">created</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">abulk_create</span><span class="p">(</span><span class="n">items</span><span class="p">,</span> <span class="n">returning</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">updated</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">abulk_update</span><span class="p">(</span><span class="n">modified_rows</span><span class="p">)</span>
@@ -727,6 +738,7 @@
 <h2 id="5-performance-and-rust-fast-paths">5. Performance and Rust fast paths<a class="headerlink" href="#5-performance-and-rust-fast-paths" title="Permanent link">&para;</a></h2>
 <h3 id="project-read-only-lists-and-pages-directly-in-rust">Project read-only lists and pages directly in Rust<a class="headerlink" href="#project-read-only-lists-and-pages-directly-in-rust" title="Permanent link">&para;</a></h3>
 <p>When a read-only endpoint returns a list or page of a <code>Schema</code> without mutating the items in Python, use <code>aproject(Schema)</code> or <code>apaginate_as(Schema, page, concurrent=True)</code>:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">RouteGroup</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="n">Page</span><span class="p">,</span> <span class="n">PageNumberPagination</span><span class="p">,</span> <span class="n">PageParams</span>
@@ -768,6 +780,7 @@
 <h2 id="6-testing">6. Testing<a class="headerlink" href="#6-testing" title="Permanent link">&para;</a></h2>
 <h3 id="use-disposable-databases-synthetic-fixtures-and-asgiclient">Use disposable databases, synthetic fixtures and <code>ASGIClient</code><a class="headerlink" href="#use-disposable-databases-synthetic-fixtures-and-asgiclient" title="Permanent link">&para;</a></h3>
 <p>Tests must never touch production data, real accounts or external mail servers. Point test settings at a throwaway database (an isolated per-test SQLite file migrated with <code>migrator.apply</code>, or disposable PostgreSQL/MySQL/MariaDB servers via <code>HINOKI_TEST_DATABASE_URL</code>, <code>HINOKI_TEST_MYSQL_URL</code> and <code>HINOKI_TEST_MARIADB_URL</code>) and drive requests in-process through <code>ASGIClient</code> (or <code>SyncClient</code> for synchronous tests) from <code>hinoki.testing</code>:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># tests/billingtest.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.testing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGIClient</span>
 
@@ -881,7 +894,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:57:38 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/best-practices.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

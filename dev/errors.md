@@ -47,6 +47,7 @@ Every `APIError` subclass answers by itself with its `status`, `code` and `messa
 | `errors.TooManyRequests` | 429 | a route's [rate limit policy](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action) refused the request; `retry_after` seconds are sent as `Retry-After` |
 | `errors.APIError` | the `status` you set | anything else |
 
+<!-- doctest: continue -->
 ```python
 class PaymentDeclined(errors.BadRequest):  # answers 400 on its own
     code = "payment_declined"
@@ -79,6 +80,7 @@ IdpNotFound = errors.define(
 )
 ```
 
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 ```python
 @http.get("/idp/{idp_id}", errors=(IdpNotFound,))
 async def read_idp(idp_id: int) -> IdpOut:
@@ -202,6 +204,7 @@ The OpenAPI document lists the typed details only for the actions that declare t
 
 A library or the database raises its own exception, which is not an HTTP error, and the client would receive `500 internal_error`. Answer it with a function on the app. The function receives the exception and returns the `APIError` to send; an instance can set its own `status`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py (continued)
 from hinoki import errors
@@ -303,6 +306,7 @@ app = Hinoki(error_formatter=format_error)
 
   To give one feature its own error shape, pass the formatter to its `Mount`. It answers every error under the prefix, an unmatched path there included, before the application's formatter; a formatter that returns `None`, or a status outside `error_statuses`, leaves the answer to the application's:
 
+  <!-- doctest: skip reason="fragment: v2_routes is defined outside this block" -->
   ```python
   from hinoki import Hinoki
   from hinoki.routing import Mount
@@ -392,6 +396,7 @@ A body `{"count": "x"}` for `count: int` becomes `{"type": "int_parsing", "loc":
 
 The OpenAPI document describes Hinoki's default error bodies (a formatter that answers invalid input with another status than `422` also sets `ErrorContract(validation_status=400)`). When a formatter changes the shape, declare it with an `ErrorContract` so the document matches:
 
+<!-- doctest: continue -->
 ```python
 from typing import Annotated
 
@@ -551,6 +556,7 @@ async def create_order(
 
 By default, Hinoki translates `UniqueViolation` and `ProtectedError` to `409`, while `ForeignKeyViolation`, `CheckViolation` and `NotNullViolation` stay unhandled `500` server errors. Pass `db_errors=errors.DbErrors(...)` on an action (`@http.post(..., db_errors=...)`), a `RouteGroup`, an `API` class, a `Mount` or `Hinoki(...)` to map database constraint failures declaratively on handwritten routes:
 
+<!-- doctest: skip reason="imports notes.apps.billing, a project module that is not in this repository" -->
 ```python
 from hinoki import Schema, errors, http
 from notes.apps.billing.models import Invoice
@@ -592,6 +598,7 @@ async def create_invoice(payload: InvoiceIn) -> dict[str, str]:
 
 Use `errors.on_duplicate(...)` around a single insert or update when one action needs a specific status (`400` or `409`) and error code for a `UniqueViolation`:
 
+<!-- doctest: skip reason="fragment: Invoice and InvoiceIn come from the earlier examples" -->
 ```python
 @http.post("/invoices/import", atomic=True)
 async def import_invoice(payload: InvoiceIn) -> dict[str, str]:

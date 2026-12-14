@@ -3,6 +3,7 @@
 A model describes a table; a `Schema` describes what crosses the API. A column
 reaches a client only when a schema names it.
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/apps/tasks/schemas.py
 from typing import Annotated

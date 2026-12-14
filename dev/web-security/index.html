@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="restrict-hosts-origins-and-https">Restrict hosts, origins and HTTPS<a class="headerlink" href="#restrict-hosts-origins-and-https" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>23 min read</span>
           </p>
           
@@ -720,6 +728,7 @@ until you set them.</p>
 <p>The application policy applies to every route that does not declare its own, including the ASGI and WSGI adapters (see <a href="#cors-per-route">per-route CORS</a> below). An answer that already sets <code>access-control-allow-origin</code> itself (a <code>Response</code> with that header) is sent as it is, without the policy's headers.</p>
 <h3 id="cors-per-route">Per-route CORS<a class="headerlink" href="#cors-per-route" title="Permanent link">&para;</a></h3>
 <p>An action can carry its own policy with <code>cors=http.Cors(...)</code>, for a public feed, a partner endpoint or a route that must not be readable from the origins the rest of the application allows. <code>http.Cors</code> takes the fields of <code>settings.CorsSettings</code> (<code>origins</code>, <code>methods</code>, <code>headers</code>, <code>expose_headers</code>, <code>credentials</code>, <code>max_age</code>) and requires at least one origin:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/feed/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
 
@@ -825,6 +834,7 @@ until you set them.</p>
 </code></pre></div>
 <p>In the environment the lists are comma separated: <code>NOTES_SECURITY__STATUS_EXCLUSIONS=400,404</code> and <code>NOTES_SECURITY__STATUS_EXCLUDED_HEADERS=x-frame-options</code>. Listing statuses with an empty <code>status_excluded_headers</code> sends every configured header on them, even where a <code>Mount</code> or <code>excluded_headers</code> leaves some out.</p>
 <p>A <code>Mount</code> scopes the set for the actions it holds; an inner <code>Mount</code> that names its own replaces the outer one, and <code>()</code> sends every configured header again:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/routes.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">Mount</span>
 
@@ -944,7 +954,7 @@ until you set them.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/web-security.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

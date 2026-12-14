@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="run-writes-in-transactions">Run writes in transactions<a class="headerlink" href="#run-writes-in-transactions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -568,6 +576,7 @@
 opens for the request and commits only after the handler returns and the
 response body is encoded and rendered. Set it once on a <code>RouteGroup</code> and every
 write method of the group is atomic:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
@@ -631,6 +640,7 @@ you record the decision, on the route as above or by listing the action in
 <p>A temporary exception goes in <code>hinoki-rules.toml</code> instead (<a href="../rules/#accept-an-exception-with-a-waiver">waivers</a>).</p>
 <h2 id="atomic-blocks-and-functions-in-application-code">Atomic blocks and functions in application code<a class="headerlink" href="#atomic-blocks-and-functions-in-application-code" title="Permanent link">&para;</a></h2>
 <p><code>db.atomic</code> (<code>from hinoki import db</code>) opens the same kind of scope in your own code, on the database that is current for the task: the one a request makes active, or the one set with <code>hinoki.orm.use_database(...)</code>. Use it as a block:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">db</span>
 
@@ -644,6 +654,7 @@ you record the decision, on the route as above or by listing the action in
         <span class="k">await</span> <span class="n">AuditEvent</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">subject</span><span class="o">=</span><span class="n">invoice</span><span class="o">.</span><span class="n">reference</span><span class="p">,</span> <span class="n">action</span><span class="o">=</span><span class="s2">"paid"</span><span class="p">)</span>
 </code></pre></div>
 <p>or as a decorator on an <code>async def</code>, with or without parentheses:</p>
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py</span>
 <span class="nd">@db</span><span class="o">.</span><span class="n">atomic</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">settle_all</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
@@ -656,6 +667,7 @@ you record the decision, on the route as above or by listing the action in
 </code></pre></div>
 <p>Each call of a decorated function opens its own scope: returning commits, an exception rolls back and propagates. The wrapper keeps the function's name, docstring, signature and annotations (<code>functools.wraps</code>).</p>
 <p>In a sync handler, hook or helper, use the same API without <code>await</code>: <code>with db.atomic():</code> as a block, or <code>@db.atomic</code> on a plain <code>def</code>. The sync model methods (<code>create</code>, <code>update</code>, <code>bulk_create</code>, ...) inside it run in the same transaction:</p>
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py</span>
 <span class="nd">@db</span><span class="o">.</span><span class="n">atomic</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">settle_all_sync</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
@@ -671,6 +683,7 @@ you record the decision, on the route as above or by listing the action in
 <p><code>db.atomic()</code> is <code>current_database().atomic()</code> resolved when the block is entered or the function is called. When you hold a <code>Database</code> yourself (a script, a module lifespan, <code>ctx.get(Database)</code>), call <code>database.atomic()</code> directly; it behaves the same. <code>Database.migration()</code> is the separate, exclusive scope used for migrations.</p>
 <h3 id="nesting-and-savepoints">Nesting and savepoints<a class="headerlink" href="#nesting-and-savepoints" title="Permanent link">&para;</a></h3>
 <p>A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from <code>atomic=True</code>, <code>async with</code>, or a decorated function. An exception inside the inner scope rolls back only that savepoint; the outer transaction continues and commits when it ends. A decorated function called from an <code>atomic=True</code> action therefore joins the request's transaction as a savepoint rather than committing on its own.</p>
+<!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_with_discount</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">InvoiceIn</span><span class="p">,</span> <span class="n">coupon_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Invoice</span><span class="p">:</span>
     <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
@@ -690,6 +703,7 @@ you record the decision, on the route as above or by listing the action in
 <h2 id="row-locks">Row locks<a class="headerlink" href="#row-locks" title="Permanent link">&para;</a></h2>
 <p>Inside a transaction, <code>QuerySet.for_update()</code> locks the rows a read returns until
 it ends, and <code>F</code> expressions update a column without reading it first:</p>
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
     <span class="n">coupon</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Coupon</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">coupon_id</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">()</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
@@ -700,6 +714,7 @@ on. See <a href="../queries/#lock-rows">lock rows</a> and
 <a href="../queries/#update-with-f-expressions"><code>F</code> expressions</a>.</p>
 <h2 id="keep-writes-and-still-answer-an-error">Keep writes and still answer an error<a class="headerlink" href="#keep-writes-and-still-answer-an-error" title="Permanent link">&para;</a></h2>
 <p>A raised <code>APIError</code> rolls the transaction back. When some writes must survive the error, such as deleting an expired session and then answering <code>401</code>, raise the error with <code>commit=True</code>. The transaction commits, the <code>after_commit</code> callbacks run, and the error is answered as usual (and sent to <code>error_formatter</code>):</p>
+<!-- doctest: skip reason="fragment: VerifyIn is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/auth/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
 
@@ -730,6 +745,7 @@ on. See <a href="../queries/#lock-rows">lock rows</a> and
 </ul>
 <h2 id="after-commit-callbacks">After-commit callbacks<a class="headerlink" href="#after-commit-callbacks" title="Permanent link">&para;</a></h2>
 <p><code>Database.after_commit(callback)</code> (for example <code>current_database().after_commit(...)</code>) registers a sync or async callable without arguments to run after the outermost transaction commits, which is where email, queue publishing and cache invalidation belong. Callbacks run in registration order; a rollback of the transaction, or of the savepoint scope that registered them, drops them, and an exception in one is logged without undoing the commit. Calling it outside a transaction raises <code>DatabaseError</code>. Model hooks register through <code>self.after_commit(callback)</code>; see <a href="../model-hooks/">lifecycle hooks</a>.</p>
+<!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">current_database</span>
 
@@ -743,6 +759,7 @@ on. See <a href="../queries/#lock-rows">lock rows</a> and
 <p>A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. Do not use <code>after_commit</code> for work whose failure the response must reflect. For an email, <code>current_database().after_commit(lambda: mail.asend(message))</code> sends only once the data is durable and never on rollback; see <a href="../email/#send-after-a-commit">send email</a>.</p>
 <h3 id="observe-callback-failures-with-on_error">Observe callback failures with <code>on_error</code><a class="headerlink" href="#observe-callback-failures-with-on_error" title="Permanent link">&para;</a></h3>
 <p>Pass <code>on_error=</code> (a sync or async callable taking <code>BaseException</code>) to observe or record a post-commit failure — for example incrementing a metric or alerting — in addition to logging it:</p>
+<!-- doctest: skip reason="fragment: current_database is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">current_database</span><span class="p">()</span><span class="o">.</span><span class="n">after_commit</span><span class="p">(</span>
     <span class="k">lambda</span><span class="p">:</span> <span class="n">publish</span><span class="p">(</span><span class="s2">"invoice.issued"</span><span class="p">,</span> <span class="n">invoice</span><span class="o">.</span><span class="n">id</span><span class="p">),</span>
     <span class="n">on_error</span><span class="o">=</span><span class="k">lambda</span> <span class="n">exc</span><span class="p">:</span> <span class="n">metrics</span><span class="o">.</span><span class="n">record_publish_failure</span><span class="p">(</span><span class="n">exc</span><span class="p">),</span>
@@ -795,7 +812,7 @@ on. See <a href="../queries/#lock-rows">lock rows</a> and
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 12:38:55 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/transactions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

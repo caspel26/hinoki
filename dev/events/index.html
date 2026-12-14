@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="events">Events<a class="headerlink" href="#events" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:18:12 UTC">December 4, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -660,6 +668,7 @@
 <p>An <code>in_transaction</code> failure or timeout propagates to the writer, which rolls back before any HTTP error is translated. An <code>after_commit</code> failure is isolated: the remaining handlers still run.</p>
 <h2 id="threads-of-def-handlers">Threads of <code>def</code> handlers<a class="headerlink" href="#threads-of-def-handlers" title="Permanent link">&para;</a></h2>
 <p>A plain <code>def</code> <code>after_commit</code> handler does not run on the sync handler threads. A sync handler waits while its <code>save()</code>, <code>with db.atomic():</code> or <code>run_sync(events.emit(...))</code> delivers the event, and a request of an <code>atomic=True</code> route holds a database connection while it waits for a thread, so a <code>def</code> handler queued behind them could never start. It runs on a second set of threads, opened on first use, with the same <code>execution.sync_workers</code> and <code>execution.sync_queue</code> limits; beyond both, the handler is not run and the failure is logged and counted. A <code>def</code> handler that itself writes or emits to another <code>def</code> handler uses a further set, so a worker can hold up to <code>sync_workers</code> additional threads for each level of nesting in use, bounded by <code>events.max_depth</code>.</p>
+<!-- doctest: continue -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.blocking</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_sync</span>
 
 
@@ -688,6 +697,7 @@
 </code></pre></div>
 <p>Events stay per app because a handler belongs to the models and behaviour of one app and runs in dependency order, whereas <a href="../middleware/#declaring-middleware-in-hinokitoml">middleware</a> and <a href="../rules/#which-rules-run">rules</a> are project-wide lists. When the manifest's <code>project.application</code> names the module that builds the app, <code>Hinoki()</code> loads <code>events=</code> if you did not pass it (independently of <code>include=</code>, <code>middleware=</code> and <code>rules=</code>); an explicit argument (even <code>()</code>) wins and skips that key. <code>manifest_events()</code> does the same load explicitly, for combining lists or building an app elsewhere. It imports each app's <code>Handlers</code> in dependency order (<code>requires</code>) and fails with a message naming the app when the target does not import or is not a <code>Handlers</code>. Hinoki does not generate the module: you create it yourself (for example <code>tracker/apps/activity/events.py</code> with <code>handlers = events.Handlers("activity")</code>, as in the Tracker example) and name it in the key, so there is no template to copy and a mistyped target is reported when the application is built. <code>hinoki app add notes --models ... --events pkg.events:handlers</code> registers an existing one; <code>hinoki app list</code> shows it.</p>
 <h2 id="testing">Testing<a class="headerlink" href="#testing" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: app is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="k">with</span> <span class="n">app</span><span class="o">.</span><span class="n">events</span><span class="o">.</span><span class="n">capture</span><span class="p">()</span> <span class="k">as</span> <span class="n">seen</span><span class="p">:</span>
     <span class="o">...</span>  <span class="c1"># code under test emits events</span>
 <span class="k">assert</span> <span class="n">seen</span> <span class="o">==</span> <span class="p">[</span><span class="n">NoteSaved</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">"hello"</span><span class="p">)]</span>
@@ -872,7 +882,7 @@ hinoki_event_handler_duration_seconds_count{event="NoteSaved",phase="after_commi
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 01:18:12 UTC">December 4, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/events.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

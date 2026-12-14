@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="model-options">Model options<a class="headerlink" href="#model-options" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -567,6 +575,7 @@
 <p>Options that describe a model beyond its columns are decorators, read top to
 bottom like action decorators. There is no nested <code>class Meta</code>; only names stay
 class keywords.</p>
+<!-- doctest: skip reason="fragment: Customer is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">uuid4</span>
@@ -658,6 +667,7 @@ as <code>from hinoki.orm import unique, timestamps</code> working.</p>
 <h2 id="composite-uniqueness">Composite uniqueness<a class="headerlink" href="#composite-uniqueness" title="Permanent link">&para;</a></h2>
 <p><code>@db.unique("a", "b")</code> adds <code>UNIQUE (a, b)</code> to the table; it needs two or more
 distinct columns. A single column uses <code>field(unique=True)</code>.</p>
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@db</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="s2">"customer_id"</span><span class="p">,</span> <span class="s2">"reference"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"uq_quotes_customer_reference"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Quote</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
     <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
@@ -761,7 +771,7 @@ See <a href="../models/#table-and-display-names">table and display names</a>.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/model-options.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

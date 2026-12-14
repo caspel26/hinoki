@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="cookies-redirects-and-html-pages">Cookies, redirects and HTML pages<a class="headerlink" href="#cookies-redirects-and-html-pages" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -655,6 +663,7 @@
 <h2 id="redirect">Redirect<a class="headerlink" href="#redirect" title="Permanent link">&para;</a></h2>
 <p><code>http.Redirect(url, status=302, *, allow_external=False, headers=())</code> answers with a <code>Location</code> header and no body. <code>status</code> is <code>301</code>, <code>302</code>, <code>303</code>, <code>307</code> or <code>308</code>; any other raises <code>ValueError</code>.</p>
 <p>By default the target must be a relative reference (<code>/path</code>, <code>path</code>, <code>?query</code>, <code>#fragment</code>). A scheme, a host, <code>//host</code>, a backslash, a space or a control character (including CR and LF) raises <code>ValueError</code>, so a target built from user input cannot send the browser to another site or inject a header. Percent-encode what you put into the URL. Pass <code>allow_external=True</code> only for a URL you chose yourself, such as the authorization endpoint of an identity provider: it then accepts <code>http://</code>, <code>https://</code> and <code>//host</code> URLs (still refusing spaces and control characters and any other scheme). A same-host absolute URL needs <code>allow_external=True</code> too, because the check has no request to compare against.</p>
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/auth/idp"</span><span class="p">)</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">idp</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">http</span><span class="o">.</span><span class="n">Redirect</span><span class="p">:</span>
     <span class="k">return</span> <span class="n">http</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span><span class="n">authorize_url</span><span class="p">,</span> <span class="mi">303</span><span class="p">,</span> <span class="n">allow_external</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -694,7 +703,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 20:47:40 UTC">December 3, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cookies.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>23 min read</span>
           </p>
           
@@ -571,6 +579,7 @@ models from <a href="../models/">Define models</a>.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Async</label><label for="__tabbed_1_2">Sync</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
+<p><!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation or handler</span>
 <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span>
 <span class="n">maybe</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">aget_or_none</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"INV-7"</span><span class="p">)</span>
@@ -581,9 +590,10 @@ models from <a href="../models/">Define models</a>.</p>
 <span class="n">projected</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"reference"</span><span class="p">)</span><span class="o">.</span><span class="n">aproject</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="p">)</span>
 <span class="n">one_projected</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">aget_as</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="p">,</span> <span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span>
 <span class="n">maybe_projected</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">aget_or_none_as</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="p">,</span> <span class="n">reference</span><span class="o">=</span><span class="s2">"INV-7"</span><span class="p">)</span>
-</code></pre></div>
+</code></pre></div></p>
 </div>
 <div class="tabbed-block">
+<p><!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside a sync handler (runs in the bounded worker pool)</span>
 <span class="n">invoice</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span>
 <span class="n">maybe</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">get_or_none</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"INV-7"</span><span class="p">)</span>
@@ -596,7 +606,7 @@ models from <a href="../models/">Define models</a>.</p>
 <span class="n">projected</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"reference"</span><span class="p">)</span><span class="o">.</span><span class="n">project</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="p">)</span>
 <span class="n">one_projected</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">get_as</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="p">,</span> <span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span>
 <span class="n">maybe_projected</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">get_or_none_as</span><span class="p">(</span><span class="n">InvoiceOut</span><span class="p">,</span> <span class="n">reference</span><span class="o">=</span><span class="s2">"INV-7"</span><span class="p">)</span>
-</code></pre></div>
+</code></pre></div></p>
 </div>
 </div>
 </div>
@@ -971,12 +981,14 @@ metadata.</p>
 <li><strong>Forward foreign keys</strong>: traverse a foreign-key relation with <code>__</code> and any
   operator above:</li>
 </ul>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">invoices</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">customer__name__contains</span><span class="o">=</span><span class="s2">"acme"</span><span class="p">,</span> <span class="n">paid</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
 <p>Hinoki adds the required <code>JOIN</code> automatically and matches only live rows when
   the target model uses <code>@db.soft_delete()</code>.
 * <strong>Many-to-many links</strong>: filter on a target field (<code>tags__slug="rust"</code>) or
   test whether any live link exists (<code>tags__isnull=True</code> / <code>False</code>):</p>
+<!-- doctest: skip reason="fragment: Post is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">rust_posts</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Post</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">tags__slug</span><span class="o">=</span><span class="s2">"rust"</span><span class="p">)</span>
 <span class="n">untagged</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Post</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">tags__isnull</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
@@ -1034,6 +1046,7 @@ usage.</p>
 <p>A reusable query is a typed class method returning a <code>QuerySet</code>. There is no
 hidden manager: <code>Model.all()</code> means every live row on a soft-delete model and
 every row on an ordinary model.</p>
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py (continued)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
 
@@ -1050,6 +1063,7 @@ every row on an ordinary model.</p>
 </code></pre></div>
 <p>Pass it where the framework asks for a base query, so every operation sees the
 same rows:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
@@ -1115,6 +1129,7 @@ permissions in <code>access=</code>, <code>owner=</code> and <code>ModelAdmin.ca
 same query, every row is returned by one of the two and never by both. Rows for
 which the condition is unknown, because the column is <code>NULL</code> or the related row
 is missing, are therefore kept by <code>exclude</code>:</p>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">others</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">exclude</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"INV-7"</span><span class="p">)</span>
 <span class="n">open_or_new</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">exclude</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -1164,6 +1179,7 @@ is missing, are therefore kept by <code>exclude</code>:</p>
 <h2 id="lock-rows">Lock rows<a class="headerlink" href="#lock-rows" title="Permanent link">&para;</a></h2>
 <p><code>for_update()</code> locks the rows a query returns until the transaction ends, so a
 read-modify-write cannot lose another writer's change:</p>
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
     <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">()</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
@@ -1176,6 +1192,7 @@ out, which suits a queue of workers, and <code>nowait=True</code> raises
 <code>hinoki.db.LockNotAvailable</code> at once; the two cannot be combined. PostgreSQL
 aborts the whole transaction after that error, so take the lock in a nested
 <code>db.atomic()</code> when the transaction should go on:</p>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py (PostgreSQL, MySQL or MariaDB)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
@@ -1318,6 +1335,7 @@ condition instead (<code>Product.filter(id=pid, stock__gte=n)</code>), which upd
   stamps its <code>changed_at</code>, even when the amount is zero.</li>
 </ul>
 <h2 id="create-and-update">Create and update<a class="headerlink" href="#create-and-update" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">InvoiceIn</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"INV-8"</span><span class="p">),</span> <span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
 <span class="n">invoice</span><span class="o">.</span><span class="n">paid</span> <span class="o">=</span> <span class="kc">True</span>
@@ -1351,6 +1369,7 @@ when it equals the stored value.</p>
 <h2 id="writing-many-rows-at-once">Writing many rows at once<a class="headerlink" href="#writing-many-rows-at-once" title="Permanent link">&para;</a></h2>
 <p><code>abulk_create</code>, <code>abulk_update</code> and <code>abulk_delete</code> (sync <code>bulk_*</code>) each run in
 one transaction, or a savepoint inside an open one:</p>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">rows</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">abulk_create</span><span class="p">(</span>
     <span class="p">[</span>
@@ -1377,6 +1396,7 @@ one transaction, or a savepoint inside an open one:</p>
 <p>By default a write returns the stored row (<code>RETURNING</code> on PostgreSQL and SQLite,
 a follow-up <code>SELECT</code> in the same transaction on MySQL and MariaDB).
 <code>returning=False</code> skips that:</p>
+<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
 <span class="n">draft</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"D-1"</span><span class="p">,</span> <span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">returning</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">draft</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">returning</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
@@ -1418,6 +1438,7 @@ declare a field named <code>returning</code>.</p>
 <h2 id="boolean-filters-with-q">Boolean filters with <code>Q</code><a class="headerlink" href="#boolean-filters-with-q" title="Permanent link">&para;</a></h2>
 <p>Combine conditions with <code>&amp;</code> (AND), <code>|</code> (OR) and <code>~</code> (NOT) using <code>Q</code> from
 <code>hinoki.orm</code>:</p>
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Q</span>
 
 <span class="n">items</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">filter</span><span class="p">((</span><span class="n">Q</span><span class="p">(</span><span class="n">category</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">Q</span><span class="p">(</span><span class="n">qty__gte</span><span class="o">=</span><span class="mi">10</span><span class="p">))</span> <span class="o">|</span> <span class="n">Q</span><span class="p">(</span><span class="n">featured</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
@@ -1429,6 +1450,7 @@ refused so outer rows never multiply. Nesting is bounded to 16 levels.</p>
 <h2 id="upserts-aupsert-abulk_upsert">Upserts (<code>aupsert</code>, <code>abulk_upsert</code>)<a class="headerlink" href="#upserts-aupsert-abulk_upsert" title="Permanent link">&para;</a></h2>
 <p><code>Model.aupsert(...)</code> (and sync <code>upsert(...)</code>) inserts a row or updates it on
 conflict:</p>
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">item</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">aupsert</span><span class="p">(</span>
     <span class="n">conflict_target</span><span class="o">=</span><span class="s2">"sku"</span><span class="p">,</span>
     <span class="n">sku</span><span class="o">=</span><span class="s2">"SKU-1"</span><span class="p">,</span>
@@ -1443,6 +1465,7 @@ write validated rows in bounded batches inside a single transaction.</p>
 <h2 id="typed-aggregations-and-group_by">Typed aggregations and <code>group_by</code><a class="headerlink" href="#typed-aggregations-and-group_by" title="Permanent link">&para;</a></h2>
 <p><code>QuerySet</code> provides <code>asum</code>, <code>aavg</code>, <code>amin</code>, <code>amax</code>, <code>aaggregate</code> and
 <code>group_by(...)</code> (with sync twins <code>sum</code>, <code>avg</code>, <code>min</code>, <code>max</code>, <code>aggregate</code>):</p>
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span><span class="p">,</span> <span class="n">Max</span><span class="p">,</span> <span class="n">Sum</span>
 
 <span class="n">total</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">asum</span><span class="p">(</span><span class="s2">"qty"</span><span class="p">)</span>
@@ -1460,6 +1483,7 @@ still apply.</p>
 <p><code>Count(column, distinct=True)</code> counts each different value once. A <code>group_by</code>
 key can also be a column across one forward relation, <code>TruncDay(column, tz=None)</code>,
 or <code>TruncHour(column, tz=None)</code> on a <code>datetime</code> column:</p>
+<!-- doctest: skip reason="fragment: Rating is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">zoneinfo</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZoneInfo</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span><span class="p">,</span> <span class="n">TruncDay</span><span class="p">,</span> <span class="n">TruncHour</span>
@@ -1507,6 +1531,7 @@ or <code>TruncHour(column, tz=None)</code> on a <code>datetime</code> column:</p
 <p><code>TruncDay(column, tz=...)</code> and <code>TruncHour(column, tz=...)</code> group a <code>datetime</code>
 column by the calendar day or the hour in a named IANA zone. Pass a
 <code>ZoneInfo</code> from the standard library:</p>
+<!-- doctest: skip reason="needs PostgreSQL, run by tests/docsgroupbylocaltest.py" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">zoneinfo</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZoneInfo</span>
@@ -1624,7 +1649,7 @@ column by the calendar day or the hour in a named IANA zone. Pass a
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

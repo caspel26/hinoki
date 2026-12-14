@@ -16,6 +16,7 @@ hinoki openapi --breaking-against openapi-baseline.json
 
 All three URLs are disabled by default. Set `openapi_url` to serve JSON; add `docs_url` for the bundled Swagger UI or `redoc_url` for ReDoc. A project created with `hinoki new` already sets the first two:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -188,6 +189,7 @@ An action annotated `-> Stream` or `-> File` documents its `200` response as `ap
 
 Add a useful docstring to each handler because it is the source for operation text:
 
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 ```python
 @http.get("/tasks/{task_id}")
 async def get_task(task_id: UUID) -> TaskOutput:
@@ -202,6 +204,7 @@ async def get_task(task_id: UUID) -> TaskOutput:
 
 `include_in_schema`, `tags`, `deprecated` and `operation_id` are options of `@http.get`, `post`, `put`, `patch`, `delete` and `query`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import Access, Hinoki, Schema, http
 

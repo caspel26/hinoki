@@ -17,6 +17,7 @@ migrations = "notes.apps.billing.migrations"
 requires = []
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/routes.py
 from hinoki import Includable, Mount
@@ -30,6 +31,7 @@ routes: list[Includable] = [
 ]
 ```
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py
 from hinoki import Hinoki
@@ -62,6 +64,7 @@ Write each segment once. Paths inside an app stay relative to the app, so the sa
 
 `Mount(prefix, *items)` prepends its prefix to everything it holds. Use it inside `routes.py` when one app serves several versions:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # notes/apps/billing/routes.py
 from hinoki import Includable, Mount
@@ -100,6 +103,7 @@ Declare `app` once, at module level, in the module that `project.application` na
 
 To serve a subset, or the same routes with other settings, build another `Hinoki` with an explicit `include=`:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/billingroutestest.py
 from hinoki import Hinoki, Mount
@@ -111,6 +115,7 @@ app = Hinoki(include=[Mount("/billing", routes)])
 
 `include=[]` is an empty application. To add routes that exist only when a setting is on, call `app.include(...)` in the application module before it serves:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/main.py (continued)
 from hinoki import Mount

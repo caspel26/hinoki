@@ -385,6 +385,14 @@
                 <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
               
             
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
             </ul>
           </li>
               
@@ -558,7 +566,7 @@
           <h1 id="persistent-jobs-and-transactional-outbox">Persistent jobs and transactional outbox<a class="headerlink" href="#persistent-jobs-and-transactional-outbox" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 23:54:16 UTC">December 7, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
             <span>1 min read</span>
           </p>
           
@@ -570,6 +578,7 @@ retries, per-job timeouts, dead-letter state and a <code>hinoki worker</code> CL
 <h2 id="defining-and-enqueuing-a-job">Defining and enqueuing a job<a class="headerlink" href="#defining-and-enqueuing-a-job" title="Permanent link">&para;</a></h2>
 <p>Subclass <code>Job[PayloadSchema]</code> and implement either <code>async def arun(...)</code> or
 sync <code>def run(...)</code> (which runs on the worker's bounded thread pool):</p>
+<!-- doctest: skip reason="needs the hinoki_jobs table migrated" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">db</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.jobs</span><span class="w"> </span><span class="kn">import</span> <span class="n">Job</span><span class="p">,</span> <span class="n">JobContext</span><span class="p">,</span> <span class="n">JobsModule</span>
 
@@ -606,6 +615,7 @@ reclamation and a <code>"dead"</code> dead-letter state after <code>max_attempts
 database. When several requested queues have ready jobs, the backend claims the
 highest-priority job first. It breaks ties by earliest availability, then by job
 ID.</p>
+<!-- doctest: skip reason="fragment: SendInvoiceEmail is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.jobs</span><span class="w"> </span><span class="kn">import</span> <span class="n">JobsModule</span><span class="p">,</span> <span class="n">MemoryJobBackend</span>
 
 <span class="n">jobs</span> <span class="o">=</span> <span class="n">JobsModule</span><span class="p">(</span><span class="n">backend</span><span class="o">=</span><span class="n">MemoryJobBackend</span><span class="p">(),</span> <span class="n">jobs</span><span class="o">=</span><span class="p">(</span><span class="n">SendInvoiceEmail</span><span class="p">,))</span>
@@ -645,7 +655,7 @@ each job's <code>timeout</code>, and drains in-flight jobs gracefully on <code>S
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 23:54:16 UTC">December 7, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/jobs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

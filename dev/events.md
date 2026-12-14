@@ -72,6 +72,7 @@ An `in_transaction` failure or timeout propagates to the writer, which rolls bac
 
 A plain `def` `after_commit` handler does not run on the sync handler threads. A sync handler waits while its `save()`, `with db.atomic():` or `run_sync(events.emit(...))` delivers the event, and a request of an `atomic=True` route holds a database connection while it waits for a thread, so a `def` handler queued behind them could never start. It runs on a second set of threads, opened on first use, with the same `execution.sync_workers` and `execution.sync_queue` limits; beyond both, the handler is not run and the failure is logged and counted. A `def` handler that itself writes or emits to another `def` handler uses a further set, so a worker can hold up to `sync_workers` additional threads for each level of nesting in use, bounded by `events.max_depth`.
 
+<!-- doctest: continue -->
 ```python
 from hinoki.blocking import run_sync
 
@@ -109,6 +110,7 @@ Events stay per app because a handler belongs to the models and behaviour of one
 
 ## Testing
 
+<!-- doctest: skip reason="fragment: app is defined outside this block" -->
 ```python
 with app.events.capture() as seen:
     ...  # code under test emits events

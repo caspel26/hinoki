@@ -147,6 +147,7 @@ The application policy applies to every route that does not declare its own, inc
 
 An action can carry its own policy with `cors=http.Cors(...)`, for a public feed, a partner endpoint or a route that must not be readable from the origins the rest of the application allows. `http.Cors` takes the fields of `settings.CorsSettings` (`origins`, `methods`, `headers`, `expose_headers`, `credentials`, `max_age`) and requires at least one origin:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/feed/api.py
 from hinoki import Schema, http
@@ -258,6 +259,7 @@ In the environment the lists are comma separated: `NOTES_SECURITY__STATUS_EXCLUS
 
 A `Mount` scopes the set for the actions it holds; an inner `Mount` that names its own replaces the outer one, and `()` sends every configured header again:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/routes.py
 from hinoki import Includable, Mount

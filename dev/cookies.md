@@ -85,6 +85,7 @@ Parsing rules, the same on every server: the header is split at `;`; each part i
 
 By default the target must be a relative reference (`/path`, `path`, `?query`, `#fragment`). A scheme, a host, `//host`, a backslash, a space or a control character (including CR and LF) raises `ValueError`, so a target built from user input cannot send the browser to another site or inject a header. Percent-encode what you put into the URL. Pass `allow_external=True` only for a URL you chose yourself, such as the authorization endpoint of an identity provider: it then accepts `http://`, `https://` and `//host` URLs (still refusing spaces and control characters and any other scheme). A same-host absolute URL needs `allow_external=True` too, because the check has no request to compare against.
 
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
 ```python
 @http.get("/auth/idp")
 async def idp() -> http.Redirect:

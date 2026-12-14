@@ -105,6 +105,7 @@ one makes every create pass the value. Opt in to
   `remember`, `concrete` or `write_update`. Both raise `RegistrationError` when
   the class is defined; rename yours:
 
+    <!-- doctest: continue -->
     ```python
     class Session(Model):
         id: int = pk()
@@ -233,6 +234,7 @@ SQLite converts a number stored alone in it, so a large integer loses digits and
 | MySQL, MariaDB | `decimal(65,30)` | the same; read back with scale 30 (`Decimal("1.5")` returns as `Decimal("1.500…0")`, equal in value) |
 | SQLite | `text` (its exact spelling) | `=`, `ne`, `in`, `isnull` only; `12.3` and `12.30` differ; range filters and `order_by` raise `FieldError` |
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 from decimal import Decimal
@@ -243,6 +245,7 @@ class Price(Model):
     amount: Decimal
 ```
 
+<!-- doctest: skip reason="fragment: Price is defined outside this block" -->
 ```python
 # inside an async operation
 # every backend
@@ -305,6 +308,7 @@ migration plan, project or admin registration, or a foreign key to it).
 `constraints=Field(...)` for built-in checks and `validators=(...)` for
 synchronous application rules:
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 from hinoki import Field
@@ -350,6 +354,7 @@ constraints remain authoritative.
 An abstract model has no table: it is not migrated, cannot be queried and only
 exists to be subclassed.
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class Keyed(Model, abstract=True):
@@ -471,6 +476,7 @@ partial unique index for live rows needs a custom SQL migration.
 
 `many_to_many(...)` is a class attribute, not a column: the model keeps its own columns and Hinoki generates (or adopts) a bridge model that holds the links.
 
+<!-- doctest: skip reason="fragment: Model is defined outside this block" -->
 ```python
 # notes/apps/billing/models.py (continued)
 class Label(Model):

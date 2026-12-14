@@ -103,6 +103,7 @@ Take the baseline from the released version. The second command exits `1` and li
 
 `request_cases` reads an OpenAPI document and returns one `RequestCase` per operation with a JSON body: `method`, `path`, a valid `body`, and `invalid`, a list of `(description, body)` pairs that each break one constraint.
 
+<!-- doctest: skip reason="imports shop, a module of the reader's own project or an optional dependency" -->
 ```python
 # tests/bodiestest.py
 from hinoki.ai.samples import request_cases

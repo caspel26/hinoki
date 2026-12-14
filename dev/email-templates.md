@@ -8,6 +8,7 @@ The code on this page is the code of [`examples/mailroom`](https://github.com/ca
 
 A template file is TOML with a `subject`, a `template` (the HTML) and, optionally, a `text` and a `description`. The context it reads is a `Schema`:
 
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 ```python
 # mailroom/messages.py
 class Account(Schema):
@@ -48,6 +49,7 @@ template = '''
 
 `mail.Template.file(path, context=Welcome)` names the file and its context. Nothing is read when the module is imported; the name defaults to the file's stem (`welcome`):
 
+<!-- doctest: skip reason="fragment: mail is defined outside this block" -->
 ```python
 # mailroom/messages.py
 WELCOME = mail.Template.file(HERE / "welcome.toml", context=Welcome)
@@ -62,6 +64,7 @@ A template built in code takes the same parts: `mail.Template(name="x", subject=
 
 List the templates when you create the application. Nothing registers by import:
 
+<!-- doctest: skip reason="fragment: MailroomSettings is defined outside this block" -->
 ```python
 # mailroom/main.py
 def build_app(settings: MailroomSettings) -> Hinoki:
@@ -78,6 +81,7 @@ The auto-installed `EmailModule` receives the list. If you declare the module yo
 
 A route builds the context, renders it with `Template.message(context, to=...)` and sends the message:
 
+<!-- doctest: skip reason="quoted from examples/mailroom, checked by tests/mailtemplatesdoctest.py" -->
 ```python
 # mailroom/routes.py
     @group.post("/signup", status=202)
@@ -93,6 +97,7 @@ A route builds the context, renders it with `Template.message(context, to=...)` 
 
 `message` takes the other `Message` options (`cc`, `bcc`, `reply_to`, `headers`, `attachments`, `inline_images`, `sender`) as keywords. A test sends through the `memory` backend, which keeps the message in the mailer's outbox:
 
+<!-- doctest: skip reason="fragment: mail is defined outside this block" -->
 ```python
 # mailroom_tests/mailroomsendtest.py
 def messages() -> list[mail.Message]:
@@ -320,6 +325,7 @@ template = "<p>Ciao {{ name }}</p>"
 
 Every locale variant is compiled and verified against the same `Schema` (errors report `name[locale]`). Pass `locale=` to `render(...)` or `message(...)` — Hinoki normalizes `_` to `-`, matches case-insensitively, falls back to the language prefix (e.g. `it-CH` → `it`), and otherwise falls back to `default_locale`:
 
+<!-- doctest: skip reason="fragment: WELCOME is defined outside this block" -->
 ```python
 msg = WELCOME.message(ctx, to=("ada@example.com",), locale="it-CH")
 ```
@@ -330,6 +336,7 @@ Preview a specific locale from the CLI with `hinoki mail preview welcome --local
 
 Some templates live in a database table, not in a file. `examples/mailroom/mailroom/notices.py` builds one from strings, without a `Schema`:
 
+<!-- doctest: skip reason="fragment: mail is defined outside this block" -->
 ```python
 # mailroom/notices.py
 def notice_template(slug: str) -> mail.Template[mail.Context]:
