@@ -199,7 +199,8 @@ def lane_blockers(binding: Binding, bus: EventBus | None = None) -> list[Blocker
         names = ", ".join(p.name for p in binding.params if p.bound is not None)
         found.append(Blocker("constrained_query_parameter", names, None))
     found += [Blocker(code, "", None) for code in guard_event_codes(binding, bus)]
-    if binding.is_async:
+    generated = getattr(binding.route.handler, "hinoki_generated", False)
+    if binding.is_async and not generated:
         found += [
             Blocker(finding.code, finding.message, finding.location)
             for finding in proof_findings(binding.route.handler, bus)

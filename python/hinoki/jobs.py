@@ -9,6 +9,7 @@ import secrets
 import signal
 import threading
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -260,11 +261,22 @@ class JobRegistry:
 
 
 class MemoryJobBackend:
-    """In-memory job backend for fast unit tests."""
+    """In-memory job backend for fast unit tests.
 
-    def __init__(self) -> None:
+    Pass ``max_completed`` to bound how many completed (``done``) job records
+    are retained in memory; when exceeded, the oldest completed records are
+    evicted.
+    """
+
+    def __init__(self, *, max_completed: int | None = None) -> None:
+        if max_completed is not None and (
+            isinstance(max_completed, bool) or max_completed < 0
+        ):
+            raise ValueError("max_completed must be >= 0")
         self._lock = threading.Lock()
         self._rows: dict[str, JobRecord] = {}
+        self._max_completed = max_completed
+        self._completed_order: deque[str] = deque()
 
     async def enqueue(self, record: JobRecord) -> JobRecord:
         with self._lock:
@@ -315,9 +327,17 @@ class MemoryJobBackend:
         with self._lock:
             row = self._rows.get(job_id)
             if row is not None and row.worker_id == worker_id:
+                already_done = row.status == "done"
                 self._rows[job_id] = replace(
                     row, status="done", locked_until=None, updated_at=now
                 )
+                if self._max_completed is not None and not already_done:
+                    self._completed_order.append(job_id)
+                    while len(self._completed_order) > self._max_completed:
+                        oldest = self._completed_order.popleft()
+                        old_row = self._rows.get(oldest)
+                        if old_row is not None and old_row.status == "done":
+                            self._rows.pop(oldest, None)
 
     async def fail(
         self,
