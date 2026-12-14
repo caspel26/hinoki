@@ -704,37 +704,58 @@ async def test_delete_requires_signed_confirm_token(items_db: str) -> None:
         db_conn.close()
 
 
-def test_confirm_registration_rejects_form_files_and_reserved_field() -> None:
+def test_confirm_registration_allows_form_and_files_and_rejects_reserved_field() -> (
+    None
+):
     class NoteForm(Schema):
         note: str
 
     class ReservedForm(Schema):
         _confirmed: str
 
+    class ReservedStageForm(Schema):
+        _stage: str
+
+    class ReservedCancelForm(Schema):
+        _cancel: str
+
     site = admin.Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
 
-    with pytest.raises(RegistrationError, match="form"):
+    @site.action("/a", form=NoteForm, confirm="Run?")
+    async def with_form(
+        action: admin.ActionRequest[NoteForm],
+    ) -> admin.Redirect:
+        return admin.Redirect(to=action.admin_url())
 
-        @site.action("/a", form=NoteForm, confirm="Run?")
-        async def with_form(
-            action: admin.ActionRequest[None], data: NoteForm
-        ) -> admin.Redirect:
-            return admin.Redirect(to=action.admin_url())
-
-    with pytest.raises(RegistrationError, match="file"):
-
-        @site.action("/b", confirm="Upload?")
-        async def with_file(
-            action: admin.ActionRequest[None],
-            upload: Annotated[UploadedFile, admin.File()],
-        ) -> admin.Redirect:
-            return admin.Redirect(to=action.admin_url())
+    @site.action("/b", confirm="Upload?")
+    async def with_file(
+        action: admin.ActionRequest[None],
+        upload: Annotated[UploadedFile, admin.File()],
+    ) -> admin.Redirect:
+        _ = upload
+        return admin.Redirect(to=action.admin_url())
 
     with pytest.raises(RegistrationError, match="_confirmed"):
 
         @site.action("/c", form=ReservedForm)
         async def with_reserved(
-            action: admin.ActionRequest[None], data: ReservedForm
+            action: admin.ActionRequest[None],
+        ) -> admin.Redirect:
+            return admin.Redirect(to=action.admin_url())
+
+    with pytest.raises(RegistrationError, match="_stage"):
+
+        @site.action("/c2", form=ReservedStageForm)
+        async def with_reserved_stage(
+            action: admin.ActionRequest[None],
+        ) -> admin.Redirect:
+            return admin.Redirect(to=action.admin_url())
+
+    with pytest.raises(RegistrationError, match="_cancel"):
+
+        @site.action("/c3", form=ReservedCancelForm)
+        async def with_reserved_cancel(
+            action: admin.ActionRequest[None],
         ) -> admin.Redirect:
             return admin.Redirect(to=action.admin_url())
 
