@@ -1,10 +1,11 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyType};
 
-use super::compile::{class_fields, instance_fields};
-use super::model::{FieldGuides, SchemaWireNames};
+use super::compile::{class_fields, class_fields_with_wire, instance_fields};
+use super::model::{FieldDatetimeWires, FieldGuides, SchemaWireNames};
 use super::narrow::{narrow, narrowed_parts};
 use super::scalars::wire_text;
+use crate::request::{shape_datetime, shape_time, DatetimeWireOverride, WireOptions};
 
 const DUMP_DEPTH: usize = 1000;
 
@@ -19,6 +20,7 @@ struct Mode {
     /// ignore `dump()` overrides and refuse `Secret` values, so the result
     /// validates back into the same schema.
     storage: bool,
+    datetime_wire: WireOptions,
 }
 
 struct SerializationOptions<'a> {
@@ -76,7 +78,7 @@ fn convert<'py>(
         return convert_schema(value, mode, depth);
     }
     if mode.json_mode {
-        return convert_json_object(value, mode.storage);
+        return convert_json_object(value, mode.storage, mode.datetime_wire);
     }
     Ok(value.clone())
 }
@@ -201,28 +203,39 @@ fn convert_narrowed<'py>(
 fn convert_json_object<'py>(
     value: &Bound<'py, PyAny>,
     storage: bool,
+    wire: WireOptions,
 ) -> PyResult<Bound<'py, PyAny>> {
-    if storage && value.is_instance(crate::pytypes::secret_class(value.py())?)? {
+    let py = value.py();
+    if storage && value.is_instance(crate::pytypes::secret_class(py)?)? {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "Secret values cannot be stored: they would be written masked",
         ));
     }
     if let Some(text) = crate::pytypes::exact_uuid_text(value)? {
-        return Ok(pyo3::types::PyString::new(value.py(), &text).into_any());
+        return Ok(pyo3::types::PyString::new(py, &text).into_any());
     }
-    if value
-        .get_type()
-        .is(crate::pytypes::datetime_class(value.py())?)
-    {
-        return value.call_method0(pyo3::intern!(value.py(), "isoformat"));
+    if value.get_type().is(crate::pytypes::datetime_class(py)?) {
+        let iso = value.call_method0(pyo3::intern!(py, "isoformat"))?;
+        if wire.is_default() {
+            return Ok(iso);
+        }
+        let text = iso.cast::<pyo3::types::PyString>()?.to_str()?;
+        let shaped = shape_datetime(text, wire);
+        return Ok(pyo3::types::PyString::new(py, &shaped).into_any());
+    }
+    if wire.millis && value.is_instance(crate::pytypes::time_class(py)?)? {
+        let iso = value.call_method0(pyo3::intern!(py, "isoformat"))?;
+        let text = iso.cast::<pyo3::types::PyString>()?.to_str()?;
+        let shaped = shape_time(text, wire);
+        return Ok(pyo3::types::PyString::new(py, &shaped).into_any());
     }
     if let Some(text) = wire_text(value)? {
-        return Ok(pyo3::types::PyString::new(value.py(), &text).into_any());
+        return Ok(pyo3::types::PyString::new(py, &text).into_any());
     }
     if let Some(member) = crate::pytypes::enum_value(value)? {
         return Ok(member);
     }
-    let dump_name = pyo3::intern!(value.py(), "dump");
+    let dump_name = pyo3::intern!(py, "dump");
     if value.hasattr(dump_name)? {
         return value.call_method0(dump_name);
     }
@@ -235,8 +248,12 @@ fn dump_instance_at<'py>(
     depth: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let py = value.py();
-    let (names, unset, computed, guides) = dump_schema_fields(value, &options)?;
-    let mode = options.mode;
+    let (names, unset, computed, guides, schema_wire, field_wires) =
+        dump_schema_fields(value, &options)?;
+    let mut mode = options.mode;
+    if mode.json_mode && !mode.storage {
+        mode.datetime_wire = schema_wire.apply(mode.datetime_wire);
+    }
     let supplied = supplied_fields(value, mode.exclude_unset)?;
     let out = PyDict::new(py);
     let first_computed = names.len() - computed;
@@ -257,21 +274,36 @@ fn dump_instance_at<'py>(
         if let Some(Some(guide)) = guides.get(index) {
             item = narrow(&item, guide, false)?.unwrap_or(item);
         }
-        out.set_item(&wire_name, convert(&item, mode, depth)?)?;
+        let mut field_mode = mode;
+        if field_mode.json_mode && !field_mode.storage {
+            if let Some(override_wire) = field_wires.get(index) {
+                field_mode.datetime_wire = override_wire.apply(field_mode.datetime_wire);
+            }
+        }
+        out.set_item(&wire_name, convert(&item, field_mode, depth)?)?;
     }
     Ok(out)
 }
 
+type DumpSchemaFields = (
+    SchemaWireNames,
+    Py<PyAny>,
+    usize,
+    FieldGuides,
+    DatetimeWireOverride,
+    FieldDatetimeWires,
+);
+
 fn dump_schema_fields(
     value: &Bound<'_, PyAny>,
     options: &SerializationOptions<'_>,
-) -> PyResult<(SchemaWireNames, Py<PyAny>, usize, FieldGuides)> {
+) -> PyResult<DumpSchemaFields> {
     let mode = options.mode;
     let class = options
         .declared
         .cloned()
         .unwrap_or_else(|| value.get_type());
-    if let Some(fields) = class_fields(
+    if let Some(fields) = class_fields_with_wire(
         &class,
         mode.controlled && !mode.storage,
         mode.by_alias,
@@ -356,6 +388,7 @@ pub fn dump_instance<'py>(
                 exclude_unset: false,
                 controlled: false,
                 storage: false,
+                datetime_wire: WireOptions::default(),
             },
             exclude: &exclude,
             include: None,
@@ -384,6 +417,7 @@ pub fn serialize_instance<'py>(
                 exclude_unset,
                 controlled: exclude_unset || !by_alias,
                 storage: false,
+                datetime_wire: WireOptions::default(),
             },
             exclude: &exclude,
             include: include.as_deref(),
@@ -408,6 +442,7 @@ pub fn dump_for_storage<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, P
                 exclude_unset: false,
                 controlled: false,
                 storage: true,
+                datetime_wire: WireOptions::default(),
             },
             exclude: &[],
             include: None,
@@ -435,6 +470,7 @@ pub(crate) fn serialize_as<'py>(
                 exclude_unset,
                 controlled: exclude_unset || !by_alias,
                 storage: false,
+                datetime_wire: WireOptions::default(),
             },
             exclude,
             include,
@@ -529,6 +565,7 @@ pub fn dump_as<'py>(
                 exclude_unset: false,
                 controlled: false,
                 storage: false,
+                datetime_wire: WireOptions::default(),
             },
             exclude: &[],
             include: None,

@@ -661,13 +661,14 @@ column by the calendar day or the hour in a named IANA zone. Pass a
 
 ```python
 from datetime import datetime
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from hinoki.orm import Count, Model, TruncDay, TruncHour, field
+from hinoki.orm import Count, Model, TruncDay, TruncHour, uuid_pk
 
 
 class Order(Model, table="orders"):
-    id: int = field(primary_key=True)
+    id: UUID = uuid_pk()
     created_at: datetime
 
 

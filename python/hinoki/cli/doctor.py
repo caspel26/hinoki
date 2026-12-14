@@ -22,8 +22,8 @@ from hinoki.cli.actioninfo import (
 )
 from hinoki.cli.check import build_app
 from hinoki.cli.lanesnapshot import decisions_of
+from hinoki.cli.loaderror import describe_load_error
 from hinoki.cli.reportui import doctor_text
-from hinoki.errors import RegistrationError
 from hinoki.project import (
     ProjectError,
     ProjectManifest,
@@ -139,15 +139,10 @@ BUILD_HINT = (
 
 
 def _load_failure(exc: BaseException, limit: int = 300) -> tuple[str, str]:
-    """Summary and fix of a load failure. The message of a ``RegistrationError``
-    with no chained cause is shown on one line, truncated; any other error, or a
-    chain that may come from a settings value, shows only its class name."""
-    name = type(exc).__name__
-    if not isinstance(exc, RegistrationError) or exc.__cause__ is not None:
-        return f"target could not be loaded ({name})", TARGET_HINT
-    text = " ".join(str(exc).split())
-    shown = text if len(text) <= limit else text[: limit - 3] + "..."
-    return f"target could not be loaded ({name}: {shown})", BUILD_HINT
+    """Summary and fix of a load failure via the shared CLI load-error helper."""
+    summary, has_message = describe_load_error(exc, limit=limit)
+    hint = BUILD_HINT if has_message else TARGET_HINT
+    return f"target could not be loaded ({summary})", hint
 
 
 def _lane_check(app: Hinoki) -> Check:

@@ -593,6 +593,8 @@ def is_plain_schema(schema: type[Schema]) -> bool:
         and type(schema.__normalizers__) is tuple
         and not schema.__normalizers__
         and not schema.__computed_specs__
+        and schema.__schema_config__.datetime_utc is None
+        and schema.__schema_config__.datetime_precision is None
         and inspect.getattr_static(schema, "__post_init__", None) is None
         and inspect.getattr_static(schema, "__new__")
         is inspect.getattr_static(object, "__new__")
@@ -651,6 +653,7 @@ def schema_fields(
             or field_type.enum_class is not model_types[name].enum_class
             or field_type.nullable != model_types[name].nullable
             or field_type.info.constraints()
+            or field_type.info.wire_options()
             or field_type.allows_unset
             or field_type.item is not None
             or field_type.schema is not None

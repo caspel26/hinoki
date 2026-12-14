@@ -28,6 +28,7 @@ from hinoki.jsonvalue import JsonObject, JsonValue
 from hinoki.mail import EmailModule, TemplateBase, TemplateError
 from hinoki.routing import Route
 from hinoki.schema import Schema
+from hinoki.settings import SecuritySettings
 
 if TYPE_CHECKING:
     from hinoki.app import Hinoki
@@ -140,9 +141,11 @@ class Rule:
         location: str,
         status: Status = Status.VIOLATED,
         subject: str | None = None,
+        fix: str | None = None,
     ) -> Diagnostic:
         """``subject`` identifies the thing for waivers; an empty subject marks a
         diagnostic that cannot be waived (the rule could not do its job)."""
+        chosen_fix = self.fix if fix is None else fix
         return Diagnostic(
             self.id,
             self.severity,
@@ -152,7 +155,7 @@ class Rule:
             self.explanation,
             status,
             location if subject is None else subject,
-            fix=self.fix if status is Status.VIOLATED else "",
+            fix=chosen_fix if status is Status.VIOLATED else "",
         )
 
     def describe(self) -> dict[str, Any]:
@@ -1022,6 +1025,107 @@ class Imports:
     forbid: ClassVar[Callable[..., Rule]] = ForbidImports
 
 
+def _route_header_gaps(
+    route: Route, security: SecuritySettings
+) -> tuple[list[str], list[str]]:
+    """Missing security headers / request id on ``route`` and their fixes."""
+    missing: list[str] = []
+    fixes: list[str] = []
+    if not route.security_headers:
+        missing.append("security headers (security_headers=False)")
+        fixes.append("remove security_headers=False from the action decorator")
+    if not route.request_id:
+        missing.append("request id (request_id=False)")
+        fixes.append("remove request_id=False from the action decorator")
+    if route.excluded_security_headers:
+        names = ", ".join(h.value for h in route.excluded_security_headers)
+        missing.append(f"security headers excluded by Mount ({names})")
+        fixes.append(
+            "remove excluded_security_headers from the Mount "
+            "(or set excluded_security_headers=())"
+        )
+    elif route.excluded_security_headers is None and security.excluded_headers:
+        names = ", ".join(h.value for h in security.excluded_headers)
+        missing.append(f"security headers excluded by settings ({names})")
+        fixes.append(
+            "remove excluded headers from SecuritySettings.excluded_headers "
+            "(or set Mount(..., excluded_security_headers=()))"
+        )
+    if security.frame_options is None:
+        missing.append("x-frame-options (SecuritySettings.frame_options=None)")
+        fixes.append(
+            "set SecuritySettings.frame_options (for example FrameOptions.SAMEORIGIN)"
+        )
+    return missing, fixes
+
+
+def _status_exclusion_diagnostic(
+    rule: Rule, app: Hinoki, security: SecuritySettings
+) -> Diagnostic | None:
+    if not (security.status_exclusions and security.status_excluded_headers):
+        return None
+    statuses = ", ".join(str(code) for code in security.status_exclusions)
+    headers = ", ".join(h.value for h in security.status_excluded_headers)
+    location = where(type(app.settings)) if app.settings is not None else "settings"
+    return rule.diagnostic(
+        f"security.status_exclusions omits {headers} on status {statuses}",
+        location,
+        subject="security.status_exclusions",
+        fix=(
+            "remove status_exclusions and status_excluded_headers from SecuritySettings"
+        ),
+    )
+
+
+class RequireSecurityHeaders(Rule):
+    id = "HNK-SEC-001"
+    phase = Phase.STARTUP
+    severity = Severity.ERROR
+    explanation = (
+        "Routes without security headers or a request id leave responses "
+        "without browser hardening headers or request correlation."
+    )
+    fix = (
+        "keep security_headers=True and request_id=True on the action, and "
+        "do not exclude security headers in SecuritySettings or Mount"
+    )
+
+    def __init__(self, match: str = "*", except_: Iterable[str] = ()) -> None:
+        self.match = match
+        self.except_ = tuple(except_)
+
+    def summary(self) -> str:
+        text = f"matching actions ({self.match}) keep security headers and request id"
+        if self.except_:
+            text += f", except {', '.join(self.except_)}"
+        return text
+
+    def check(self, project: Project) -> Iterator[Diagnostic]:
+        app = project.app
+        configured = getattr(app.settings, "security", None)
+        security = (
+            configured
+            if isinstance(configured, SecuritySettings)
+            else SecuritySettings()
+        )
+        for route in app.routes:
+            if not matches(route, (self.match,)) or matches(route, self.except_):
+                continue
+            missing, fixes = _route_header_gaps(route, security)
+            if not missing:
+                continue
+            name = qualified(route)
+            yield self.diagnostic(
+                f"{route.method} {route.path} ({name}) omits {', '.join(missing)}",
+                where(route.handler),
+                subject=name,
+                fix="; ".join(fixes),
+            )
+        status_finding = _status_exclusion_diagnostic(self, app, security)
+        if status_finding is not None:
+            yield status_finding
+
+
 class Actions:
     """Namespace of action rules."""
 
@@ -1031,6 +1135,7 @@ class Actions:
     require_pagination: ClassVar[Callable[..., Rule]] = RequirePagination
     require_permissions: ClassVar[Callable[..., Rule]] = RequirePermissions
     require_consistent_errors: ClassVar[Callable[..., Rule]] = RequireConsistentErrors
+    require_security_headers: ClassVar[Callable[..., Rule]] = RequireSecurityHeaders
 
 
 class Transactions:

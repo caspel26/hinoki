@@ -173,7 +173,12 @@ def merge_field_metadata(
     for extra in extras:
         if not isinstance(extra, FieldInfo):
             continue
-        merged = {**extra.constraints(), **extra.notes(), **merged}
+        merged = {
+            **extra.constraints(),
+            **extra.notes(),
+            **extra.wire_options(),
+            **merged,
+        }
         if extra.alias is not None:
             alias = merge_alias(alias, extra.alias, where)
         if extra.discriminator is not None:
@@ -226,6 +231,12 @@ def field_info_from_constraints(
         upper=cast(bool | None, constraints.get("upper")),
         alias=alias,
         discriminator=discriminator,
+        datetime_utc=cast(
+            Literal["+00:00", "Z"] | None, constraints.get("datetime_utc")
+        ),
+        datetime_precision=cast(
+            Literal["us", "ms"] | None, constraints.get("datetime_precision")
+        ),
     )
 
 
@@ -451,7 +462,14 @@ def merge_single(member: object, info: FieldInfo, where: str) -> tuple[Any, Fiel
             f"{where}: conflicting aliases {inner.alias!r} and {info.alias!r}"
         )
     merged = field_info_from_constraints(
-        {**inner.constraints(), **inner.notes(), **info.constraints(), **info.notes()},
+        {
+            **inner.constraints(),
+            **inner.notes(),
+            **inner.wire_options(),
+            **info.constraints(),
+            **info.notes(),
+            **info.wire_options(),
+        },
         alias=info.alias if info.alias is not None else inner.alias,
         discriminator=info.discriminator or inner.discriminator,
     )
@@ -757,6 +775,29 @@ def value_type(value: Any, where: str, what: str) -> str:
     return "str" if isinstance(value, str) else "int"
 
 
+DATETIME_UTC_KINDS = frozenset(
+    {
+        "datetime",
+        "list",
+        "dict",
+        "tuple",
+        "schema",
+        "union",
+        "anyof",
+        "any",
+        "jsonvalue",
+    }
+)
+DATETIME_PRECISION_KINDS = DATETIME_UTC_KINDS | {"time"}
+
+
+def check_wire_options(info: FieldInfo, kind: str, where: str) -> None:
+    if info.datetime_utc is not None and kind not in DATETIME_UTC_KINDS:
+        raise RegistrationError(f"{where}: datetime_utc does not apply to {kind}")
+    if info.datetime_precision is not None and kind not in DATETIME_PRECISION_KINDS:
+        raise RegistrationError(f"{where}: datetime_precision does not apply to {kind}")
+
+
 def build_listed(
     listed: tuple[str, tuple[Any, ...], type[enum.Enum] | None],
     info: FieldInfo,
@@ -765,7 +806,7 @@ def build_listed(
     where: str,
 ) -> FieldType:
     kind, values, enum_class = listed
-    if info.constraints():
+    if info.constraints() or info.wire_options():
         raise RegistrationError(
             f"{where}: a Literal or Enum field lists its own values and takes no "
             "constraints"
@@ -807,6 +848,7 @@ def check_constraints(info: FieldInfo, kind: str, where: str) -> None:
         raise RegistrationError(
             f"{where}: constraint(s) {sorted(unsupported)} do not apply to {kind}"
         )
+    check_wire_options(info, kind, where)
     check_normalisation(info, where)
     if kind in {"str", "int", "float"}:
         check_one_of(info, kind, where)
@@ -921,7 +963,12 @@ def mapping_key(annotation: object, where: str, input_bounds: bool) -> FieldType
             "Annotated[str, Field(...)] as the key type to constrain keys"
         )
     extra = set(info.constraints()) - KEY_CONSTRAINTS
-    if extra or info.alias is not None or info.discriminator is not None:
+    if (
+        extra
+        or info.wire_options()
+        or info.alias is not None
+        or info.discriminator is not None
+    ):
         raise RegistrationError(
             f"{where}: dict keys accept only min_length, max_length and pattern"
         )

@@ -7,13 +7,41 @@ from pathlib import Path
 from mypy import api
 
 SOURCE = """
+from typing import Any
+
+from hinoki import errors
 from hinoki.orm import F, Model, field, pk
 
 
-class Post(Model):
+class Keyed(Model, abstract=True):
     id: int = pk()
+
+
+class Post(Keyed):
     title: str = field(max_length=50)
     views: int = 0
+
+
+async def generic_helper(model: type[Model]) -> None:
+    await model.acreate(id=1, title="dynamic")  # 10
+    await model.aget_or_none(id=1)  # 11
+
+
+async def keyed_helper(model: type[Keyed]) -> None:
+    await model.aget(id=1)  # 12
+    await model.aget(id="bad")  # 13
+
+
+def build_errors() -> list[errors.APIError]:
+    return [
+        errors.APIError(
+            "bad", code="022_001", status=400, details={"__all__": ["dup"]}
+        ),  # 14
+        errors.APIError(
+            "bad", code="022_001", status=400, details=["invalid date"]
+        ),  # 15
+        errors.APIError("bad", code="022_001", status=400, details="not-valid"),  # 16
+    ]
 
 
 async def main(anything: object, loose: dict[str, int]) -> None:
@@ -30,10 +58,16 @@ async def main(anything: object, loose: dict[str, int]) -> None:
 """
 
 
-def check(tmp_path: Path) -> list[str]:
+def check(tmp_path: Path, *, toml: bool = False) -> list[str]:
     (tmp_path / "plugin_models.py").write_text(SOURCE, encoding="utf-8")
-    config = tmp_path / "mypy.ini"
-    config.write_text("[mypy]\nplugins = hinoki.mypy_plugin\n", encoding="utf-8")
+    if toml:
+        config = tmp_path / "pyproject.toml"
+        config.write_text(
+            '[tool.mypy]\nplugins = ["hinoki.mypy_plugin"]\n', encoding="utf-8"
+        )
+    else:
+        config = tmp_path / "mypy.ini"
+        config.write_text("[mypy]\nplugins = hinoki.mypy_plugin\n", encoding="utf-8")
     out, _, _ = api.run(
         [
             "--config-file",
@@ -54,6 +88,11 @@ def test_misspelled_fields_and_wrong_value_types_are_reported(tmp_path: Path) ->
         for number, line in enumerate(SOURCE.splitlines(), start=1)
         if "# " in line
     }
-    assert {marks[number] for number in reported} == {"2", "3", "7", "9"}
+    assert {marks[number] for number in reported} == {"2", "3", "7", "9", "13", "16"}
     assert any('Unexpected field "titel" for "Post"' in line for line in errors)
     assert any('Argument "views" has incompatible type' in line for line in errors)
+
+
+def test_plugin_loads_from_pyproject_toml(tmp_path: Path) -> None:
+    errors = check(tmp_path, toml=True)
+    assert any('Unexpected field "titel" for "Post"' in line for line in errors)

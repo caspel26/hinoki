@@ -55,7 +55,7 @@ Check it at any time:
 hinoki check
 ```
 
-## The fifteen rules
+## The sixteen rules
 
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
@@ -65,6 +65,7 @@ hinoki check
 | `HNK-API-002` | `rules.Actions.require_return_type(match="*", except_=())` | startup | every action annotates a concrete return type (not missing, `Any` or `object`; `None` is fine for a `204`) |
 | `HNK-API-003` | `rules.Actions.require_pagination(match="*", except_=())` | startup | a `GET` action never returns a plain `list[...]` (alone or in a union): it returns a `Page` |
 | `HNK-API-004` | `rules.Actions.require_consistent_errors()` | startup | every error code declared in `errors=(...)` across all actions has one status and one `details_schema`; the diagnostic names both classes and routes (opt-in, see [below](#an-opt-in-rule-consistent-error-codes)) |
+| `HNK-SEC-001` | `rules.Actions.require_security_headers(match="*", except_=())` | startup | matching actions keep response security headers and request id enabled (no `security_headers=False`, `request_id=False`, `Mount(..., excluded_security_headers=...)`, `SecuritySettings.excluded_headers`, `SecuritySettings.frame_options=None`, or `SecuritySettings.status_exclusions`); default settings produce no findings (opt-in, see [below](#an-opt-in-rule-security-headers-and-request-id)) |
 | `HNK-TXN-001` | `rules.Transactions.require_atomic(methods=("POST", "PUT", "PATCH", "DELETE"), match="*", except_=())` | startup | state-changing actions are atomic: they declare `atomic=True`, or take it from their `RouteGroup` or `API` class (the effective value is checked), or state why not with [`atomic=db.NoTransaction("reason")`](transactions.md#hold-no-transaction-on-purpose), which `hinoki check` lists |
 | `HNK-SCH-001` | `rules.Schemas.forbid_exposure(*fields)` | startup | the named fields never appear in a response `Schema`: nested, in a subclass, in a union variant, as a field, an alias or a computed field; an action returning an arbitrary `dict` is reported as unverifiable (`hinoki.schema.JsonObject` and `dict[str, JsonValue]` are accepted as explicit dynamic JSON object returns) |
 | `HNK-SCH-002` | `rules.Schemas.require_string_limits()` | startup | every text field a client sends (nested, in containers, `dict` values and union variants included) has `max_length` or `one_of`; `Enum` and `Literal` fields pass |
@@ -88,6 +89,26 @@ routes, which open their own short transactions.
 from hinoki.rules import Actions, RuleSet
 
 rules = RuleSet(Actions.require_consistent_errors())
+```
+
+## An opt-in rule: security headers and request id
+
+`Actions.require_security_headers(match="*", except_=())` (`HNK-SEC-001`, phase `startup`) runs when you add it to your `RuleSet`. Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) and request id (`X-Request-Id`) are enabled by default in Hinoki, so an application using the defaults reports zero findings. The rule reports a violation only when a route, a `Mount`, or `SecuritySettings` actively disables them (`security_headers=False`, `request_id=False`, `Mount(..., excluded_security_headers=...)`, `SecuritySettings.excluded_headers`, `SecuritySettings.frame_options=None`, or `SecuritySettings.status_exclusions` with `status_excluded_headers`), with a fix hint naming the exact option to change. A `Mount(..., excluded_security_headers=())` that restores all headers overrides `SecuritySettings.excluded_headers` for its routes and passes.
+
+```python
+from hinoki import Hinoki, http
+from hinoki.rules import Actions, RuleSet
+
+
+@http.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+app = Hinoki(
+    include=[health],
+    rules=RuleSet(Actions.require_security_headers()),
+)
 ```
 
 ## An opt-in rule: email templates
@@ -285,6 +306,7 @@ The fix line each rule prints:
 | `HNK-API-002` | annotate the action's return type (a Schema, or None for status 204) |
 | `HNK-API-003` | return Page[Item] or CursorPage[Item] and paginate the action |
 | `HNK-API-004` | give the error classes that share a code the same status and the same details_schema, or give each its own code |
+| `HNK-SEC-001` | names the exact option to restore: remove `security_headers=False` / `request_id=False` from the action, clear `Mount(..., excluded_security_headers=...)`, or remove exclusions from `SecuritySettings` (`excluded_headers`, `frame_options=None`, `status_exclusions`) |
 | `HNK-TXN-001` | add atomic=True to the action, or declare it on its RouteGroup(..., atomic=True) or API class; an action that must not hold a transaction says why with atomic=db.NoTransaction("reason") (except_ also exempts it) |
 | `HNK-SCH-001` | remove the field from the response Schema, or return a Schema that does not carry it |
 | `HNK-SCH-002` | bound the field: Annotated[str, Field(max_length=...)] or one_of=... |

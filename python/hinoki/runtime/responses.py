@@ -21,6 +21,7 @@ from hinoki.errors import (
     WireFormatter,
     is_wire_only,
 )
+from hinoki.renderers import JSONRenderer
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -147,8 +148,51 @@ class HTTPError(Exception):
         ]
         items = _wire_detail_items(self.api_error)
         payload = {**self.body, "details": items} if items is not None else self.body
-        body = renderer.render(payload, cast("Request", None))
+        base_wire = renderer.wire if isinstance(renderer, JSONRenderer) else None
+        wire = _error_wire(base_wire, self.api_error)
+        if isinstance(renderer, JSONRenderer) and wire is not renderer.wire:
+            body = core.encode_json(
+                renderer.prepare(payload, cast("Request", None)),
+                renderer.indent,
+                renderer.sort_keys,
+                renderer.default,
+                renderer.ensure_ascii,
+                wire,
+            )
+        else:
+            body = renderer.render(payload, cast("Request", None))
         return Response(self.status, body, head)
+
+
+def _error_wire(
+    base: core.JsonWire | None, error: APIError | None
+) -> core.JsonWire | None:
+    if error is None:
+        return base
+    cls = type(error)
+    if cls.datetime_utc is None and cls.datetime_precision is None:
+        return base
+    spaced = False if base is None else base.spaced
+    utc_z = (
+        (False if base is None else base.utc_z)
+        if cls.datetime_utc is None
+        else cls.datetime_utc == "Z"
+    )
+    millis = (
+        (False if base is None else base.millis)
+        if cls.datetime_precision is None
+        else cls.datetime_precision == "ms"
+    )
+    if not (spaced or utc_z or millis):
+        return None
+    return core.JsonWire(spaced=spaced, utc_z=utc_z, millis=millis)
+
+
+def _rendered_wire(err: HTTPError, wire: core.JsonWire) -> Response:
+    items = _wire_detail_items(err.api_error)
+    payload = {**err.body, "details": items} if items is not None else err.body
+    head: Headers = [(b"content-type", b"application/json"), *err.extra_headers]
+    return Response(err.status, core.encode_json(payload, wire=wire), head)
 
 
 def _wire_detail_items(error: APIError | None) -> list[Schema] | None:
@@ -225,13 +269,10 @@ def _event_details(
     err: HTTPError, formatter: ErrorFormatter
 ) -> list[dict[str, Any]] | None:
     items = _wire_detail_items(err.api_error)
-    if (
-        isinstance(formatter, WireFormatter)
-        and formatter.renderer.wire is not None
-        and not is_wire_only(formatter)
-        and items is not None
-    ):
-        encoded = core.encode_json(items, wire=formatter.renderer.wire)
+    base = formatter.renderer.wire if isinstance(formatter, WireFormatter) else None
+    wire = _error_wire(base, err.api_error)
+    if wire is not None and not is_wire_only(formatter) and items is not None:
+        encoded = core.encode_json(items, wire=wire)
         return cast("list[dict[str, Any]]", core.decode_json(encoded))
     return err.details
 
@@ -242,12 +283,13 @@ def format_http_error(
     exc: Exception | None = None,
 ) -> Response:
     if formatter is None:
-        return err.response
-    default = (
-        err.rendered(formatter.renderer)
-        if isinstance(formatter, WireFormatter)
-        else err.response
-    )
+        wire = _error_wire(None, err.api_error)
+        return err.response if wire is None else _rendered_wire(err, wire)
+    if isinstance(formatter, WireFormatter):
+        default = err.rendered(formatter.renderer)
+    else:
+        wire = _error_wire(None, err.api_error)
+        default = err.response if wire is None else _rendered_wire(err, wire)
     method, path, route, query = request_meta.get()
     event = ErrorEvent(
         status=err.status,

@@ -38,4 +38,6 @@ A renderer may also add headers to the successful answer it wrote: override `Ren
 
 ::: hinoki.renderers.BytesRenderer
 
+::: hinoki.renderers.RedirectRenderer
+
 ::: hinoki.renderers.XMLRenderer

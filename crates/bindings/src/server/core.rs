@@ -459,6 +459,9 @@ pub struct Core {
     pub(super) in_flight: InFlight,
     pub(super) ready: AtomicBool,
     pub(super) request_policies: [Arc<RequestPolicy>; 2],
+    /// Policy for `400 disallowed_host` when `security.host_refusal_excluded_headers`
+    /// is configured, for `[http, https]`; `None` falls through to `request_policies`.
+    pub(super) host_refusal_policies: Option<[Arc<RequestPolicy>; 2]>,
     /// The policies of the routes that opted out of `security_headers` or
     /// `request_id` or sit in a `Mount` with its own header exclusion, indexed
     /// by action number; `None` for every other action.
@@ -677,7 +680,7 @@ impl ServerCore {
         read_forwarded=false,
         route_answers=Vec::new(), bare_policies=(Vec::new(), Vec::new()),
         headless=Vec::new(), static_mounts=Vec::new(), scoped_policies=Vec::new(),
-        status_policies=Vec::new()
+        status_policies=Vec::new(), host_refusal_policies=None
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -713,6 +716,7 @@ impl ServerCore {
         static_mounts: Vec<(u32, Py<StaticManifest>)>,
         scoped_policies: Vec<(u32, PolicySpec)>,
         status_policies: Vec<(u16, PolicySpec)>,
+        host_refusal_policies: Option<(Vec<Header>, Vec<Header>)>,
     ) -> PyResult<Self> {
         if redirect_https && hosts.is_none() {
             return Err(PyValueError::new_err(
@@ -763,6 +767,10 @@ impl ServerCore {
             .map(|(action, spec)| (action, ScopePolicies::from_spec(spec)))
             .collect();
         let request_policies = builder.pair(&global, true, true);
+        let host_refusal_policies = host_refusal_policies.map(|(http, https)| {
+            [http, https]
+                .map(|headers| RequestPolicy::new(headers.into(), builder.id, true, Box::new([])))
+        });
         let route_policies = builder.routes(&route_answers, &global, &scoped);
         let (max_query_bytes, max_header_bytes, max_body_bytes, max_in_flight) = limits;
         let (ws_router, ws_plans) = build_websockets(&websockets)?;
@@ -786,6 +794,7 @@ impl ServerCore {
                 in_flight: InFlight::new(max_in_flight),
                 ready: AtomicBool::new(false),
                 request_policies,
+                host_refusal_policies,
                 route_policies,
                 cors: cors.map(cors_from),
                 route_cors: route_cors

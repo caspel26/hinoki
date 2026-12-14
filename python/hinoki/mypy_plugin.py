@@ -28,6 +28,7 @@ from mypy.types import (
     ProperType,
     Type,
     TypeType,
+    TypeVarType,
     get_proper_type,
 )
 
@@ -40,20 +41,27 @@ WRITES: tuple[str, ...] = (
     *("update_from", "from_schema", "aupdate_within"),
 )
 FILTERS: tuple[str, ...] = (
-    *("filter", "exclude", "aget", "aget_or_none", "adelete"),
-    *("get", "get_or_none", "delete"),
+    *("filter", "exclude", "aget", "aget_or_none", "aget_as", "aget_or_none_as"),
+    *("adelete", "get", "get_or_none", "get_as", "get_or_none_as", "delete"),
 )
 CHECKED = dict.fromkeys(WRITES, "write") | dict.fromkeys(FILTERS, "filter")
 
 
 def model_of(receiver: Type) -> Instance | None:
-    """The model class a method is called on (``Post.acreate`` or ``post.assign``)."""
+    """The model class a method is called on (``Post.acreate`` or ``post.assign``).
+    Unparameterized ``type[Model]`` has no concrete columns and is skipped."""
     found: ProperType = get_proper_type(receiver)
     if isinstance(found, TypeType):
         found = get_proper_type(found.item)
     elif isinstance(found, CallableType) and found.is_type_obj():
         found = get_proper_type(found.ret_type)
-    if isinstance(found, Instance) and found.type.has_base(MODEL):
+    if isinstance(found, TypeVarType):
+        found = get_proper_type(found.upper_bound)
+    if (
+        isinstance(found, Instance)
+        and found.type.fullname != MODEL
+        and found.type.has_base(MODEL)
+    ):
         return found
     return None
 

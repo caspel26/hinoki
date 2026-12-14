@@ -166,17 +166,16 @@ The answer (default formatter), as run:
 `errors.define("InvoiceLocked", code=..., status=409, message=..., details=LockInfo)` is the one-call form. The class form is canonical: `define` returns `type[APIError]`, so mypy cannot check the `details=` argument of a `define` result, and the runtime check below does.
 
 * `details` stays optional: `InvoiceLocked()` answers without a `details` key.
-* Only an instance of exactly `details_schema` is accepted (a subclass could carry fields the document does not list). A dict, an instance of another schema or a non-sequence raises `TypeError` when the error is created, which the client sees as `500 internal_error` without text. Mypy rejects a `details=` that is not a `Schema`, a sequence of them or a list of dicts. On a class without `details_schema`, a `Schema` instance is a `TypeError` too: it would be written without being narrowed to declared fields.
+* Only an instance of exactly `details_schema` is accepted (a subclass could carry fields the document does not list). A dict, an instance of another schema or a non-sequence raises `TypeError` when the error is created, which the client sees as `500 internal_error` without text. Mypy rejects a `details=` that is not a `Schema`, a sequence of them, a list/tuple, or a mapping (such as a bare string). On a class without `details_schema`, a `Schema` instance is a `TypeError` too: it would be written without being narrowed to declared fields.
 * The dumped details are encoded as JSON when the error is created: a value the encoder refuses (an object inside a `dict[str, Any]` field) is a `TypeError`, so every server answers `500 internal_error` instead of failing while the answer is written. Building the item is your code: `LockInfo(locked_by=user_input)` that fails validation raises a `ValidationError` before the error exists, and the framework answers it as it answers any `ValidationError` from an action (`422 validation_error`, naming the fields of the item). Build items from values you trust, or catch the `ValidationError` and raise another error.
 * `details_schema` that is not a `Schema` subclass raises `TypeError` when the class is created (or when `define` is called). A class without `details_schema` takes `details` as given, as before.
 * A generated CRUD resource cannot map validation to a class that has a `details_schema`: the problems are its details, so `crud(...)` refuses it with a `RegistrationError`.
-* `datetime` fields inside typed `details` follow the application's [`ResponseSettings`](codecs.md#match-another-stacks-json-bytes) (`datetime_utc="+00:00"` by default; set `ResponseSettings(datetime_utc="Z")` to write UTC offsets with `Z` and `datetime_precision="ms"` to truncate fractional seconds to milliseconds). Non-UTC offsets and naive datetimes keep their text unchanged. This applies to `APIError` subclasses, `errors.define`, `errors.define_many`, and the `event.details` passed to a custom `error_formatter`:
+* `datetime` fields inside typed `details` follow the application's [`ResponseSettings`](codecs.md#match-another-stacks-json-bytes) (`datetime_utc="+00:00"` by default; set `ResponseSettings(datetime_utc="Z")` to write UTC offsets with `Z` and `datetime_precision="ms"` to truncate fractional seconds to milliseconds). Non-UTC offsets and naive datetimes keep their text unchanged. To override the format for one error class without changing the rest of the app, set `datetime_utc` and/or `datetime_precision` on the `APIError` subclass (or pass them to `errors.define(...)` / `ErrorSpec(...)`); nearest wins (`Field` over `SchemaConfig` over `APIError` over `ResponseSettings`). This applies to `APIError` subclasses, `errors.define`, `errors.define_many`, and the `event.details` passed to a custom `error_formatter`:
 
 ```python
 from datetime import UTC, datetime
 
 from hinoki import Hinoki, Schema, errors, http
-from hinoki.settings import AppSettings, ResponseSettings
 
 
 class LockInfo(Schema):
@@ -186,10 +185,7 @@ class LockInfo(Schema):
 class InvoiceLocked(errors.Conflict):
     code = "invoice_locked"
     details_schema = LockInfo
-
-
-class Settings(AppSettings):
-    response: ResponseSettings = ResponseSettings(datetime_utc="Z")
+    datetime_utc = "Z"
 
 
 @http.post("/invoices/lock", errors=(InvoiceLocked,))
@@ -199,8 +195,9 @@ async def lock_invoice() -> dict[str, str]:
     )
 
 
-app = Hinoki(settings=Settings(), include=[lock_invoice])
+app = Hinoki(include=[lock_invoice])
 # details[0]["locked_at"] is written as "2026-01-02T03:04:05Z"
+# while normal routes keep the app default "+00:00"
 ```
 
 The OpenAPI document lists the typed details only for the actions that declare the error (see [below](#describe-the-error-body-in-openapi)), and an MCP tool description names the schema and its fields: `409 invoice_locked (details: list of LockInfo with invoice_id, locked_by)`. With [`rules.Actions.require_consistent_errors()`](rules.md#an-opt-in-rule-consistent-error-codes) (`HNK-API-004`) `hinoki check` reports two declared errors that share a code but not a status or a `details_schema`.
@@ -470,6 +467,148 @@ orders = RouteGroup(
 - The class is an `APIError` subclass with a `4XX` status and no `details_schema`; anything else raises `TypeError`. A `ValidationError` the action raises itself is not remapped.
 - The OpenAPI document lists each class under its status with the problems as `details`, and drops the default `422` when every source is mapped. `ASGIClient(..., strict_errors=True)` accepts these codes.
 - A generated CRUD action takes `input_errors=` from its `Mount` or the application; its own [`CrudErrors(validation=...)`](crud.md#choose-the-error-answers) wins for the body of a write. On [Kiso](kiso.md) a hand-written action keeps its lane; a generated CRUD plan with `input_errors=` or `forbidden_query=` runs in Python (reason `input_errors` or `forbidden_query`).
+
+### Decide the answer from all the problems
+
+`input_errors=` also takes a function. It receives every problem of the request at once, as a tuple of `errors.InputProblem`, and returns the `APIError` to answer, or `None` to fall back to the classes of `InputErrors(...)` and then to `422 validation_error`. Pass the function itself, or `errors.InputErrors(answer=..., declares=(...))` to combine it with per-source classes and to list the classes it can return in the OpenAPI document. Here one body answers `422` for problems of shape (a missing field, a wrong type, a bad UUID) and for parameter problems, and `400` when only the body's values are wrong:
+
+```python
+# notes/apps/orders/api.py
+from typing import Annotated, Literal
+
+from hinoki import Schema, errors
+from hinoki.errors import InputProblem, ValidationType
+from hinoki.routing import RouteGroup
+from hinoki.schema import Field
+
+
+class InvalidRequest(errors.APIError):
+    status = 422
+    code = "invalid_request"
+    message = "Invalid request."
+
+
+class InvalidPayload(errors.APIError):
+    status = 400
+    code = "invalid_payload"
+    message = "Invalid payload."
+
+
+SHAPE = {ValidationType.REQUIRED, ValidationType.TYPE, ValidationType.UUID}
+
+
+def entry(problem: InputProblem) -> dict[str, object]:
+    return {"loc": list(problem.loc), "type": str(problem.type), "msg": problem.msg}
+
+
+def answer(problems: tuple[InputProblem, ...]) -> errors.APIError:
+    shape = [p for p in problems if p.type in SHAPE or p.source != "body"]
+    if shape:
+        return InvalidRequest(details=[entry(p) for p in shape])
+    return InvalidPayload(details=[entry(p) for p in problems])
+
+
+orders = RouteGroup(
+    "/orders",
+    input_errors=errors.InputErrors(
+        answer=answer, declares=(InvalidRequest, InvalidPayload)
+    ),
+)
+
+
+class OrderIn(Schema):
+    count: int
+    name: Annotated[str, Field(min_length=1, max_length=5)]
+    kind: Literal["a", "b"] = "a"
+
+
+@orders.post("/")
+async def create_order(
+    order: OrderIn, limit: Annotated[int, Field(ge=1)] = 10
+) -> dict[str, int]:
+    return {"count": order.count}
+```
+
+`{"name": ""}` answers `422 invalid_request` with only the `required` problem of `count`; `{"count": 1, "name": "", "kind": "c"}` answers `400 invalid_payload` with the `min_length` and `one_of` problems; `?limit=0` answers `422` whatever the body holds.
+
+`InputProblem` has these fields; none of them holds the rejected input:
+
+| Field | Meaning |
+| --- | --- |
+| `source` | `"path"`, `"query"` or `"body"` (`None` when it cannot be told) |
+| `loc` | the source, the parameter and the path inside it: `("body", "order", "name")`, `("query", "limit")` |
+| `field` | the last name in `loc`: `"name"` |
+| `path` | the dotted path of the default `details`: `"order.name"` |
+| `type` | an `errors.ValidationType`; the code a custom validator raises itself arrives as plain text |
+| `msg` | Hinoki's message: `"must be at least 1 characters"` |
+| `ctx` | the bound that was broken (`{"min_length": 1}`), or `None` |
+| `detail` | the `ErrorDetail` behind it |
+
+`ValidationType` is a `StrEnum` whose values are the `code` of the default `details`, a stable part of the API: `required`, `type`, `null`, `nul`, `finite`, `uuid`, `datetime`, `date`, `time`, `time_tz`, `duration`, `decimal`, `bytes`, `path`, `ipv4`, `ipv6`, `ipv4network`, `ipv6network`, `one_of` (a `Literal`, an `Enum` or `choices`), `pattern`, `min_length`, `max_length`, `ge`, `le`, `gt`, `lt` (number and date bounds alike), `multiple_of`, `union`, `discriminator_unknown`, `discriminator_required`, `discriminator_type`, `key_min_length`, `key_max_length`, `key_pattern`, `duplicate`, `duplicate_field`, `extra_forbidden`, `unknown`, `depth`, `too_deep` and `invalid_input`.
+
+- The function is synchronous: it runs where the request is refused, on Kiso and on ASGI alike. An `async def` raises `TypeError` when it is passed, and a function that returns anything other than `None` or an `APIError` with a `4XX` status that does not commit is a `500 internal_error`.
+- The function sees every problem of the request, so it decides the precedence; branch on `source` and `type` rather than on the order. The `details` it passes are the answer's `details`.
+- A function that can return `None` keeps the default `422` in the OpenAPI document; pass `default=` too when it never falls back that far. `declares=` lists the classes it returns; the document shows them under their statuses, and `ASGIClient(..., strict_errors=True)` accepts their codes.
+- The same scopes apply as for the classes: route, `RouteGroup` or `API` class, `Mount`, application.
+
+## Database constraint errors on handwritten routes
+
+By default, Hinoki translates `UniqueViolation` and `ProtectedError` to `409`, while `ForeignKeyViolation`, `CheckViolation` and `NotNullViolation` stay unhandled `500` server errors. Pass `db_errors=errors.DbErrors(...)` on an action (`@http.post(..., db_errors=...)`), a `RouteGroup`, an `API` class, a `Mount` or `Hinoki(...)` to map database constraint failures declaratively on handwritten routes:
+
+```python
+from hinoki import Schema, errors, http
+from notes.apps.billing.models import Invoice
+
+DuplicateNumber = errors.define(
+    "DuplicateNumber",
+    code="duplicate_number",
+    status=400,
+    message="An invoice with that number already exists.",
+)
+InvalidAccount = errors.define(
+    "InvalidAccount",
+    code="invalid_account",
+    status=409,
+    message="The referenced account does not exist.",
+)
+
+
+class InvoiceIn(Schema):
+    number: str
+    account_id: int
+
+
+@http.post(
+    "/invoices",
+    atomic=True,
+    db_errors=errors.DbErrors(unique=DuplicateNumber, foreign_key=InvalidAccount),
+)
+async def create_invoice(payload: InvoiceIn) -> dict[str, str]:
+    row = await Invoice.acreate(number=payload.number, account_id=payload.account_id)
+    return {"number": row.number}
+```
+
+* `errors.DbErrors` accepts `unique`, `foreign_key`, `check`, `not_null` and `protected`. Each option takes a `4XX` `APIError` subclass (with `commit=False`), a `4XX` HTTP status integer (which uses the built-in `UniqueConflict`, `ForeignKeyConflict`, `CheckConflict`, `NotNullConflict` or `ProtectedConflict` code at that status), or `None` to leave that failure unmapped. `unique` defaults to `errors.UniqueConflict` (`409`).
+* When an `atomic=True` action raises a database error, Hinoki rolls the transaction back before translating the exception into the HTTP error. Key values, constraint names and SQL statements are never included in the response body.
+* Mapped classes are listed in OpenAPI and accepted by `ASGIClient(..., strict_errors=True)`. On generated `crud(...)` routes, [`CrudErrors`](crud.md#choose-the-error-answers) takes precedence over `db_errors=`.
+
+### Choose the duplicate error for one write
+
+Use `errors.on_duplicate(...)` around a single insert or update when one action needs a specific status (`400` or `409`) and error code for a `UniqueViolation`:
+
+```python
+@http.post("/invoices/import", atomic=True)
+async def import_invoice(payload: InvoiceIn) -> dict[str, str]:
+    with errors.on_duplicate(
+        status=400, code="duplicate_number", message="Already imported."
+    ):
+        row = await Invoice.acreate(
+            number=payload.number, account_id=payload.account_id
+        )
+    return {"number": row.number}
+```
+
+Pass either a `4XX` `APIError` subclass (`with errors.on_duplicate(DuplicateNumber):`) or `status=` (default `409`), `code=` and `message=`. Because the raised `APIError` never commits, any enclosing `atomic=True` or `db.atomic()` transaction rolls back before the error response is sent, and no key values or SQL reach the client.
 
 When `security.redirect_https` is enabled, a plain HTTP request receives `308` with an HTTPS `Location` before routing or body parsing. The redirect requires an explicit `allowed_hosts` list and preserves the request method and target. A target that is not a path, such as `OPTIONS *`, is not redirected. See [browser security settings](web-security.md#browser-security-headers-and-https).
 

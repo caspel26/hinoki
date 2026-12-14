@@ -19,6 +19,7 @@ from typing import Any
 from hinoki import jsontext
 from hinoki.app import Hinoki
 from hinoki.cli.lanesnapshot import SnapshotError, lane_changes, read_snapshot
+from hinoki.cli.loaderror import format_load_error
 from hinoki.cli.new import add_arguments as add_new_arguments
 from hinoki.cli.reportui import check_summary, check_text, optout_labels
 from hinoki.cli.themecheck import check_theme, report
@@ -330,11 +331,28 @@ def render(
     return "\n".join([*lines, *extra])
 
 
+def _load_check_app(target: str) -> Hinoki | None:
+    try:
+        return build_app(target)
+    except (*USAGE_ERRORS, SystemExit) as exc:  # factories may exit
+        print(
+            f"error: cannot load {target}: {format_load_error(exc)}",
+            file=sys.stderr,
+        )
+        return None
+
+
 def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> int:
     if getattr(args, "theme", None):
         return check_theme(args.theme)
+    return _run_app_check(args, today)
+
+
+def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int:
+    app = _load_check_app(args.target)
+    if app is None:
+        return 2
     try:
-        app = build_app(args.target)
         app.load_components()
         if not templates_checked(app):
             return 2

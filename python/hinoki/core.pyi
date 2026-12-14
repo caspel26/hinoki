@@ -360,6 +360,11 @@ def compile_schemas(
     ) = None,
     computed_guides: list[tuple[str, Any] | None] | None = None,
     lax: list[int] | None = None,
+    datetime_wire: tuple[
+        tuple[bool | None, bool | None] | None,
+        list[tuple[bool | None, bool | None] | None],
+    ]
+    | None = None,
 ) -> CompiledSchema: ...
 def parse_query_string(
     raw: bytes, max_pairs: int, lossy: bool = False
@@ -1130,6 +1135,10 @@ class ServerCore:
         static_mounts: list[tuple[int, StaticManifest]] = ...,
         scoped_policies: list[tuple[int, _PolicyPairs]] = ...,
         status_policies: list[tuple[int, _PolicyPairs]] = ...,
+        host_refusal_policies: tuple[
+            list[tuple[bytes, bytes]], list[tuple[bytes, bytes]]
+        ]
+        | None = ...,
     ) -> None: ...
     def trusts(self, address: str) -> bool: ...
     def set_ready(self, ready: bool) -> None: ...

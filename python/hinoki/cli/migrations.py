@@ -5,15 +5,20 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from hinoki import jsontext
 from hinoki.cli.check import build_app
+from hinoki.cli.loaderror import (
+    format_load_error,
+    sanitize_error_message,
+)
+from hinoki.cli.loaderror import (
+    redacted_url as _redacted_url,
+)
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import MigrationError
 from hinoki.orm import Model, migrator
@@ -46,8 +51,6 @@ from hinoki.settings import (
 
 URL_VARIABLE = "HINOKI_DATABASE_URL"
 DEFAULT_SOURCE = "local SQLite default"
-UNPARSEABLE = "<unparseable URL>"
-_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*\Z")
 
 
 class DatabaseResolutionError(ProjectError):
@@ -71,24 +74,8 @@ class MigrationDatabase:
 
 
 def redacted_url(url: str) -> str:
-    """The URL with everything before its last ``@`` and its options masked.
-
-    Text that does not parse cleanly is not echoed at all.
-    """
-    scheme, separator, rest = url.partition("://")
-    if not separator or not _SCHEME.match(scheme):
-        return UNPARSEABLE
-    if any(char.isspace() for char in rest):
-        return f"{scheme}://{UNPARSEABLE}"
-    _credentials, at, location = rest.rpartition("@")
-    try:
-        parts = urlsplit(f"{scheme}://{location}")
-        _ = parts.port
-    except ValueError:
-        return f"{scheme}://{UNPARSEABLE}"
-    masked = "***@" if at else ""
-    options = "?..." if parts.query or parts.fragment else ""
-    return f"{scheme}://{masked}{parts.netloc}{parts.path}{options}"
+    """The URL with everything before its last ``@`` and its options masked."""
+    return _redacted_url(url)
 
 
 def migration_database(
@@ -203,14 +190,14 @@ def _settings_database(app: Any) -> tuple[str, str] | None:
 
 
 def _failure(target: str, error: BaseException) -> str:
-    # Settings errors name variables but never values; other messages may not,
-    # so only the failing module or attribute name is shown.
     kind = type(error).__name__
     if isinstance(error, SettingsError):
-        return f"cannot load the application's settings ({error})"
-    if isinstance(error, ImportError | AttributeError) and error.name:
+        return (
+            f"cannot load the application's settings ({sanitize_error_message(error)})"
+        )
+    if isinstance(error, ModuleNotFoundError | AttributeError) and error.name:
         return f"cannot import the application {target} ({kind}: {error.name!r})"
-    return f"cannot load the application {target} ({kind})"
+    return f"cannot load the application {target} ({format_load_error(error)})"
 
 
 def _anchor_sqlite(url: str, manifest: ProjectManifest | None) -> str:

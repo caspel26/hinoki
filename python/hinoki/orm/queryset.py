@@ -52,6 +52,7 @@ from hinoki.orm.relations import (
 )
 from hinoki.pagination import (
     DEFAULT_PAGE_SIZE,
+    MAX_SQL_OFFSET,
     CursorPage,
     CursorParams,
     OffsetPage,
@@ -1301,6 +1302,8 @@ class QuerySet[M: Model]:
         and materializes ``.items`` transparently without a second query."""
         self.refuse_lock("apaginate_as")
         resolved = PageParams(1, DEFAULT_PAGE_SIZE) if params is None else params
+        if resolved.overflow or resolved.offset > MAX_SQL_OFFSET:
+            return Page([], resolved.page, resolved.page_size, await self.acount())
         use_stable = resolved.stable if stable is None else stable
         if not use_stable:
             return (
@@ -1329,6 +1332,9 @@ class QuerySet[M: Model]:
         """
         self.refuse_lock("apaginate")
         resolved = PageParams(1, DEFAULT_PAGE_SIZE) if params is None else params
+        if resolved.overflow or resolved.offset > MAX_SQL_OFFSET:
+            total = await self.acount()
+            return Page([], resolved.page, resolved.page_size, total)
         use_stable = resolved.stable if stable is None else stable
         ordered = self.stably_ordered() if use_stable else self
         if not concurrent:
@@ -1350,6 +1356,9 @@ class QuerySet[M: Model]:
         unless ``stable=False`` (here or on the strategy)."""
         self.refuse_lock("apaginate_offset")
         resolved = OffsetParams(DEFAULT_PAGE_SIZE, 0) if params is None else params
+        if resolved.overflow or resolved.offset > MAX_SQL_OFFSET:
+            total = await self.acount()
+            return OffsetPage([], resolved.limit, resolved.offset, total, envelope)
         use_stable = resolved.stable if stable is None else stable
         ordered = self.stably_ordered() if use_stable else self
         total = await self.acount()

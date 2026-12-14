@@ -92,7 +92,7 @@ def test_doctor_explicit_target_reports_load_error_without_exception_details(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "hinoki.cli.doctor.build_app",
-        lambda _target: (_ for _ in ()).throw(ValueError("secret setting value")),
+        lambda _target: (_ for _ in ()).throw(RuntimeError("secret setting value")),
     )
 
     code = __main__.main(["doctor", "missing:app", "--format", "json"])

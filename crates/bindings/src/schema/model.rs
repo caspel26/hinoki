@@ -13,6 +13,7 @@ use super::internet::NetKind;
 use super::narrow::Guide;
 use super::scalars::{ClockTime, DecimalNumber, Duration};
 use super::typeddecode;
+use crate::request::DatetimeWireOverride;
 
 pub type SchemaWireNames = Vec<(String, String)>;
 /// Wire names, the `UNSET` sentinel and how many trailing names are computed.
@@ -20,12 +21,15 @@ pub type SchemaInstanceFields = Option<(SchemaWireNames, Py<PyAny>, usize)>;
 /// What each declared field's and computed value's annotation says about nested
 /// schemas, by position (declared fields first).
 pub(crate) type FieldGuides = Arc<[Option<Guide>]>;
+/// Per-field datetime wire overrides, aligned with declared fields then computed fields.
+pub(crate) type FieldDatetimeWires = Arc<[DatetimeWireOverride]>;
 
 /// One pre-resolved field entry in a schema's cached JSON encoding plan.
 pub(crate) struct JsonFieldEntry {
     pub(crate) attr: Py<PyString>,
     pub(crate) wire_name: String,
     pub(crate) quoted_key: Box<[u8]>,
+    pub(crate) datetime_wire: DatetimeWireOverride,
 }
 
 /// Cached, immutable field plan used by the JSON encoder for a `Schema` class.
@@ -37,6 +41,8 @@ pub(crate) struct JsonFieldPlan {
     pub(crate) guides: FieldGuides,
     /// Whether any field declares a nested schema (otherwise nothing to narrow).
     pub(crate) guided: bool,
+    /// Class-level datetime wire override from `SchemaConfig`.
+    pub(crate) datetime_wire: DatetimeWireOverride,
     pub(super) computed_source: Option<Py<PyAny>>,
 }
 
@@ -344,6 +350,10 @@ pub struct Compiled {
     pub(super) typed: Option<Arc<typeddecode::Typed>>,
     /// The nested-schema guides of the root's fields.
     pub(super) guides: FieldGuides,
+    /// Class-level datetime wire override from `SchemaConfig`.
+    pub(super) datetime_wire: DatetimeWireOverride,
+    /// Per-field datetime wire overrides (declared fields, then computed fields).
+    pub(super) field_datetime_wires: FieldDatetimeWires,
     /// Cached JSON serialization plan for this class, built on first encode.
     pub(super) json_plan: PyOnceLock<Arc<JsonFieldPlan>>,
 }

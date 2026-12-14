@@ -12,10 +12,15 @@ from typing import TYPE_CHECKING
 
 from hinoki.errors import (
     INPUT_SOURCES,
+    VALIDATION_TYPES,
     APIError,
     ErrorDetail,
+    InputErrors,
+    InputProblem,
     RegistrationError,
     ValidationError,
+    checked_input_answer,
+    loc_of,
 )
 from hinoki.runtime.responses import MAPPED_CAUSE
 
@@ -93,20 +98,51 @@ def failed_source(binding: Binding, error: ValidationError) -> str | None:
     return next((source for source in INPUT_SOURCES if source in found), None)
 
 
-def input_answer(binding: Binding, error: ValidationError) -> Exception:
-    """The ``InputErrors`` answer of a binding failure, else ``error`` itself."""
-    choice = binding.route.input_errors
-    if choice is None:
-        return error
+def input_problem(binding: Binding, detail: ErrorDetail) -> InputProblem:
+    """``detail`` as an ``InputErrors.answer`` receives it."""
+    loc = detail.loc or loc_of(detail.path)
+    names = [part for part in loc if isinstance(part, str)]
+    return InputProblem(
+        source=detail_source(binding, detail),
+        loc=loc,
+        field=names[-1] if names else "",
+        path=detail.path,
+        type=VALIDATION_TYPES.get(detail.code, detail.code),
+        msg=detail.message,
+        ctx=detail.ctx,
+        detail=detail,
+    )
+
+
+def class_answer(
+    choice: InputErrors, binding: Binding, error: ValidationError
+) -> APIError | None:
+    """The per-source class of ``choice`` built with the problems as details."""
     cls = choice.answer_for(failed_source(binding, error))
     if cls is None:
-        return error
-    answer: APIError = cls(
+        return None
+    return cls(
         details=[
             {"path": d.path, "code": d.code, "message": d.message}
             for d in error.details
         ]
     )
+
+
+def input_answer(binding: Binding, error: ValidationError) -> Exception:
+    """The ``InputErrors`` answer of a binding failure, else ``error`` itself:
+    the ``answer`` function first, then the per-source classes."""
+    choice = binding.route.input_errors
+    if choice is None:
+        return error
+    answer: APIError | None = None
+    if choice.answer is not None:
+        problems = tuple(input_problem(binding, d) for d in error.details)
+        answer = checked_input_answer(choice.answer(problems))
+    if answer is None:
+        answer = class_answer(choice, binding, error)
+    if answer is None:
+        return error
     setattr(answer, MAPPED_CAUSE, error)
     return answer
 
@@ -129,5 +165,6 @@ def mapped_classes(binding: Binding) -> tuple[tuple[type[APIError], ...], bool]:
     if choice is None:
         return (), bool(sources)
     answers = [choice.answer_for(source) for source in sorted(sources)]
-    classes = tuple(dict.fromkeys(cls for cls in answers if cls is not None))
+    found = (*choice.declares, *answers)
+    classes = tuple(dict.fromkeys(cls for cls in found if cls is not None))
     return classes, None in answers

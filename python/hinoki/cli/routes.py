@@ -31,6 +31,7 @@ from hinoki.cli.lanesnapshot import (
     read_snapshot,
     write_snapshot,
 )
+from hinoki.cli.loaderror import format_load_error
 from hinoki.cli.reportui import (
     ANY_HOST,
     any_host_suffix,
@@ -187,7 +188,10 @@ def run_routes(args: argparse.Namespace) -> int:
     try:
         app = build_app(args.target)
     except (*USAGE_ERRORS, SystemExit) as exc:
-        print(f"error: cannot load {args.target}: {exc}", file=sys.stderr)
+        print(
+            f"error: cannot load {args.target}: {format_load_error(exc)}",
+            file=sys.stderr,
+        )
         return 2
     if args.output is not None or args.check is not None:
         return run_snapshot(app, args)

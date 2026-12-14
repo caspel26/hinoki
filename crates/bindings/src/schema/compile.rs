@@ -8,13 +8,14 @@ use regex::Regex;
 
 use super::internet::NetKind;
 use super::model::{
-    Choice, Collection, Compiled, Definition, Direct, Field, FieldGuides, FieldTable,
-    JsonFieldEntry, JsonFieldPlan, Kind, LimitValue, NativeChoices, NativeLimit, NativeRules,
-    NativeSchema, Node, Normalize, Number, PyClass, PyRules, Rules, SchemaInstanceFields,
-    SchemaWireNames,
+    Choice, Collection, Compiled, Definition, Direct, Field, FieldDatetimeWires, FieldGuides,
+    FieldTable, JsonFieldEntry, JsonFieldPlan, Kind, LimitValue, NativeChoices, NativeLimit,
+    NativeRules, NativeSchema, Node, Normalize, Number, PyClass, PyRules, Rules,
+    SchemaInstanceFields, SchemaWireNames,
 };
 use super::scalars::DecimalNumber;
 use super::typeddecode;
+use crate::request::DatetimeWireOverride;
 
 fn compile_error(message: impl Into<String>) -> PyErr {
     pyo3::exceptions::PyValueError::new_err(message.into())
@@ -195,10 +196,20 @@ fn required_variants(constraints: &Bound<'_, PyDict>) -> PyResult<Vec<(String, u
 type DirectEntry = (usize, Option<Py<PyAny>>, Py<PyDict>, Py<PyDict>);
 
 /// `(class, [(name, wire_name, node, required), ...], forbid_extra)`; nested
+type WirePair = (Option<bool>, Option<bool>);
+type DatetimeWireInput = (Option<WirePair>, Vec<Option<WirePair>>);
+
+fn parse_wire_override(pair: Option<WirePair>) -> DatetimeWireOverride {
+    match pair {
+        Some((utc_z, millis)) => DatetimeWireOverride { utc_z, millis },
+        None => DatetimeWireOverride::default(),
+    }
+}
+
 /// schemas refer to a definition by index.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)] // the Python call is one flat signature
-#[pyo3(signature = (definitions, root, uuid_class, from_iso, unset, direct=None, computed_guides=None, lax=None))]
+#[pyo3(signature = (definitions, root, uuid_class, from_iso, unset, direct=None, computed_guides=None, lax=None, datetime_wire=None))]
 pub fn compile_schemas(
     py: Python<'_>,
     definitions: Vec<(Py<PyAny>, FieldTable<'_>, bool)>,
@@ -209,6 +220,7 @@ pub fn compile_schemas(
     direct: Option<Vec<DirectEntry>>,
     computed_guides: Option<Vec<Option<Bound<'_, PyAny>>>>,
     lax: Option<Vec<usize>>,
+    datetime_wire: Option<DatetimeWireInput>,
 ) -> PyResult<Compiled> {
     let lax = lax.unwrap_or_default();
     let mut direct = direct.unwrap_or_default();
@@ -281,6 +293,17 @@ pub fn compile_schemas(
         });
     }
     let guides = guides.into();
+    let (schema_wire, field_wires) = match datetime_wire {
+        Some((schema_pair, field_pairs)) => (
+            parse_wire_override(schema_pair),
+            field_pairs
+                .into_iter()
+                .map(parse_wire_override)
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+        None => (DatetimeWireOverride::default(), Arc::from([])),
+    };
     Ok(Compiled {
         definitions: built,
         root,
@@ -291,6 +314,8 @@ pub fn compile_schemas(
         native,
         typed,
         guides,
+        datetime_wire: schema_wire,
+        field_datetime_wires: field_wires,
         json_plan: PyOnceLock::new(),
     })
 }
@@ -651,22 +676,32 @@ fn build_json_field_plan(
 ) -> PyResult<JsonFieldPlan> {
     let declared = &compiled.definitions[compiled.root].fields;
     let mut entries = Vec::with_capacity(declared.len());
-    for field in declared {
+    for (index, field) in declared.iter().enumerate() {
         entries.push(JsonFieldEntry {
             attr: PyString::intern(py, &field.name).unbind(),
             wire_name: field.wire_name.clone(),
             quoted_key: quote_key(&field.wire_name),
+            datetime_wire: compiled
+                .field_datetime_wires
+                .get(index)
+                .copied()
+                .unwrap_or_default(),
         });
     }
     let mut has_computed = false;
     if let Some(computed) = computed_obj {
-        for entry in computed.try_iter()? {
+        for (offset, entry) in computed.try_iter()?.enumerate() {
             let (name, wire_name): (String, String) = entry?.extract()?;
             has_computed = true;
             entries.push(JsonFieldEntry {
                 attr: PyString::intern(py, &name).unbind(),
                 quoted_key: quote_key(&wire_name),
                 wire_name,
+                datetime_wire: compiled
+                    .field_datetime_wires
+                    .get(declared.len() + offset)
+                    .copied()
+                    .unwrap_or_default(),
             });
         }
     }
@@ -677,6 +712,7 @@ fn build_json_field_plan(
         streamable,
         guided: compiled.guides.iter().any(Option::is_some),
         guides: Arc::clone(&compiled.guides),
+        datetime_wire: compiled.datetime_wire,
         computed_source: computed_obj.map(|obj| obj.clone().unbind()),
     })
 }
@@ -741,6 +777,16 @@ pub fn instance_fields(
 /// What [`instance_fields`] reads from a class, and the guides of its declared fields.
 pub(crate) type ClassFields = Option<(SchemaWireNames, Py<PyAny>, usize, FieldGuides)>;
 
+/// What [`class_fields`] reads plus the schema and per-field datetime wire overrides.
+pub(crate) type ClassFieldsWithWire = Option<(
+    SchemaWireNames,
+    Py<PyAny>,
+    usize,
+    FieldGuides,
+    DatetimeWireOverride,
+    FieldDatetimeWires,
+)>;
+
 /// The fields of a schema class (`instance_fields` of one of its instances).
 pub(crate) fn class_fields(
     class: &Bound<'_, PyType>,
@@ -748,6 +794,19 @@ pub(crate) fn class_fields(
     by_alias: bool,
     with_computed: bool,
 ) -> PyResult<ClassFields> {
+    Ok(
+        class_fields_with_wire(class, honour_custom_dump, by_alias, with_computed)?
+            .map(|(names, unset, extra, guides, _, _)| (names, unset, extra, guides)),
+    )
+}
+
+/// The fields of a schema class along with its datetime wire overrides.
+pub(crate) fn class_fields_with_wire(
+    class: &Bound<'_, PyType>,
+    honour_custom_dump: bool,
+    by_alias: bool,
+    with_computed: bool,
+) -> PyResult<ClassFieldsWithWire> {
     let py = class.py();
     if !class.hasattr(intern!(py, "__hinoki_schema__"))? {
         return Ok(None);
@@ -783,6 +842,8 @@ pub(crate) fn class_fields(
         compiled.unset.clone_ref(py),
         extra,
         Arc::clone(&compiled.guides),
+        compiled.datetime_wire,
+        Arc::clone(&compiled.field_datetime_wires),
     )))
 }
 
