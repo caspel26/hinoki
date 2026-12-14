@@ -33,7 +33,7 @@
         {# Borderless typographic fact bar #}
         <div class="hn-kpi" aria-label="Built-in architecture tooling">
           <a class="hn-kpi__item" href="#rules">
-            <span class="hn-kpi__val">12<em> rules</em></span>
+            <span class="hn-kpi__val">15<em> rules</em></span>
             <span class="hn-kpi__label">Architecture rules built in</span>
             <span class="hn-kpi__sub">hinoki check · file, line, fix</span>
           </a>
@@ -767,16 +767,16 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
         <div class="hn-sec__body">
           <div class="hn-sec__head">
             <p class="hn-kicker">Architecture checks</p>
-            <h2 id="hn-s4-title">Twelve optional rules. Turn promises into CI checks.</h2>
+            <h2 id="hn-s4-title">Fifteen optional rules. Turn promises into CI checks.</h2>
             <p class="hn-lead">Adopt the rules your codebase cares about in a <code>RuleSet</code>. Every exception lives in <code>hinoki-rules.toml</code> with a reason, owner and expiry date — expired waivers fail CI with <code>HNK-WVR-002</code>.</p>
           </div>
 
           <div class="hn-explorer hn-surface" data-hn-explorer>
             <div class="hn-explorer__head">
               <div class="hn-switch" role="group" aria-label="Filter rules by scope" data-slider>
-                <button type="button" data-scope-filter="all" aria-pressed="true">all <span>12</span></button>
-                <button type="button" data-scope-filter="startup" aria-pressed="false">startup <span>10</span></button>
-                <button type="button" data-scope-filter="static" aria-pressed="false">static <span>2</span></button>
+                <button type="button" data-scope-filter="all" aria-pressed="true">all <span>15</span></button>
+                <button type="button" data-scope-filter="startup" aria-pressed="false">startup <span>11</span></button>
+                <button type="button" data-scope-filter="static" aria-pressed="false">static <span>4</span></button>
               </div>
               <a class="hn-link" href="{{ 'rules/' | url }}">Rules guide</a>
             </div>
@@ -789,10 +789,13 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
                 <li data-rule-item data-rule-id="HNK-API-001" data-scope="startup"><button type="button" aria-pressed="false"><code>HNK-API-001</code><span>No action returns a <code>Model</code>; responses are <code>Schema</code> classes.</span></button></li>
                 <li data-rule-item data-rule-id="HNK-API-002" data-scope="startup"><button type="button" aria-pressed="false"><code>HNK-API-002</code><span>Every action annotates a concrete return type.</span></button></li>
                 <li data-rule-item data-rule-id="HNK-API-003" data-scope="startup"><button type="button" aria-pressed="false"><code>HNK-API-003</code><span>A <code>GET</code> action returns a <code>Page</code>, never a plain list.</span></button></li>
+                <li data-rule-item data-rule-id="HNK-API-004" data-scope="startup"><button type="button" aria-pressed="false"><code>HNK-API-004</code><span>Each declared error code has one status and one details schema.</span></button></li>
                 <li data-rule-item data-rule-id="HNK-SCH-001" data-scope="startup"><button type="button" aria-pressed="false"><code>HNK-SCH-001</code><span>Named fields never appear in a response <code>Schema</code>.</span></button></li>
                 <li data-rule-item data-rule-id="HNK-SCH-002" data-scope="startup"><button type="button" aria-pressed="false"><code>HNK-SCH-002</code><span>Text fields of a request <code>Schema</code> have a length limit.</span></button></li>
                 <li data-rule-item data-rule-id="HNK-DB-001" data-scope="startup"><button type="button" aria-pressed="false"><code>HNK-DB-001</code><span>Models pin their table name explicitly.</span></button></li>
                 <li data-rule-item data-rule-id="HNK-DB-002" data-scope="startup"><button type="button" aria-pressed="false"><code>HNK-DB-002</code><span>Every foreign-key column is indexed.</span></button></li>
+                <li data-rule-item data-rule-id="HNK-DB-003" data-scope="static"><button type="button" aria-pressed="false"><code>HNK-DB-003</code><span>The live database has every table, column and index the models need.</span><i class="hn-rule-scope">static · --live</i></button></li>
+                <li data-rule-item data-rule-id="HNK-DB-004" data-scope="static"><button type="button" aria-pressed="false"><code>HNK-DB-004</code><span>The live database relies on no default Hinoki never uses.</span><i class="hn-rule-scope">static · --live</i></button></li>
                 <li data-rule-item data-rule-id="HNK-IMP-001" data-scope="static"><button type="button" aria-pressed="false"><code>HNK-IMP-001</code><span>Modules under a source never import a target.</span><i class="hn-rule-scope">static · AST</i></button></li>
                 <li data-rule-item data-rule-id="HNK-MAIL-001" data-scope="static"><button type="button" aria-pressed="false"><code>HNK-MAIL-001</code><span>Email templates match their typed context <code>Schema</code>.</span><i class="hn-rule-scope">static · template</i></button></li>
               </ul>
@@ -820,12 +823,12 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
                 </div>
                 <div data-detail="HNK-API-001" hidden>
                   <p class="hn-file">Declaration</p>
-                  <pre class="hn-code">Actions.forbid_model_response(match)</pre>
+                  <pre class="hn-code">Actions.forbid_model_responses(match, except_)</pre>
                   <p class="hn-detail-note">Prevents ORM models from leaking database columns into HTTP responses. Return a <code>Schema</code> instead.</p>
                 </div>
                 <div data-detail="HNK-API-002" hidden>
                   <p class="hn-file">Declaration</p>
-                  <pre class="hn-code">Actions.require_response_annotation(match)</pre>
+                  <pre class="hn-code">Actions.require_return_type(match, except_)</pre>
                   <p class="hn-detail-note">Every matched action must annotate a concrete return type so response verification and OpenAPI stay exact.</p>
                 </div>
                 <div data-detail="HNK-API-003" hidden>
@@ -833,29 +836,44 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
                   <pre class="hn-code">Actions.require_pagination(match, except_)</pre>
                   <p class="hn-detail-note">Flags unbounded list responses on <code>GET</code> actions so every collection endpoint returns a <code>Page</code>.</p>
                 </div>
+                <div data-detail="HNK-API-004" hidden>
+                  <p class="hn-file">Declaration</p>
+                  <pre class="hn-code">Actions.require_consistent_errors()</pre>
+                  <p class="hn-detail-note">A client sees one error code, so every action that declares it must agree on its status and <code>details_schema</code>. Opt-in startup check.</p>
+                </div>
                 <div data-detail="HNK-SCH-001" hidden>
                   <p class="hn-file">Declaration</p>
-                  <pre class="hn-code">Schemas.forbid_fields(<span class="s">"password_hash"</span>, <span class="s">"secret"</span>)</pre>
+                  <pre class="hn-code">Schemas.forbid_exposure(<span class="s">"password_hash"</span>, <span class="s">"token"</span>)</pre>
                   <p class="hn-detail-note">Blocks sensitive field names from ever appearing on a response <code>Schema</code>.</p>
                 </div>
                 <div data-detail="HNK-SCH-002" hidden>
                   <p class="hn-file">Declaration</p>
-                  <pre class="hn-code">Schemas.require_max_length(match)</pre>
-                  <p class="hn-detail-note">Ensures every text field on a request <code>Schema</code> bounds input length with <code>Field(max_length=...)</code>.</p>
+                  <pre class="hn-code">Schemas.require_string_limits()</pre>
+                  <p class="hn-detail-note">Ensures every text field on a request <code>Schema</code> bounds input length with <code>max_length</code> or <code>one_of</code>.</p>
                 </div>
                 <div data-detail="HNK-DB-001" hidden>
                   <p class="hn-file">Declaration</p>
-                  <pre class="hn-code">Models.require_explicit_table()</pre>
+                  <pre class="hn-code">Models.require_explicit_table(match)</pre>
                   <p class="hn-detail-note">Requires <code>@db.table("...")</code> so refactoring a Python class name never renames a database table.</p>
                 </div>
                 <div data-detail="HNK-DB-002" hidden>
                   <p class="hn-file">Declaration</p>
-                  <pre class="hn-code">Models.require_fk_index()</pre>
-                  <p class="hn-detail-note">Verifies every foreign-key column declares an index before migrations are generated.</p>
+                  <pre class="hn-code">Models.require_foreign_key_index(match)</pre>
+                  <p class="hn-detail-note">Verifies every foreign-key column leads an index, a primary key or a unique constraint.</p>
+                </div>
+                <div data-detail="HNK-DB-003" hidden>
+                  <p class="hn-file">Declaration</p>
+                  <pre class="hn-code">Models.match_live_schema(match)</pre>
+                  <p class="hn-detail-note">Opt-in. <code>hinoki check --live</code> reads the live tables read-only and reports each missing table or column and each differing type, nullability, key or index.</p>
+                </div>
+                <div data-detail="HNK-DB-004" hidden>
+                  <p class="hn-file">Declaration</p>
+                  <pre class="hn-code">Models.match_live_defaults(match)</pre>
+                  <p class="hn-detail-note">Opt-in. Hinoki writes every column on every insert, so a live database default or generated column is reported with <code>hinoki check --live</code>.</p>
                 </div>
                 <div data-detail="HNK-IMP-001" hidden>
                   <p class="hn-file">Declaration</p>
-                  <pre class="hn-code">Imports.forbid(source=<span class="s">"apps.billing"</span>, target=<span class="s">"apps.shipping"</span>)</pre>
+                  <pre class="hn-code">Imports.forbid(<span class="s">"apps.billing"</span>, <span class="s">"apps.shipping"</span>)</pre>
                   <p class="hn-detail-note">Static AST check. Parses source files without importing the application and rejects forbidden module boundaries.</p>
                 </div>
                 <div data-detail="HNK-MAIL-001" hidden>
