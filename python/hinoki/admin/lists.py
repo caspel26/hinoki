@@ -18,6 +18,7 @@ from hinoki.admin.templates import Raw, escape
 from hinoki.auth import Caller
 from hinoki.http.response import Response
 from hinoki.orm import Q, QuerySet
+from hinoki.pagination import Page, PageParams
 from hinoki.ui.contexts import BulkAction, Heading, Html, Row
 
 NO_HTML = Raw("")
@@ -252,9 +253,12 @@ async def list_panel(
     """Toolbar, table and pagination of one model's list."""
     state = site.state
     query = await listed(entry, list_scope(site, entry), state, site.principal)
-    from hinoki.pagination import PageParams  # noqa: PLC0415 - only here
-
-    found = await query.apaginate(PageParams(state.page, cast(int, entry.per_page)))
+    params = PageParams(state.page, cast(int, entry.per_page))
+    if entry.checks_rows():
+        # ``can`` runs in Python, so page and total are taken over the rows it allows.
+        found = Page.of(await entry.visible_rows(site.principal, query), params)
+    else:
+        found = await query.apaginate(params)
     await load_related(entry, site.principal, found.items)
     bulk_delete, actions = bulk_controls(site, entry)
     bulk = bulk_delete or bool(actions)

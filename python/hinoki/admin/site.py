@@ -264,7 +264,9 @@ class Site:
             if not entry.can(self.principal, "view"):
                 continue
             count = (
-                await entry.queryset(self.principal).acount()
+                await entry.visible_count(
+                    self.principal, entry.queryset(self.principal)
+                )
                 if entry.show_count
                 else None
             )

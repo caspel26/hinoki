@@ -32,6 +32,8 @@ RESERVED_ACTIONS = frozenset(
 )
 _MAX_ACTION_LABEL = 80
 _MAX_ACTION_CONFIRMATION = 240
+# Most rows read to decide, with ``can``, which a list counts and pages over.
+ROW_SCAN_LIMIT = 5000
 # Where a listed row holds the values of its ``relation__column`` columns.
 RELATED_VALUES = "hinoki_admin_related"
 
@@ -268,6 +270,25 @@ class ModelAdmin[M: Model]:
                 return False
         return True
 
+    def checks_rows(self) -> bool:
+        """``can`` is overridden, so which rows a caller may view is decided in
+        Python, after the query: counts then cannot come from SQL alone."""
+        return type(self).can is not ModelAdmin.can
+
+    async def visible_rows(self, principal: Caller[Any], query: QuerySet[M]) -> list[M]:
+        """The rows of ``query`` that ``can(principal, "view", row)`` allows, out of
+        the first ``ROW_SCAN_LIMIT`` in the query's stable order."""
+        rows = await query.stably_ordered().limit(ROW_SCAN_LIMIT)
+        return [row for row in rows if self.can(principal, "view", row)]
+
+    async def visible_count(self, principal: Caller[Any], query: QuerySet[M]) -> int:
+        """How many rows of ``query`` ``principal`` may view: a SQL count, or when
+        ``can`` is overridden the viewable rows among the first ``ROW_SCAN_LIMIT``,
+        so a hidden row is never counted."""
+        if not self.checks_rows():
+            return await query.acount()
+        return len(await self.visible_rows(principal, query))
+
     def buttons(self, principal: Caller[Any], row: M) -> Sequence[ActionButton]:
         """Buttons on a row's edit page, each a ``POST`` to an ``@site.action``.
         A button checks no permission: return it only to callers who may use
@@ -320,7 +341,7 @@ class ModelAdmin[M: Model]:
         return self.display(row, column)
 
     async def stats(self, principal: Caller[Any]) -> list[Stat]:
-        total = await self.active_scope(principal).acount()
+        total = await self.visible_count(principal, self.active_scope(principal))
         return [Stat(self.plural(), total, self.icon)]
 
     async def dashboard_stats(
