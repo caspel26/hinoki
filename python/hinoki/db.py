@@ -33,7 +33,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Any, Literal, overload
 from urllib.parse import parse_qsl, urlsplit
 
-from hinoki import core
+from hinoki import core, journal
 from hinoki.blocking import run_sync
 from hinoki.context import borrower, lends_transaction, span_recorder, trace_context
 from hinoki.core import (
@@ -276,7 +276,9 @@ class Database(Resource):
         active = self.active()
         target = active.native if active else self.engine
         read = target.fetch_stored if reading_stored.get() else target.fetch
-        return await _traced_db(self.dialect, sql, lambda: read(sql, list(params)))
+        return await _traced_db(
+            self.dialect, sql, lambda: read(sql, list(params)), len(params)
+        )
 
     async def fetch_models(
         self, sql: str, params: list[Any], plan: _ModelRows
@@ -285,7 +287,10 @@ class Database(Resource):
         active = self.active()
         target = active.native if active else self.engine
         return await _traced_db(
-            self.dialect, sql, lambda: target.fetch_models(sql, list(params), plan)
+            self.dialect,
+            sql,
+            lambda: target.fetch_models(sql, list(params), plan),
+            len(params),
         )
 
     async def fetch_page_models(
@@ -312,6 +317,7 @@ class Database(Resource):
                 plan,
                 concurrent,
             ),
+            len(rows_params),
         )
 
     async def fetch_page_rows(
@@ -336,6 +342,7 @@ class Database(Resource):
                 list(count_params),
                 concurrent,
             ),
+            len(rows_params),
         )
 
     def fetch_projected_list(
@@ -347,6 +354,7 @@ class Database(Resource):
         """Fetch rows pre-encoded to JSON by Rust, or raw rows on fallback."""
         active = self.active()
         target = active.native if active else self.engine
+        journal.note_sql(sql, len(params))
         return target.fetch_projected_list(
             sql, params if type(params) is list else list(params), plan
         )
@@ -361,6 +369,7 @@ class Database(Resource):
         ``"multiple"`` if >1 row, or raw rows on fallback."""
         active = self.active()
         target = active.native if active else self.engine
+        journal.note_sql(sql, len(params))
         return target.fetch_projected_one(
             sql, params if type(params) is list else list(params), plan
         )
@@ -380,6 +389,7 @@ class Database(Resource):
         page, page_size = page_window
         active = self.active()
         target = active.native if active else self.engine
+        journal.note_sql(rows_sql, len(rows_params))
         return target.fetch_projected_page(
             rows_sql,
             rows_params if type(rows_params) is list else list(rows_params),
@@ -403,6 +413,7 @@ class Database(Resource):
         """Private generated-list fetch; fallback rows are already fetched."""
         active = self.active()
         target = active.native if active else self.engine
+        journal.note_sql(sql, len(params))
         return await target._fetch_page_wire(
             sql, params, plan, (page, page_size, total)
         )
@@ -421,6 +432,7 @@ class Database(Resource):
         cut to ``limit``) and whether more exist when Rust cannot encode them."""
         active = self.active()
         target = active.native if active else self.engine
+        journal.note_sql(sql, len(params))
         return await target._fetch_cursor_wire(
             sql, params, plan, codec, keys, limit, mode
         )
@@ -434,7 +446,7 @@ class Database(Resource):
         active = self.active()
         target = active.native if active else self.engine
         return await _traced_db(
-            self.dialect, sql, lambda: target.execute(sql, list(params))
+            self.dialect, sql, lambda: target.execute(sql, list(params)), len(params)
         )
 
     def atomic(
@@ -531,6 +543,7 @@ class AtomicScope:
                 else await self.database.engine.begin()
             )
             self.state = ActiveTransaction(self.database, native_tx)
+            journal.note_tx("begin")
             return
         if not shared and current_owner() is not parent.owner:
             raise DatabaseError(
@@ -541,6 +554,7 @@ class AtomicScope:
             raise DatabaseError("migration transactions cannot be nested")
         self.state = parent
         self.savepoint = parent.next_savepoint()
+        journal.note_tx("savepoint")
         self.callback_mark = len(parent.commit_callbacks)
         await parent.native.execute(f"SAVEPOINT {self.savepoint}", [])
 
@@ -569,14 +583,17 @@ class AtomicScope:
         if state is None:
             raise RuntimeError("atomic scope was not entered")
         if self.savepoint is not None:
+            journal.note_tx("release" if exc is None else "rollback_to")
             await self.leave_savepoint(state, exc is None)
             return
         state.finished = True
         if exc is not None and not (self.commit_on_error and commits_on_error(exc)):
+            journal.note_tx("rollback", type(exc).__name__)
             await self.rollback(state)
             return
         try:
             await state.native.commit()  # a failed commit is an error, not success
+            journal.note_tx("commit")
         except core.DatabaseError:
             # PyTransaction::finish already consumed and abandoned the transaction
             # before the driver returned this error (e.g. deferred FK at COMMIT).
@@ -812,7 +829,10 @@ def _sql_operation(sql: str) -> str:
     return head if head in _SAFE_DB_OPS else "SQL"
 
 
-async def _traced_db[T](dialect: str, sql: str, call: Callable[[], Awaitable[T]]) -> T:
+async def _traced_db[T](
+    dialect: str, sql: str, call: Callable[[], Awaitable[T]], params: int = 0
+) -> T:
+    journal.note_sql(sql, params)
     recorder = span_recorder.get()
     if recorder is None:
         return await call()

@@ -13,6 +13,7 @@ related:
 
 `http.Static` serves the files of a directory under a URL prefix: stylesheets, scripts, images, fonts or the build of a frontend. It answers `GET` and `HEAD` only, never lists a directory and never follows a request path into the file system.
 
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 ```python
 # portal/main.py
 from pathlib import Path
@@ -52,6 +53,7 @@ A `Static` is an ordinary route (`GET {prefix}/{*path}`, with `HEAD`), so the ho
 
 ## Declare a mount
 
+<!-- doctest: skip reason="signature sketch, not code" -->
 ```python
 http.Static(prefix, directory, *, access=None)
 ```
@@ -85,6 +87,7 @@ directory = "portal/static"
 
 `Hinoki()` adds each `[[static]]` mount to the routes it loads from `[project] routes`. Like `routes`, the manifest mounts are used only when `include=` is left out; with an explicit `include=` (even `include=[]`) pass them by hand:
 
+<!-- doctest: skip reason="needs a hinoki.toml project" -->
 ```python
 from hinoki import Hinoki
 from hinoki.project import manifest_static
@@ -180,6 +183,7 @@ Two facts limit the damage of a mistake, and neither replaces the rule. An `.svg
 
 ## Protect a mount
 
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 ```python
 # portal/reports.py
 from pathlib import Path
@@ -236,6 +240,7 @@ WSGIAdapter cannot serve streamed responses (Stream, EventStream, File); serve w
 
 `http.Static` has no `index.html` and no fallback route, so a frontend's entry point is a route you write. Mount the build's asset directory and answer the page with [`http.File`](streaming.md):
 
+<!-- doctest: skip reason="uses __file__, which the example runner does not point at a project" -->
 ```python
 # portal/main.py
 from pathlib import Path

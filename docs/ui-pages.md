@@ -54,6 +54,7 @@ async def order(order_id: int) -> ui.Page | http.HTML:
     )
 ```
 
+<!-- doctest: skip reason="imports shop, a module of the reader's own project or an optional dependency" -->
 ```python
 # shop/main.py
 from hinoki import Hinoki
@@ -88,6 +89,7 @@ The `UiDocument` component uses the shared `Document` skeleton for the page head
 
 ## `ui.Page`
 
+<!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
 ui.Page(*blocks, title, subtitle="", stylesheets=(), scripts=())
 ```
@@ -107,6 +109,7 @@ TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages ar
 
 ## `ui.PageRenderer`
 
+<!-- doctest: skip reason="signature sketch, not code" -->
 ```python
 ui.PageRenderer(*, assets="/_ui", theme=None, site="", stylesheets=(), scripts=(), lang="en", templates=None)
 ```

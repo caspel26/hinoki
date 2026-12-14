@@ -8,6 +8,7 @@ An action opts into page-number pagination with `pagination=PageNumberPagination
 
 The Billing app lists invoices a page at a time. The handler asks the model for one page, and `Page.map()` turns its rows into `Schema` instances:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/apps/billing/api.py
 from hinoki import RouteGroup
@@ -58,6 +59,7 @@ Use the queryset's `apaginate`/`paginate` methods for database rows. They append
 
 Pass `concurrent=True` to run the `COUNT(*)` and page-row queries together on PostgreSQL or MySQL pools with `max_size >= 2`:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 @invoices.get("/fast", pagination=PageNumberPagination(), atomic=False)
 async def list_invoices_fast(page: PageParams) -> Page[InvoiceOut]:
@@ -72,6 +74,7 @@ Because the two queries check out separate pool connections, they may observe sl
 
 Use `apaginate_as` (or `paginate_as` in sync handlers) to project rows directly to a `Schema` in Rust without constructing intermediate Python `Model` or `Schema` objects on the response path:
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 @invoices.get("/projected", pagination=PageNumberPagination())
 async def list_invoices_projected(page: PageParams) -> Page[InvoiceOut]:
@@ -84,6 +87,7 @@ The returned `Page[InvoiceOut]` carries the pre-encoded JSON bytes and owned row
 
 `pagination=CursorPagination(...)` pages by position instead of by offset. A response carries `next` and `previous` cursors that clients should treat as opaque; the database starts each page at the cursor's row through the sort index, so a page costs the same at any depth, and no `COUNT` runs. Use it for long, growing lists or feeds; keep page numbers when users jump to page *n* or need a total.
 
+<!-- doctest: skip reason="fragment: invoices is defined outside this block" -->
 ```python
 # notes/apps/billing/api.py
 from hinoki.pagination import CursorPage, CursorPagination, CursorParams
@@ -115,6 +119,7 @@ The `pagination` settings group also takes `cursor_secret` and `cursor_ttl_secon
 
 Use `LimitOffsetPagination` with `OffsetParams` and `OffsetPage[T]` when an endpoint takes `?limit=N&offset=M`. With response validation enabled, the return annotation must match the page type so the response and OpenAPI document describe the same fields.
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from typing import Any
 
@@ -161,6 +166,7 @@ The envelope callable receives the page and must have a concrete return annotati
   * A `page_size` above `max_page_size` or a `limit` above `max_limit` is clamped to the maximum instead of answering `422`. Non-integer values and values below `1` (or below `0` for `offset`) still answer `422`.
   * Works on handwritten routes and on `crud(..., pagination=PageNumberPagination(on_overflow="clamp"))` alike.
 
+<!-- doctest: skip reason="imports notes.apps.notes, a project module that is not in this repository" -->
 ```python
 from hinoki import http
 from hinoki.pagination import Page, PageNumberPagination, PageParams
@@ -181,6 +187,7 @@ async def list_notes_clamped(page: PageParams) -> Page[NoteOut]:
 
 ### Ordering modes example
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 from hinoki import http
 from hinoki.pagination import (

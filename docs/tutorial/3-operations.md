@@ -24,6 +24,7 @@ HTTP handler:
 
 It starts with one scoped query that every action reuses:
 
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
 ```python
 # tracker/apps/tasks/operations.py
 from uuid import UUID
@@ -43,6 +44,7 @@ def mine(owner_id: UUID) -> QuerySet[Task]:
 
 Writes put the owner in the statement itself:
 
+<!-- doctest: skip reason="fragment: UUID is defined outside this block" -->
 ```python
 # tracker/apps/tasks/operations.py (continued)
 async def complete_task(owner_id: UUID, task_id: UUID) -> Task:

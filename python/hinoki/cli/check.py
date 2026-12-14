@@ -18,6 +18,7 @@ from typing import Any
 
 from hinoki import jsontext
 from hinoki.app import Hinoki
+from hinoki.cli.checkfix import TABLE_RULE, apply_plan, plan_fixes, suggest_diff
 from hinoki.cli.lanesnapshot import SnapshotError, lane_changes, read_snapshot
 from hinoki.cli.loaderror import format_load_error
 from hinoki.cli.new import add_arguments as add_new_arguments
@@ -401,7 +402,35 @@ def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int
         print(f"note: live column {extra}; it is left to the database", file=sys.stderr)
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
-    return 1 if failing(found) or brand_problems else 0
+    fixed = offer_fixes(args, found)
+    remaining = [
+        d for d in failing(found) if d.rule_id != TABLE_RULE or d.subject not in fixed
+    ]
+    return 1 if remaining or brand_problems else 0
+
+
+def offer_fixes(args: argparse.Namespace, diagnostics: list[Diagnostic]) -> set[str]:
+    """``--suggest`` prints the mechanical fixes as a unified diff and changes
+    nothing; ``--fix`` writes them. Returns the subjects actually fixed."""
+    suggest, fix = getattr(args, "suggest", False), getattr(args, "fix", False)
+    if not (suggest or fix):
+        return set()
+    plan = plan_fixes(diagnostics)
+    for reason in plan.refused:
+        print(f"not fixed: {reason}", file=sys.stderr)
+    if suggest:
+        # the diff never shares standard output with the JSON report
+        out = sys.stderr if getattr(args, "format", "text") == "json" else sys.stdout
+        print(suggest_diff(plan), end="", file=out)
+        return set()
+    written, refused = apply_plan(plan)
+    for reason in refused:
+        print(f"not fixed: {reason}", file=sys.stderr)
+    if refused:
+        return set()
+    if written:
+        print(f"fixed {written} violation(s)", file=sys.stderr)
+    return set(plan.fixed())
 
 
 def templates_checked(app: Hinoki) -> bool:
@@ -469,6 +498,17 @@ def add_arguments(
     check.add_argument("--phase", choices=[p.value for p in Phase])
     check.add_argument("--waivers", help=WAIVERS_HELP)
     check.add_argument("--format", choices=["text", "json"], default="text")
+    fixes = check.add_mutually_exclusive_group()
+    fixes.add_argument(
+        "--suggest",
+        action="store_true",
+        help="print the mechanical fixes as a unified diff; changes nothing",
+    )
+    fixes.add_argument(
+        "--fix",
+        action="store_true",
+        help="apply the mechanical fixes to the source files (see --suggest)",
+    )
     check.add_argument(
         "--allow-effects",
         action="store_true",
@@ -511,4 +551,9 @@ def add_arguments(
         default="off",
         help="offer run_scenario: read = GET, HEAD, OPTIONS, QUERY, write = any method "
         "(runs real handlers: use a disposable database)",
+    )
+    server.add_argument(
+        "--tests",
+        action="store_true",
+        help="offer run_tests, which runs pytest and so executes project code",
     )

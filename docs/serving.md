@@ -165,6 +165,7 @@ granian --interface asgi notes.main:app
 
 Kiso exports Prometheus metrics (off by default; see [export Prometheus metrics](metrics.md)). Hinoki ships no tracing integration and no health route besides the optional [startup probe](#optional-startup-probe). On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # notes/metrics.py
 import time
@@ -213,6 +214,7 @@ Actions that return `Stream`, `EventStream` or `File` work on both servers. Kiso
 ASGI is the intended way to serve Hinoki. When a deployment can only run WSGI,
 wrap the application:
 
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
 # wsgi.py
 from hinoki.wsgi import WSGIAdapter
