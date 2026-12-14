@@ -206,6 +206,22 @@ fn parse_wire_override(pair: Option<WirePair>) -> DatetimeWireOverride {
     }
 }
 
+fn parse_datetime_wire(
+    input: Option<DatetimeWireInput>,
+) -> (DatetimeWireOverride, FieldDatetimeWires) {
+    match input {
+        Some((schema_pair, field_pairs)) => (
+            parse_wire_override(schema_pair),
+            field_pairs
+                .into_iter()
+                .map(parse_wire_override)
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+        None => (DatetimeWireOverride::default(), Arc::from([])),
+    }
+}
+
 /// schemas refer to a definition by index.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)] // the Python call is one flat signature
@@ -293,17 +309,7 @@ pub fn compile_schemas(
         });
     }
     let guides = guides.into();
-    let (schema_wire, field_wires) = match datetime_wire {
-        Some((schema_pair, field_pairs)) => (
-            parse_wire_override(schema_pair),
-            field_pairs
-                .into_iter()
-                .map(parse_wire_override)
-                .collect::<Vec<_>>()
-                .into(),
-        ),
-        None => (DatetimeWireOverride::default(), Arc::from([])),
-    };
+    let (schema_wire, field_wires) = parse_datetime_wire(datetime_wire);
     Ok(Compiled {
         definitions: built,
         root,

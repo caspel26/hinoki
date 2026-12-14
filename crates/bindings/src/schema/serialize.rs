@@ -3,7 +3,7 @@ use pyo3::types::{PyBool, PyDict, PyList, PyType};
 
 use super::compile::{class_fields, class_fields_with_wire, instance_fields};
 use super::model::{FieldDatetimeWires, FieldGuides, SchemaWireNames};
-use super::narrow::{narrow, narrowed_parts};
+use super::narrow::{narrow, narrowed_parts, Guide};
 use super::scalars::wire_text;
 use crate::request::{shape_datetime, shape_time, DatetimeWireOverride, WireOptions};
 
@@ -267,22 +267,40 @@ fn dump_instance_at<'py>(
         if skip_serialized_field(py, &name, &options, tracked)? {
             continue;
         }
-        let mut item = value.getattr(name.as_str())?;
-        if item.is(&unset) {
+        let Some(item) = read_field(value, &name, &unset, guides.get(index))? else {
             continue;
-        }
-        if let Some(Some(guide)) = guides.get(index) {
-            item = narrow(&item, guide, false)?.unwrap_or(item);
-        }
-        let mut field_mode = mode;
-        if field_mode.json_mode && !field_mode.storage {
-            if let Some(override_wire) = field_wires.get(index) {
-                field_mode.datetime_wire = override_wire.apply(field_mode.datetime_wire);
-            }
-        }
+        };
+        let field_mode = field_wires
+            .get(index)
+            .map_or(mode, |wire| field_wire_mode(mode, wire));
         out.set_item(&wire_name, convert(&item, field_mode, depth)?)?;
     }
     Ok(out)
+}
+
+/// The field's value narrowed by its guide, or `None` while it is unset.
+fn read_field<'py>(
+    value: &Bound<'py, PyAny>,
+    name: &str,
+    unset: &Py<PyAny>,
+    guide: Option<&Option<Guide>>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let item = value.getattr(name)?;
+    if item.is(unset) {
+        return Ok(None);
+    }
+    if let Some(Some(guide)) = guide {
+        return Ok(Some(narrow(&item, guide, false)?.unwrap_or(item)));
+    }
+    Ok(Some(item))
+}
+
+/// `mode` with the field's own datetime wire override applied to JSON output.
+fn field_wire_mode(mut mode: Mode, wire: &DatetimeWireOverride) -> Mode {
+    if mode.json_mode && !mode.storage {
+        mode.datetime_wire = wire.apply(mode.datetime_wire);
+    }
+    mode
 }
 
 type DumpSchemaFields = (
