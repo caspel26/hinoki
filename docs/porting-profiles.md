@@ -94,6 +94,8 @@ Differences that are the same under all three profiles:
 
 ## FastAPI
 
+The whole port is in [migrate from FastAPI](migrating-from-fastapi.md).
+
 `Hinoki(..., profile=fastapi.PROFILE)` with `from hinoki.porting import fastapi`.
 
 | Request | Status | Body |
