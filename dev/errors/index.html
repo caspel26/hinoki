@@ -570,8 +570,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:01:19 UTC">December 14, 2026</span></span>
-            <span>31 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:46:12 UTC">December 14, 2026</span></span>
+            <span>33 min read</span>
           </p>
           
         </header>
@@ -1169,6 +1169,46 @@
 <li>It takes a JSON <code>Schema</code> of a <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or <code>QUERY</code> action; anything else raises <code>RegistrationError</code> when the routes are bound. The OpenAPI document describes the body as it does a plain <code>Schema</code> parameter.</li>
 <li>On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a> such an action is served by the Python pipeline (<code>lane_reason</code> <code>deferred_body</code>).</li>
 </ul>
+<h3 id="two-phase-validation-structural-binding-first-semantic-constraints-after-lookup">Two-phase validation: structural binding first, semantic constraints after lookup<a class="headerlink" href="#two-phase-validation-structural-binding-first-semantic-constraints-after-lookup" title="Permanent link">&para;</a></h3>
+<p>When you want structural and type checks (plus malformed JSON <code>400 invalid_json</code> and empty body <code>400 missing_body</code>) to fail in Phase 1 before <code>Access(user=..., user_timing="after_binding")</code> and before the handler's row lookup, while deferring declared semantic constraints such as <code>min_length</code> or <code>max_length</code> to Phase 2 (<code>value()</code>), combine <code>http.Deferred[Schema]</code> with <code>errors.InputErrors(defer=(...), deferred=...)</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
+
+<span class="n">ROWS</span> <span class="o">=</span> <span class="p">{</span><span class="mi">1</span><span class="p">:</span> <span class="s2">"first"</span><span class="p">}</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">RenameChecked</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">20</span><span class="p">)]</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">BadPayload</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">):</span>
+    <span class="n">status</span> <span class="o">=</span> <span class="mi">400</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"bad_payload"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid payload."</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span>
+    <span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">,</span>
+    <span class="n">input_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">InputErrors</span><span class="p">(</span>
+        <span class="n">defer</span><span class="o">=</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">ValidationType</span><span class="o">.</span><span class="n">MIN_LENGTH</span><span class="p">,</span> <span class="n">errors</span><span class="o">.</span><span class="n">ValidationType</span><span class="o">.</span><span class="n">MAX_LENGTH</span><span class="p">),</span>
+        <span class="n">deferred</span><span class="o">=</span><span class="n">BadPayload</span><span class="p">,</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">rename_checked</span><span class="p">(</span>
+    <span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">body</span><span class="p">:</span> <span class="n">http</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">RenameChecked</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">if</span> <span class="n">item_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ROWS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">NotFound</span><span class="p">()</span>
+    <span class="n">ROWS</span><span class="p">[</span><span class="n">item_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">value</span><span class="p">()</span><span class="o">.</span><span class="n">name</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="n">ROWS</span><span class="p">[</span><span class="n">item_id</span><span class="p">]}</span>
+</code></pre></div>
+<ul>
+<li>Phase 1 runs before <code>user_timing="after_binding"</code> and before the handler: <code>{"name": 3}</code> answers <code>422</code> (<code>validation_error</code>) even when <code>item_id</code> does not exist; malformed JSON and empty bodies answer <code>400</code> (<code>invalid_json</code> / <code>missing_body</code>).</li>
+<li>Phase 2 runs when the handler calls <code>body.value()</code>: <code>PATCH /items/9</code> with <code>{"name": ""}</code> answers <code>404</code>; <code>PATCH /items/1</code> with <code>{"name": ""}</code> answers <code>400</code> (<code>bad_payload</code>) via <code>deferred=BadPayload</code>.</li>
+<li>Structural codes (<code>required</code>, <code>type</code>, <code>null</code>, <code>extra_forbidden</code>, <code>union</code>, <code>discriminator_*</code>, <code>depth</code>, <code>too_deep</code>, <code>invalid_input</code>, <code>duplicate_field</code>) cannot be listed in <code>defer=</code>; <code>InputErrors</code> rejects them with <code>ValueError</code> when declared.</li>
+<li><code>hinoki doctor --action METHOD:/path</code> and <code>hinoki routes --format json</code> report <code>body_mode</code>, <code>deferred_types</code>, <code>deferred_error</code>, and the ordered <code>precedence</code> stages for each route.</li>
+</ul>
 <h2 id="database-constraint-errors-on-handwritten-routes">Database constraint errors on handwritten routes<a class="headerlink" href="#database-constraint-errors-on-handwritten-routes" title="Permanent link">&para;</a></h2>
 <p>By default, Hinoki translates <code>UniqueViolation</code> and <code>ProtectedError</code> to <code>409</code>, while <code>ForeignKeyViolation</code>, <code>CheckViolation</code> and <code>NotNullViolation</code> stay unhandled <code>500</code> server errors. Pass <code>db_errors=errors.DbErrors(...)</code> on an action (<code>@http.post(..., db_errors=...)</code>), a <code>RouteGroup</code>, an <code>API</code> class, a <code>Mount</code> or <code>Hinoki(...)</code> to map database constraint failures declaratively on handwritten routes:</p>
 <!-- doctest: skip reason="imports notes.apps.billing, a project module that is not in this repository" -->
@@ -1250,7 +1290,7 @@
           </li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a>
             <ul><li><a href="#early-answers">Early answers and middleware</a></li><li><a href="#structured-validation-problems">Structured validation problems</a></li><li><a href="#describe-the-error-body-in-openapi">Describe the error body in OpenAPI</a></li></ul>
           </li><li><a href="#validation-and-binding-errors">Validation and binding errors</a>
-            <ul><li><a href="#answer-validation-failures-with-your-own-error">Answer validation failures with your own error</a></li><li><a href="#decide-the-answer-from-all-the-problems">Decide the answer from all the problems</a></li><li><a href="#answer-after-your-own-lookup">Answer after your own lookup</a></li></ul>
+            <ul><li><a href="#answer-validation-failures-with-your-own-error">Answer validation failures with your own error</a></li><li><a href="#decide-the-answer-from-all-the-problems">Decide the answer from all the problems</a></li><li><a href="#answer-after-your-own-lookup">Answer after your own lookup</a></li><li><a href="#two-phase-validation-structural-binding-first-semantic-constraints-after-lookup">Two-phase validation: structural binding first, semantic constraints after lookup</a></li></ul>
           </li><li><a href="#database-constraint-errors-on-handwritten-routes">Database constraint errors on handwritten routes</a>
             <ul><li><a href="#choose-the-duplicate-error-for-one-write">Choose the duplicate error for one write</a></li></ul>
           </li><li><a href="#check-the-contract">Check the contract</a></li></ul>
@@ -1259,7 +1299,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:01:19 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:46:12 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
