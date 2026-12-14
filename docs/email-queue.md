@@ -107,7 +107,7 @@ SQLite serializes writers; use PostgreSQL, MySQL or MariaDB for more than a few 
 
 ### Drain on shutdown
 
-On `SIGTERM` the worker stops claiming, waits up to `shutdown_timeout` for the sends in flight to finish and record their result, and exits. A send still running after that is cancelled and handed back at once as `pending` with `possibly_sent` set (its outcome is unknown), so another worker takes it without waiting for the lease. The process exits `0`.
+On `SIGTERM` the worker stops claiming, waits up to `shutdown_timeout` for the sends in flight to finish and record their result, and exits. A send still running after that is cancelled and handed back at once as `pending` with `possibly_sent` set (its outcome is unknown), available immediately with no backoff, so another worker takes it without waiting for the lease. It goes `dead` instead when it has used its `max_attempts` or the queue's `possibly_sent` is `"hold"`. The process exits `0`.
 
 ## When a message can be delivered twice
 
