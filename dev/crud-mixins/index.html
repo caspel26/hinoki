@@ -1,0 +1,944 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CRUD mixins · Hinoki</title>
+  <meta name="description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta name="theme-color" content="#0d0d10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="../static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../static/apple-touch-icon.png">
+  <link rel="manifest" href="../static/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hinoki">
+  <meta property="og:title" content="CRUD mixins · Hinoki">
+  <meta property="og:description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta property="og:image" content="https://hinoki.caspel.dev/dev/static/og.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hinoki logo, the tagline “Typed Python APIs. Architecture rules you can run.” and a hinoki check violation with its fix.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://hinoki.caspel.dev/dev/static/og.png">
+  <link rel="canonical" href="https://hinoki.caspel.dev/dev/crud-mixins/">
+  <meta property="og:url" content="https://hinoki.caspel.dev/dev/crud-mixins/">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("hn-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.documentElement.dataset.theme = t;
+      document.documentElement.classList.add("js");
+      addEventListener("pagereveal", function (e) {
+        try {
+          if (e.viewTransition && sessionStorage.getItem("hn-section")) e.viewTransition.types.add("section");
+          sessionStorage.removeItem("hn-section");
+        } catch (err) {}
+      });
+    })();
+  </script>
+  <link rel="preload" href="../static/fonts/plex-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  
+  <link rel="stylesheet" href="../static/css/tokens.css">
+  <link rel="stylesheet" href="../static/css/base.css">
+  <link rel="stylesheet" href="../static/css/prose.css">
+  <link rel="stylesheet" href="../static/css/icons.css">
+  <link rel="stylesheet" href="../static/css/sections.css">
+  <link rel="stylesheet" href="../static/css/benchmarks.css">
+  <link rel="stylesheet" href="../static/css/changelog.css">
+  
+</head>
+
+
+<body class="is-doc" data-base=".." data-section="guides">
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="meter" aria-hidden="true"><i></i></div>
+
+  <header class="top">
+    <div class="top__inner">
+      <button class="icon-btn top__menu" type="button" aria-label="Open navigation" aria-controls="side" aria-expanded="false" data-menu>
+        <svg class="menu-icon-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <svg class="menu-icon-close" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <a class="brand" href=".." aria-label="Hinoki home">
+        <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+        <svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="hinoki"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+      </a>
+      <span class="status-chip" data-project-stage>pre-alpha</span>
+      <div class="docs-version" data-docs-version hidden>
+        <button class="status-chip docs-version__trigger" type="button" data-docs-version-trigger aria-controls="docs-version-menu" aria-expanded="false" aria-label="Choose documentation version">
+          <span data-docs-version-current>dev</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <nav class="docs-version__menu" id="docs-version-menu" data-docs-version-menu aria-label="Documentation versions" hidden></nav>
+      </div>
+      <nav class="top__nav" aria-label="Sections">
+        
+          
+        
+          
+            <a class="top__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span>Get started</a>
+          
+        
+          
+            <a class="top__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span>Tutorial</a>
+          
+        
+          
+            <a class="top__link is-active" href="../guides/" aria-current="true"><span class="i i--book-open" aria-hidden="true"></span>Guides</a>
+          
+        
+          
+            <a class="top__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span>Concepts</a>
+          
+        
+          
+            <a class="top__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span>Reference</a>
+          
+        
+          
+            <a class="top__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span>Project</a>
+          
+        
+      </nav>
+      <div class="top__actions">
+        <button class="search-btn" type="button" data-search aria-label="Search the documentation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span>Search</span><kbd>/</kbd>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch colour theme">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="icon-btn top__repo" href="https://github.com/caspel26/hinoki" aria-label="Source on GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  
+
+  
+  
+  
+  
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+  
+  
+
+  <div class="shell">
+    <aside class="side" id="side" aria-label="Section navigation">
+      <div class="mobile-sheet__header">
+        <span class="mobile-sheet__handle" aria-hidden="true"></span>
+        <span class="mobile-sheet__title mobile-sheet__brand"><svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg><svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="Hinoki navigation"><use href="../static/hinoki-logo.svg#wordmark"/></svg></span>
+        <button class="icon-btn mobile-sheet__close" type="button" aria-label="Close navigation" data-menu-close>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="side__scroll">
+        <nav class="side__sections" aria-label="Documentation sections">
+          <p class="side__label">Sections</p>
+          <ul class="side__list">
+            
+              
+            
+              
+                <li><a class="side__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span><span>Get started</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span><span>Tutorial</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="../guides/"><span class="i i--book-open" aria-hidden="true"></span><span>Guides</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span><span>Concepts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span><span>Reference</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span><span>Project</span></a></li>
+              
+            
+            <li class="side__repo"><a class="side__link" href="https://github.com/caspel26/hinoki"><svg class="side__gh" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span>GitHub</span></a></li>
+          </ul>
+        </nav>
+        
+          <p class="side__sec"><span class="i i--book-open" aria-hidden="true"></span>Guides</p>
+          <p class="side__label">In this section</p>
+          
+          
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../guides/"><span>Overview</span></a></li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--database" aria-hidden="true"></span>Data</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../databases/"><span>Configure a database</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../models/"><span>Define models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-options/"><span>Model options</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../relations/"><span>Relations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries/"><span>Query and write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../events/"><span>Events</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../migrations/"><span>Migrations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schemas/"><span>Schemas</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-types/"><span>Scalar field types</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-collections/"><span>Collections and unions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-validation/"><span>Validate input</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-schemas/"><span>Schemas from models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../utilities/"><span>Time and utilities</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--route" aria-hidden="true"></span>Endpoints</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../function-endpoints/"><span>Function-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../class-endpoints/"><span>Class-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../routes/"><span>Register routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../endpoints/"><span>Requests and responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../idempotency/"><span>Idempotent requests</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../storage-s3/"><span>Store files in S3</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud/"><span>Generate CRUD routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="./" aria-current="page"><span>CRUD mixins</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../streaming/"><span>Stream a response</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../static-files/"><span>Serve static files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-pages/"><span>Build HTML pages from blocks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../compression/"><span>Compress responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../metrics/"><span>Export Prometheus metrics</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email/"><span>Send email</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../middleware/"><span>Middleware</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../pagination/"><span>Pagination</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../codecs/"><span>Parsers and renderers</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../openapi/"><span>OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../import-openapi/"><span>Import an OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--shield-check" aria-hidden="true"></span>Security and checks</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../authentication/"><span>Authentication and access</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cookies/"><span>Cookies, redirects and HTML pages</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../web-security/"><span>Hosts, CORS and HTTPS</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rules/"><span>Rules</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--server" aria-hidden="true"></span>Runtime</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../modules/"><span>Application modules</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../jobs/"><span>Background jobs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tracing/"><span>W3C tracing</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../transactions/"><span>Transactions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../settings/"><span>Settings</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../serving/"><span>Serve an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../kiso/"><span>Kiso server</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../testing/"><span>Test an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cli/"><span>Command line</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../new-project/"><span>Create a project</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../inspect/"><span>Inspect an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../shell/"><span>Interactive shell</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../typing/"><span>Typing</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--plug" aria-hidden="true"></span>Integrations</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../admin/"><span>Add an admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../admin-customize/"><span>Customize the admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../app-mcp/"><span>Expose actions over MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../dev-mcp/"><span>Development MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ai-workflow/"><span>Build with a coding agent</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--gauge" aria-hidden="true"></span>Operating</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../best-practices/"><span>Best practices</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sync-async/"><span>Sync and async code</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../benchmarks/"><span>Benchmarks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../changelog/"><span>Changelog</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rust-crud-orientation/"><span>Native CRUD orientation run</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+            </ul>
+          
+        
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <article class="prose">
+        <header class="page-head">
+          <p class="kicker" data-search-exclude><span class="i-tile"><span class="i i--route i--m" aria-hidden="true"></span></span><span>Guides<span class="kicker__sep" aria-hidden="true">/</span>Endpoints</span></p>
+          <h1 id="crud-mixins">CRUD mixins<a class="headerlink" href="#crud-mixins" title="Permanent link">&para;</a></h1>
+          
+          <p class="page-meta" data-search-exclude>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 17:26:38 UTC">December 14, 2026</span></span>
+            <span>7 min read</span>
+          </p>
+          
+        </header>
+        
+<p>A mixin shares behaviour between <code>@crud</code> classes through Python inheritance. Hinoki
+ships four, and the same mechanism lets a project write its own.</p>
+<p>Three words keep the pieces apart:</p>
+<ul>
+<li>a <strong>built-in mixin</strong> shares a mechanism that recurs across applications (ownership,
+  tenant scope, soft delete, audit);</li>
+<li>an <strong>application mixin</strong> shares a convention between the resources of one project;</li>
+<li>a <strong>hook</strong> is the single phase of one route that a class customizes (see
+  <a href="../crud/#hooks-in-the-class-form">Hooks in the class form</a>).</li>
+</ul>
+<p>A mixin only exists where there is inheritance. Behaviour Hinoki composes from a
+declaration keeps its own name: <code>scope=</code>, <code>filters=</code>, <code>access=</code>. Use
+<code>scope=owned_by(...)</code> when one resource needs a boundary and a mixin when several
+resources repeat it.</p>
+<table>
+<thead>
+<tr>
+<th>Mixin</th>
+<th>Shares</th>
+<th>Adds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OwnedMixin</code></td>
+<td>the row scope of the caller's rows</td>
+<td>nothing but the scope</td>
+</tr>
+<tr>
+<td><code>TenantMixin</code></td>
+<td><code>OwnedMixin</code> with the <code>tenant</code> claim</td>
+<td>the same scope</td>
+</tr>
+<tr>
+<td><code>SoftDeleteMixin</code></td>
+<td>restoring deleted rows</td>
+<td><code>POST /{item_id}/restore</code></td>
+</tr>
+<tr>
+<td><code>AuditMixin</code></td>
+<td>the audit of mutations</td>
+<td>two methods called per write</td>
+</tr>
+</tbody>
+</table>
+<p>All of them import from <code>hinoki.resources</code>, are used by listing them as bases of the
+decorated class, and work with the class form of <code>crud(...)</code> only.</p>
+<h2 id="rows-owned-by-the-caller-ownedmixin">Rows owned by the caller: <code>OwnedMixin</code><a class="headerlink" href="#rows-owned-by-the-caller-ownedmixin" title="Permanent link">&para;</a></h2>
+<p><code>OwnedMixin</code> declares <code>owner_column</code>, optionally <code>owner_claim</code> and <code>owner_key</code>, and
+builds the same <code>owned_by(...)</code> row scope. Lookups, updates and deletes follow the
+single scope implementation. It adds no hook, so it composes with a base that supplies
+<code>get_queryset</code>.</p>
+<!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">OwnedMixin</span><span class="p">,</span> <span class="n">from_user</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">UserOwned</span><span class="p">(</span><span class="n">OwnedMixin</span><span class="p">):</span>  <span class="c1"># application mixin: one project convention</span>
+    <span class="n">owner_column</span> <span class="o">=</span> <span class="s2">"user_id"</span>
+    <span class="n">owner_key</span> <span class="o">=</span> <span class="n">from_user</span><span class="p">(</span><span class="s2">"id"</span><span class="p">)</span>
+
+
+<span class="nd">@crud</span><span class="p">(</span><span class="n">Note</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/notes"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">NoteOut</span><span class="p">,</span> <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">signed_in</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Notes</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<p><code>owner_column</code> may be a forward relation path (<code>"team__tenant_id"</code>), which is how a
+child resource is scoped through its parent.</p>
+<h2 id="tenant-scope-tenantmixin">Tenant scope: <code>TenantMixin</code><a class="headerlink" href="#tenant-scope-tenantmixin" title="Permanent link">&para;</a></h2>
+<p><code>TenantMixin</code> is <code>OwnedMixin</code> whose owner is the verified <code>tenant</code> claim compared with
+<code>tenant_id</code>. It is the same row scope, so another tenant's row is a <code>404</code> on read,
+update, delete and restore. Redeclare <code>owner_column</code> or <code>owner_claim</code> to name other
+ones; the second resource below keeps the mixin and changes only the column.</p>
+<!-- doctest: skip reason="fragment: models and schemas are defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@crud</span><span class="p">(</span><span class="n">Doc</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/docs"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">DocOut</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">signed_in</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Docs</span><span class="p">(</span><span class="n">TenantMixin</span><span class="p">):</span> <span class="o">...</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">OrgScoped</span><span class="p">(</span><span class="n">TenantMixin</span><span class="p">):</span>
+    <span class="n">owner_column</span> <span class="o">=</span> <span class="s2">"org_id"</span>
+
+
+<span class="nd">@crud</span><span class="p">(</span><span class="n">Invoice</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/invoices"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">InvoiceOut</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">signed_in</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Invoices</span><span class="p">(</span><span class="n">OrgScoped</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<h2 id="soft-delete-and-restore-softdeletemixin">Soft delete and restore: <code>SoftDeleteMixin</code><a class="headerlink" href="#soft-delete-and-restore-softdeletemixin" title="Permanent link">&para;</a></h2>
+<p>For a <code>@db.soft_delete()</code> model the list, retrieve and update already hide deleted
+rows and the generated <code>delete</code> marks them. <code>SoftDeleteMixin</code> shares the one remaining
+part, <code>POST /{item_id}/restore</code>: it reads <code>Model.only_deleted()</code> narrowed by the row
+scope (another owner's deleted row is a <code>404</code>, a live row is a <code>404</code>), calls
+<code>arestore()</code> in the route's transaction and answers the <code>read</code> schema through
+<code>to_schema</code>. Restoring needs the <code>update</code> access. Declare your own <code>restore</code> to
+replace it; a model that is not a soft-delete model is a <code>RegistrationError</code>.</p>
+<!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@crud</span><span class="p">(</span><span class="n">Note</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/notes"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">NoteOut</span><span class="p">,</span> <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">signed_in</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Notes</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">,</span> <span class="n">SoftDeleteMixin</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<p>The handwritten equivalent is a <code>@http.post("/{item_id}/restore", access=...,
+atomic=True, errors=(NotFound,))</code> method of about nine lines plus its imports,
+repeated per resource. A value held by a soft-deleted row stays reserved for a unique
+column.</p>
+<h2 id="mutation-audit-auditmixin">Mutation audit: <code>AuditMixin</code><a class="headerlink" href="#mutation-audit-auditmixin" title="Permanent link">&para;</a></h2>
+<p><code>AuditMixin</code> calls one of two methods per generated <code>create</code>, <code>update</code>, <code>delete</code> (and
+<code>restore</code>) with an <code>AuditEvent(action, model, key, actor, phase)</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Runs</th>
+<th>If it raises</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>audit(event)</code></td>
+<td>inside the write's transaction</td>
+<td>the write rolls back</td>
+</tr>
+<tr>
+<td><code>audit_after_commit(event)</code></td>
+<td>after the commit</td>
+<td>logged; the write stays</td>
+</tr>
+</tbody>
+</table>
+<p>Neither runs when the write fails or the row is outside the scope. Both do nothing by
+default; override the one you need. A class that overrides either runs its generated
+actions on the Python lane, because Rust cannot call the method.</p>
+<!-- doctest: skip reason="fragment: Note, NoteOut, signed_in and publish are defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@crud</span><span class="p">(</span><span class="n">Note</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/notes"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">NoteOut</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">signed_in</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Notes</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">,</span> <span class="n">AuditMixin</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">audit_after_commit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="n">AuditEvent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">publish</span><span class="p">(</span><span class="s2">"notes"</span><span class="p">,</span> <span class="n">event</span><span class="o">.</span><span class="n">action</span><span class="p">,</span> <span class="n">event</span><span class="o">.</span><span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="share-the-columns-abstract-models">Share the columns: abstract models<a class="headerlink" href="#share-the-columns-abstract-models" title="Permanent link">&para;</a></h2>
+<p>A resource mixin states the rule; the model holds the column it reads. Put the column
+and the option in an <a href="../models/#share-fields-abstract-models-and-mixins">abstract model</a>
+so every table gets them, then name the column in the mixin.</p>
+<table>
+<thead>
+<tr>
+<th>Resource mixin</th>
+<th>Column it needs on the model</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OwnedMixin</code></td>
+<td>the <code>owner_column</code> (a <code>user_id</code> or a foreign key to the owner)</td>
+</tr>
+<tr>
+<td><code>TenantMixin</code></td>
+<td><code>tenant_id</code> (or the column you name in <code>owner_column</code>)</td>
+</tr>
+<tr>
+<td><code>SoftDeleteMixin</code></td>
+<td>a nullable <code>datetime</code> marked with <code>@db.soft_delete()</code>; the option is inherited from an abstract base</td>
+</tr>
+<tr>
+<td><code>AuditMixin</code></td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<!-- doctest: skip reason="fragment: Model, field, db and the schemas are defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">PrivateRow</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">abstract</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="n">user_id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+
+<span class="nd">@db</span><span class="o">.</span><span class="n">soft_delete</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Archivable</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">abstract</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="n">deleted_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Note</span><span class="p">(</span><span class="n">PrivateRow</span><span class="p">,</span> <span class="n">Archivable</span><span class="p">):</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">120</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">UserOwned</span><span class="p">(</span><span class="n">OwnedMixin</span><span class="p">):</span>
+    <span class="n">owner_column</span> <span class="o">=</span> <span class="s2">"user_id"</span>
+    <span class="n">owner_key</span> <span class="o">=</span> <span class="n">from_user</span><span class="p">(</span><span class="s2">"id"</span><span class="p">)</span>
+
+
+<span class="nd">@crud</span><span class="p">(</span><span class="n">Note</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/notes"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">NoteOut</span><span class="p">,</span> <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">signed_in</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Notes</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">,</span> <span class="n">SoftDeleteMixin</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<p>Each new private model repeats only its own fields and one <code>@crud</code> class; the column,
+the index and the soft-delete option come from the bases. A model without the column,
+or a <code>SoftDeleteMixin</code> on a model that is not a soft-delete model, is a
+<code>RegistrationError</code> at startup. For a child resource whose owner is on the parent, name
+the relation path in <code>owner_column</code> instead (<code>"team__tenant_id"</code>).</p>
+<h2 id="write-your-own-mixin">Write your own mixin<a class="headerlink" href="#write-your-own-mixin" title="Permanent link">&para;</a></h2>
+<p>An application mixin is a class that derives from <code>API</code> (or from a built-in mixin) and
+declares what the resources share: class attributes, helper methods, extra routes or a
+hook. The decorated class lists it as a base.</p>
+<!-- doctest: skip reason="fragment: Report, Invoice and the schemas are defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">OwnedMixin</span><span class="p">,</span> <span class="n">from_user</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">UserOwned</span><span class="p">(</span><span class="n">OwnedMixin</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Project convention: every private row belongs to one user."""</span>
+
+    <span class="n">owner_column</span> <span class="o">=</span> <span class="s2">"user_id"</span>
+    <span class="n">owner_key</span> <span class="o">=</span> <span class="n">from_user</span><span class="p">(</span><span class="s2">"id"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Visible</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Project convention: archived rows are hidden from the list."""</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_queryset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">principal</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">archived</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+
+
+<span class="nd">@crud</span><span class="p">(</span><span class="n">Report</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/reports"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">ReportOut</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">signed_in</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Reports</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">,</span> <span class="n">Visible</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<p>Rules that apply to any mixin:</p>
+<ul>
+<li>The decorated class comes first in the method resolution order, then the bases left
+  to right, so the class overrides what its bases declare.</li>
+<li>A mixin supplies a phase (<code>get_queryset</code>, <code>filter_queryset</code>, <code>written_queryset</code>,
+  <code>to_schema</code>, <code>change</code>, <code>remove</code>, <code>audit</code>, ...) by declaring the method, and a scope
+  by declaring the owner attributes.</li>
+<li>A mixin must not declare <code>list</code>, <code>retrieve</code>, <code>create</code>, <code>update</code> or <code>delete</code> while
+  <code>crud(...)</code> generates them, and it cannot be a <code>crud(...)</code> resource itself: both are
+  a <code>RegistrationError</code>.</li>
+<li>Routes a mixin declares are mounted under the CRUD path.</li>
+</ul>
+<h3 id="override-and-conflicts">Override and conflicts<a class="headerlink" href="#override-and-conflicts" title="Permanent link">&para;</a></h3>
+<p>Redeclaring an attribute or hook on the decorated class is the override. Two unrelated
+bases that supply the same hook or owner attribute are a <code>RegistrationError</code> naming
+both, because the method resolution order would pick one silently: declare it on the
+decorated class and call <code>super()</code> or the base you want. Passing <code>crud(scope=...)</code> next
+to a mixin that supplies a scope is the same error: a resource has one scope.</p>
+<!-- doctest: skip reason="fragment: Reports, UserOwned and Visible are defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Reports</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">,</span> <span class="n">Visible</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_queryset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">principal</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_queryset</span><span class="p">(</span><span class="n">principal</span><span class="p">)</span>  <span class="c1"># Visible's rows</span>
+        <span class="k">return</span> <span class="n">rows</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="s2">"monthly"</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="see-where-each-part-comes-from">See where each part comes from<a class="headerlink" href="#see-where-each-part-comes-from" title="Permanent link">&para;</a></h3>
+<p><code>hinoki doctor --action</code> and its JSON name the class that supplied each contribution:
+<code>scope from:</code> for the owner attributes, <code>audit from ...</code> for the audit methods and
+<code>restore: ...SoftDeleteMixin</code> for the restore action, together with the effective
+override of a hook. Read it to rebuild a resource's behaviour from its declaration.</p>
+<h2 id="domain-actions-and-child-resources">Domain actions and child resources<a class="headerlink" href="#domain-actions-and-child-resources" title="Permanent link">&para;</a></h2>
+<p>A handwritten action of a mixin-based class reuses the resource's lookup and scope
+through <code>self.scoped_rows(principal)</code> and <code>self.scoped_row(item_id, principal)</code>; see
+<a href="../crud/#domain-actions-and-child-resources">Domain actions and child resources</a>.</p>
+<h2 id="lists-need-no-mixin">Lists need no mixin<a class="headerlink" href="#lists-need-no-mixin" title="Permanent link">&para;</a></h2>
+<p><code>crud(filters=..., pagination=...)</code> with a <code>FilterSet</code> already composes filters,
+allowed orderings, pagination and the typed envelope declaratively (see
+<a href="../crud/#filter-order-and-search-the-list">Filter, order and search the list</a>), and
+mixins combine with it: <code>class Notes(UserOwned, SoftDeleteMixin)</code> plus
+<code>filters=NoteFilters</code> narrows only what the scope returned.</p>
+        
+      </article>
+
+      <nav class="pager" aria-label="Previous and next page">
+        <a class="pager__link pager__link--prev" href="../crud/"><small>Previous</small><span>Generate CRUD routes</span></a>
+        <a class="pager__link pager__link--next" href="../errors/"><small>Next</small><span>Errors</span></a>
+      </nav>
+    </main>
+
+    <aside class="margin" aria-label="On this page">
+      <div class="margin__sticky">
+        
+        <p class="margin__label">On this page</p>
+        <nav class="toc" data-toc>
+          <span class="toc__marker" aria-hidden="true"></span>
+          
+          
+            <ul><li><a href="#rows-owned-by-the-caller-ownedmixin">Rows owned by the caller: OwnedMixin</a></li><li><a href="#tenant-scope-tenantmixin">Tenant scope: TenantMixin</a></li><li><a href="#soft-delete-and-restore-softdeletemixin">Soft delete and restore: SoftDeleteMixin</a></li><li><a href="#mutation-audit-auditmixin">Mutation audit: AuditMixin</a></li><li><a href="#share-the-columns-abstract-models">Share the columns: abstract models</a></li><li><a href="#write-your-own-mixin">Write your own mixin</a>
+            <ul><li><a href="#override-and-conflicts">Override and conflicts</a></li><li><a href="#see-where-each-part-comes-from">See where each part comes from</a></li></ul>
+          </li><li><a href="#domain-actions-and-child-resources">Domain actions and child resources</a></li><li><a href="#lists-need-no-mixin">Lists need no mixin</a></li></ul>
+          
+        </nav>
+        
+        <dl class="titleblock">
+          
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 17:26:38 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud-mixins.md">Edit on GitHub</a></dd></div>
+        </dl>
+      </div>
+    </aside>
+  </div>
+  
+
+  <footer class="foot">
+    <div class="foot__inner">
+      <div class="foot__about">
+        <a class="foot__brand" href=".." aria-label="Hinoki home">
+          <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+          <svg class="brand__word" viewBox="0 0 655 184" aria-hidden="true"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+        </a>
+        <p class="foot__tagline">High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.</p>
+        <a class="foot__repo" href="https://github.com/caspel26/hinoki" target="_blank" rel="noopener noreferrer" aria-label="Hinoki on GitHub (opens in a new tab)"><span>Source on GitHub</span><span class="i i--external-link" aria-hidden="true"></span></a>
+      </div>
+      <nav aria-labelledby="foot-docs">
+        <p class="foot__title" id="foot-docs">Docs</p>
+        <ul>
+          
+            
+          
+            <li><a href="../getting-started/">Get started</a></li>
+          
+            <li><a href="../tutorial/">Tutorial</a></li>
+          
+            <li><a href="../guides/">Guides</a></li>
+          
+            
+          
+            <li><a href="../reference/">Reference</a></li>
+          
+            
+          
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-project">
+        <p class="foot__title" id="foot-project">Project</p>
+        <ul>
+          <li><a href="../status/">Status</a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer" aria-label="Roadmap (opens in a new tab)"><span>Roadmap</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer" aria-label="Contributing (opens in a new tab)"><span>Contributing</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-legal">
+        <p class="foot__title" id="foot-legal">Legal</p>
+        <ul>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" aria-label="Licence, MIT (opens in a new tab)"><span>Licence (MIT)</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a href="../static/icons/lucide/LICENSE.txt">Lucide icons (ISC)</a></li>
+        </ul>
+      </nav>
+      <div class="foot__bottom">
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span> <span class="chip">pre-alpha</span></span>
+        <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
+        <span>© 2026 caspel26</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="overlay" data-overlay hidden></div>
+  <div class="palette" data-palette role="dialog" aria-modal="true" aria-label="Search" hidden>
+    <div class="palette__box">
+      <div class="palette__bar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <input type="text" data-palette-input placeholder="Search docs, rules, commands…" autocomplete="off" spellcheck="false" aria-label="Search">
+        <kbd>esc</kbd>
+      </div>
+      <ul class="palette__list" data-palette-list role="listbox" aria-label="Results"></ul>
+      <div class="palette__foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    </div>
+  </div>
+  <div class="toast" data-toast role="status" aria-live="polite"></div>
+  <div class="popover" data-popover role="tooltip" hidden></div>
+
+  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev" };</script>
+  <script src="../static/js/hinoki.js" defer></script>
+  
+  
+  
+</body>
+</html>
