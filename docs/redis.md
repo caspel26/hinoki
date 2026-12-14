@@ -60,7 +60,7 @@ does not start without Redis (the message names neither address nor credentials)
 
 | Situation | Sessions | `RedisRateLimit` |
 | --- | --- | --- |
-| No `RedisModule` installed | The request fails with 503 | `LookupError`, so 503, even with `on_error="open"` |
+| No `RedisModule` installed | `SessionModule(RedisSessionStore())` fails at startup with `ModuleGraphError`; a store with no `Redis` used directly raises `SessionUnavailable` (503) | `LookupError`, so 503, even with `on_error="open"` |
 | Down at startup, `startup_check="none"` | The worker starts; each request that needs the session gets 503 | `on_error="closed"` (default): 503. `"open"`: the request is admitted and counted as failed open |
 | Down on first use, or lost during an operation | 503 (`SessionUnavailable`), never an anonymous session | As above |
 | A command times out | 503. The write may or may not have been applied: each script is atomic, never half applied | As above |
