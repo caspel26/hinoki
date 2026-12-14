@@ -34,6 +34,8 @@ description: API reference for hinoki.ui, the read-only blocks, pages and compon
 
 ::: hinoki.ui.use
 
+::: hinoki.ui.check_uses
+
 ::: hinoki.ui.Use
     options:
       show_if_no_docstring: true

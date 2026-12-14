@@ -34,6 +34,7 @@ pub use compose::{
     MAX_COMPOSED_TREE_NODES,
 };
 pub use error::{Code, Issue, Issues, PageError};
+pub use lexer::TestKind;
 pub use params::{Inferred, Param};
 pub use parser::{Branch, Node, Read, Slot};
 pub use profile::{FormUse, Kind, Profile, Required};

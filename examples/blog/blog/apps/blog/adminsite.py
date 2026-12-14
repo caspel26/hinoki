@@ -16,12 +16,14 @@ from hinoki.admin import (
     ActionRequest,
     Admin,
     Avatar,
-    Badge,
     Block,
     Chart,
+    Confirmation,
+    ConfirmContext,
     DetailPage,
     Event,
     Form,
+    Inline,
     Link,
     ModelAdmin,
     Page,
@@ -31,16 +33,18 @@ from hinoki.admin import (
     Stat,
     Stats,
     Table,
-    Text,
     Tone,
     action,
 )
+from hinoki.orm import Count, TruncDay
 from hinoki.utils import utc_now
 
-from .models import Post, User
+from .blocks import results, state
+from .models import Post, Publication, User
 
 DAYS = 7
 MATCHES = 10
+NAMED = 5  # posts named in a publish confirmation
 
 
 def per_day(rows: list[Post]) -> tuple[float, ...]:
@@ -84,11 +88,19 @@ site = Admin(
 )
 
 
+def publish_text(context: ConfirmContext[Post]) -> Confirmation:
+    """The confirmation names the selected posts (at most five of them)."""
+    titles = ", ".join(f"“{post.title}”" for post in context.rows[:NAMED])
+    more = f" and {context.count - NAMED} more" if context.count > NAMED else ""
+    return Confirmation(f"Publish {context.count} posts", f"Publish {titles}{more}?")
+
+
 @site.admin(Post)
 class PostAdmin(ModelAdmin[Post]):
     slug = "posts"
     icon = "file-text"
     columns = ("title", "published", "author_id", "created_at")
+    search = ("title", "author__name")  # a column read through the author
     ordering = ("-created_at", "-id")
     readonly = ("created_at",)
     exclude = ("publication_id",)  # save() takes it from the author
@@ -103,7 +115,7 @@ class PostAdmin(ModelAdmin[Post]):
     tabs = ("published",)  # one tab for each badge: Published | Draft
     fieldsets = {"Organization": ("author_id", "published")}  # noqa: RUF012
 
-    @action(confirm="Publish the selected posts?")
+    @action(confirm=publish_text)
     async def publish(self, posts: tuple[Post, ...], principal: Caller[Any]) -> None:
         await Post.filter(id__in=[p.id for p in posts]).aupdate(
             {"published": True}, returning=False
@@ -163,6 +175,10 @@ class UserAdmin(ModelAdmin[User]):
     columns = ("name", "is_editor")
     exclude = ("token_hash", "password_hash")
     readonly = ("is_editor",)
+    # The author's posts, shown read-only on their page through PostAdmin.
+    inlines = (
+        Inline(Post, fields=("title", "published", "created_at"), readonly=True),
+    )
     badges: ClassVar[dict[str, Any]] = {
         "is_editor": {
             True: ("Editor", Tone.ACCENT, "shield-check"),
@@ -177,26 +193,15 @@ class UserAdmin(ModelAdmin[User]):
         return []
 
 
-def results(
-    columns: Sequence[str],
-    rows: Sequence[Sequence[object]],
-    *,
-    empty: str,
-    limit: int,
-) -> Section:
-    """A component: the results card of a lookup page."""
-    return Section(
-        "Matches",
-        Table(columns, rows, empty=empty),
-        Text(f"At most {limit} results are shown."),
-    )
+@site.admin(Publication)
+class PublicationAdmin(ModelAdmin[Publication]):
+    """Deleting a publication that still has users, tags or posts (all
+    ``OnDelete.RESTRICT``) answers ``409`` with the rows that block it."""
 
-
-def state(post: Post) -> Badge:
-    """A component: whether a post is published."""
-    if post.published:
-        return Badge("Published", Tone.OK)
-    return Badge("Draft", Tone.WARN)
+    slug = "publications"
+    icon = "layers"
+    columns = ("name", "slug")
+    search = ("name",)
 
 
 @site.detail(Post)
@@ -248,9 +253,14 @@ async def post_finder(page: PageRequest[Finder]) -> Page:
         [Link(post.title, page.admin_url(PostPage.root, str(post.id))), state(post)]
         for post in found
     ]
+    # The posts list with this page as its way back: the posts selected there
+    # are published after a confirmation, then the editor lands here again.
+    back_here = page.admin_url("posts", return_to=page.path)
+    several = Link("Publish several posts", back_here)
     return Page(
         Form(submit="Search"),
         results(("Title", "State"), rows, empty="No post matches.", limit=MATCHES),
+        several,
         subtitle="Find posts by a word in the title.",
     )
 
@@ -286,4 +296,26 @@ async def counts(page: PageRequest[None]) -> Page:
                 [["Published", published], ["Draft", total - published]],
             ),
         ),
+        Section(
+            "By author",
+            Table(("Author", "Posts", "Days with posts"), await per_author()),
+        ),
     )
+
+
+async def per_author() -> list[list[object]]:
+    """Posts per author and the UTC days on which each wrote, both counted by
+    the database (``group_by`` through the author, then with ``TruncDay``)."""
+    authors = await (
+        Post.all().group_by("author__name").order_by("author__name").aaggregate(Count())
+    )
+    days = await (
+        Post.all().group_by("author__name", TruncDay("created_at")).aaggregate(Count())
+    )
+    active: dict[object, int] = {}
+    for row in days:
+        active[row["author__name"]] = active.get(row["author__name"], 0) + 1
+    return [
+        [row["author__name"], row["count"], active.get(row["author__name"], 0)]
+        for row in authors
+    ]

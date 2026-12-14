@@ -57,6 +57,7 @@ USAGE_ERRORS = (
 WAIVERS_HELP = (
     f"waiver file (default: Hinoki(waivers=...), else {NAME} at the project root)"
 )
+SECURITY_RULE = "HNK-SEC-001"
 NO_RULES_WARNING = (
     "warning: no rules were run, so this check proves nothing; declare them with "
     "Hinoki(rules=RuleSet(...)) or pass --rules module:ruleset"
@@ -232,6 +233,19 @@ def header_optout_actions(app: Hinoki) -> list[dict[str, Any]]:
     ]
 
 
+def header_rule_note(optouts: list[dict[str, Any]], rules: RuleSet) -> str | None:
+    """A pointer at ``HNK-SEC-001`` when actions turn off security headers or the
+    request id and no rule of the check enforces them."""
+    if not optouts or any(rule.id == SECURITY_RULE for rule in rules.rules):
+        return None
+    handlers = ", ".join(repr(item["handler"]) for item in optouts)
+    return (
+        f"note: {len(optouts)} action(s) turn off security headers or the request "
+        "id and no rule enforces them; add rules.Actions.require_security_headers"
+        f"(except_=[{handlers}]) ({SECURITY_RULE}) to accept these and report new ones"
+    )
+
+
 def header_optout_text(optouts: list[dict[str, Any]]) -> list[str]:
     if not optouts:
         return []
@@ -369,6 +383,7 @@ def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int
         found = apply_waivers(found, waivers, today or utc_today())
         lanes = lane_report(app, args)
         brand_problems = docs_brand_problems(app)
+        optouts = header_optout_actions(app)
     except (
         *USAGE_ERRORS,
         WaiverError,
@@ -389,7 +404,7 @@ def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int
             app.profile_report(),
             (
                 host_exempt_actions(app),
-                header_optout_actions(app),
+                optouts,
                 lanes,
                 untransacted_actions(app),
                 atomic_head_actions(app),
@@ -400,6 +415,9 @@ def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int
         print(f"note: live column {extra} is not used by the models", file=sys.stderr)
     for extra in unusable_live_columns(project):
         print(f"note: live column {extra}; it is left to the database", file=sys.stderr)
+    note = header_rule_note(optouts, rules)
+    if note is not None:
+        print(note, file=sys.stderr)
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
     fixed = offer_fixes(args, found)

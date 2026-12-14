@@ -44,7 +44,9 @@ def build_errors() -> list[errors.APIError]:
     ]
 
 
-async def main(anything: object, loose: dict[str, int]) -> None:
+async def main(
+    anything: object, loose: dict[str, int], maybe: str | None
+) -> None:
     await Post.acreate(title="ok", views=1)  # 1
     await Post.acreate(titel="x")  # 2
     await Post.acreate(views="many")  # 3
@@ -55,6 +57,9 @@ async def main(anything: object, loose: dict[str, int]) -> None:
     Post.filter(title__contains="a", comments=1)  # 8
     post = await Post.aget(id=1)
     post.assign(titel="x")  # 9
+    await Post.filter(title=maybe).afirst()  # 17
+    await Post.adelete(title=None)  # 18
+    await Post.acreate(title=maybe)  # 19
 """
 
 
@@ -88,9 +93,27 @@ def test_misspelled_fields_and_wrong_value_types_are_reported(tmp_path: Path) ->
         for number, line in enumerate(SOURCE.splitlines(), start=1)
         if "# " in line
     }
-    assert {marks[number] for number in reported} == {"2", "3", "7", "9", "13", "16"}
+    assert {marks[number] for number in reported} == {
+        "2",
+        "3",
+        "7",
+        "9",
+        "13",
+        "16",
+        "19",
+    }
     assert any('Unexpected field "titel" for "Post"' in line for line in errors)
     assert any('Argument "views" has incompatible type' in line for line in errors)
+
+
+def test_findings_carry_the_standard_error_codes(tmp_path: Path) -> None:
+    errors = check(tmp_path)
+    assert any(
+        '"titel" for "Post"' in line and line.endswith("[call-arg]") for line in errors
+    )
+    assert any(
+        'Argument "views"' in line and line.endswith("[arg-type]") for line in errors
+    )
 
 
 def test_plugin_loads_from_pyproject_toml(tmp_path: Path) -> None:

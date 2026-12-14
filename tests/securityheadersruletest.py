@@ -122,3 +122,30 @@ cli_app = Hinoki(
     include=[ok_route, no_sec_route],
     rules=RuleSet(rules.Actions.require_security_headers()),
 )
+
+
+unenforced_app = Hinoki(
+    include=[ok_route, no_sec_route, neither_route],
+    rules=RuleSet(rules.Actions.require_return_type()),
+)
+
+
+def test_check_points_unenforced_opt_outs_at_hnk_sec_001(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli_main(["check", "tests.securityheadersruletest:unenforced_app"]) == 0
+    captured = capsys.readouterr()
+    assert "Header opt-outs:" in captured.out
+    assert "note: 2 action(s) turn off security headers or the request id" in (
+        captured.err
+    )
+    assert "rules.Actions.require_security_headers(except_=[" in captured.err
+    assert "'tests.securityheadersruletest.no_sec_route'" in captured.err
+    assert "'tests.securityheadersruletest.neither_route'" in captured.err
+
+
+def test_check_adds_no_note_when_hnk_sec_001_runs(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli_main(["check", "tests.securityheadersruletest:cli_app"])
+    assert "require_security_headers" not in capsys.readouterr().err

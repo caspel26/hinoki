@@ -1087,3 +1087,49 @@ async def test_action_dynamic_confirm_with_return_to_flow(dynamic_db: str) -> No
         location = dict(done.headers)["location"]
         assert location.startswith("/admin/dashboard?tab=done&done=")
         assert calls == [("purge", 1)]
+
+
+async def test_a_list_opened_with_return_to_sends_its_selection_back(
+    dynamic_db: str,
+) -> None:
+    calls: list[tuple[str, int]] = []
+    back = "/admin/confirm-items/2?tab=done"
+    async with ASGIClient(dynamic_app(dynamic_db, calls)) as client:
+        listed = await client.get(
+            "/admin/confirm-items", query=urlencode({"return_to": back})
+        )
+        html = listed.raw.decode()
+        assert listed.status == 200, html
+        bulk_url = re.search(r'<form method="post" action="([^"]+)"', html)
+        assert bulk_url is not None
+        action = bulk_url[1].replace("&amp;", "&")
+        assert "return_to=" in action
+        hidden = fields(html, bulk_url[1])
+        assert hidden["return_to"] == back
+        assert f'<a class="hn-btn" href="{back.replace("&", "&amp;")}">Back</a>' in html
+
+        cookie = {"cookie": f"hinoki_csrf={hidden['csrf']}"}
+        pairs = [
+            ("csrf", hidden["csrf"]),
+            ("action", "mark-done"),
+            ("ids", "1"),
+            ("ids", "2"),
+            ("return_to", hidden["return_to"]),
+        ]
+        asked = await _post_form(client, action.split("?")[0], pairs, cookie)
+        asked_html = asked.raw.decode()
+        assert asked.status == 200, asked_html
+        assert cancel_href(asked_html) == back.replace("&", "&amp;")
+        token = fields(asked_html, BULK)["_confirmed"]
+        done = await _post_form(client, BULK, [*pairs, ("_confirmed", token)], cookie)
+        assert done.status == 303, done.raw
+        assert dict(done.headers)["location"].startswith(f"{back}&done=action%3A")
+        assert calls == [("mark", 1), ("mark", 2)]
+
+        unsafe = await client.get(
+            "/admin/confirm-items",
+            query=urlencode({"return_to": "https://evil.example/x"}),
+        )
+        assert unsafe.status == 200
+        assert "evil.example" not in unsafe.raw.decode()
+        assert ">Back</a>" not in unsafe.raw.decode()

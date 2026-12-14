@@ -9,6 +9,7 @@ PUBLIC = [
     "blog.apps.blog.api.health",
     "blog.apps.blog.api.Posts.listing",
     "blog.apps.blog.api.Posts.one",
+    "blog.apps.blog.pages.published",  # an HTML page of what is already public
     "blog.apps.blog.accounts.*.login",  # public on purpose: it is how you sign in
 ]
 

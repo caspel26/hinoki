@@ -22,12 +22,13 @@ import datetime
 import hashlib
 import os
 import re
+import secrets
 import threading
 import types
 from collections.abc import Iterator, Sequence
 from datetime import tzinfo
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from hinoki.api import API
 from hinoki.errors import RegistrationError
@@ -36,7 +37,7 @@ from hinoki.http.response import HTML, Response
 from hinoki.http.static import class_name
 from hinoki.renderers import Renderer
 from hinoki.routing import ASSET_ATTR, THEME_ASSETS_ATTR, Options, RouteDeclaration
-from hinoki.ui.blocks import Block, Details, Section, Table
+from hinoki.ui.blocks import Block, Details, Section, Table, validate_css_class
 from hinoki.ui.components import Component
 from hinoki.ui.fragments import LOGO_PATH, Fragments
 from hinoki.ui.parts import Link
@@ -50,7 +51,8 @@ from hinoki.ui.theme_sources import (
     shown,
 )
 from hinoki.ui.themes import THEMES, Theme
-from hinoki.ui.uses import Use
+from hinoki.ui.uses import Use, UseTarget
+from hinoki.ui.uses import check_uses as verify_uses
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; frame-ancestors 'none'; form-action 'self'; "
@@ -64,6 +66,50 @@ PUBLIC_REASON = "the stylesheet of ui pages, the same for everyone"
 IMMUTABLE = "public, max-age=31536000, immutable"
 LANG = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*")
 ASSETS_PATH = re.compile(r"(?:/[A-Za-z0-9._~-]+)+")
+ICON_MODES = ("all", "used", "none")
+INLINE_SCRIPT_UNSAFE = re.compile(r"</script|<!--", re.IGNORECASE)
+
+
+def csp_for(nonce: str) -> str:
+    """Content-Security-Policy for a page; adds ``script-src 'self' 'nonce-...'``
+    only when ``nonce`` is non-empty."""
+    if not nonce:
+        return CONTENT_SECURITY_POLICY
+    return (
+        f"default-src 'self'; script-src 'self' 'nonce-{nonce}'; "
+        "frame-ancestors 'none'; form-action 'self'; "
+        "base-uri 'none'; object-src 'none'"
+    )
+
+
+def headers_for(page: Page) -> tuple[tuple[str, str], ...]:
+    """Response headers for ``page``, including its per-page CSP nonce if any."""
+    if not page.nonce:
+        return PAGE_HEADERS
+    return (
+        ("content-security-policy", csp_for(page.nonce)),
+        ("cache-control", "no-store"),
+    )
+
+
+def validate_inline_scripts(scripts: Sequence[str]) -> tuple[str, ...]:
+    """Validate opt-in inline script bodies; refuse tag breakouts."""
+    if isinstance(scripts, str):
+        raise TypeError("inline_scripts takes a list of scripts, not one string")
+    found = tuple(scripts)
+    for script in found:
+        if not isinstance(script, str):
+            raise TypeError(
+                f"inline_scripts items must be str, not {type(script).__name__}"
+            )
+        if INLINE_SCRIPT_UNSAFE.search(script):
+            raise ValueError("inline_scripts cannot contain '</script' or '<!--'")
+    return found
+
+
+def filter_blocks(blocks: Sequence[Block | Literal[False] | None]) -> tuple[Block, ...]:
+    """Skip ``None`` and ``False`` so ``cond and ui.Link(...)`` works inline."""
+    return tuple(b for b in blocks if b is not None and b is not False)
 
 
 def same_origin_paths(option: str, paths: Sequence[str]) -> tuple[str, ...]:
@@ -119,30 +165,65 @@ def check_blocks(blocks: Sequence[object], where: str) -> None:
 
 
 class Page(Block):
-    """A whole HTML page: ``title`` (the ``<title>`` and the ``<h1>``), an
-    optional ``subtitle``, and blocks. ``stylesheets`` and ``scripts`` are
-    same-origin paths added after the renderer's own; a script is loaded with
-    ``defer``. Forms and action buttons are refused (``TypeError``): a ui page
-    is read-only."""
+    """A whole HTML page: ``title`` (the ``<h1>``, and ``<title>`` unless
+    ``head_title`` is given), an optional ``subtitle``, ``heading=False`` to
+    omit the page header, ``body_class`` for CSS classes on ``<body>``, and
+    blocks (``None`` and ``False`` are skipped). ``stylesheets`` and
+    ``scripts`` are same-origin paths added after the renderer's own; a script
+    is loaded with ``defer``. ``inline_scripts`` adds opt-in inline
+    ``<script nonce="...">`` tags with a per-page cryptographic nonce added to
+    the ``Content-Security-Policy`` header. Forms and action buttons are
+    refused (``TypeError``): a ui page is read-only."""
 
-    __slots__ = ("blocks", "scripts", "stylesheets", "subtitle", "title")
+    __slots__ = (
+        "blocks",
+        "body_class",
+        "head_title",
+        "heading",
+        "inline_scripts",
+        "nonce",
+        "scripts",
+        "stylesheets",
+        "subtitle",
+        "title",
+    )
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
-        *blocks: Block,
+        *blocks: Block | Literal[False] | None,
         title: str,
+        head_title: str | None = None,
+        heading: bool = True,
         subtitle: str = "",
+        body_class: str = "",
         stylesheets: Sequence[str] = (),
         scripts: Sequence[str] = (),
+        inline_scripts: Sequence[str] = (),
     ) -> None:
         if not isinstance(title, str) or not title.strip():
             raise ValueError("a ui.Page needs a title")
-        check_blocks(blocks, "a ui.Page")
-        self.blocks = blocks
+        if head_title is None:
+            resolved_head_title = ""
+        elif isinstance(head_title, str):
+            resolved_head_title = head_title
+        else:
+            raise TypeError(
+                f"head_title must be a str or None, not {type(head_title).__name__}"
+            )
+        if not isinstance(heading, bool):
+            raise TypeError(f"heading must be a bool, not {type(heading).__name__}")
+        kept = filter_blocks(blocks)
+        check_blocks(kept, "a ui.Page")
+        self.blocks = kept
         self.title = title
+        self.head_title = resolved_head_title
+        self.heading = heading
         self.subtitle = subtitle
+        self.body_class = validate_css_class(body_class)
         self.stylesheets = same_origin_paths("stylesheets", stylesheets)
         self.scripts = same_origin_paths("scripts", scripts)
+        self.inline_scripts = validate_inline_scripts(inline_scripts)
+        self.nonce = secrets.token_urlsafe(16) if self.inline_scripts else ""
 
 
 class Prepared:
@@ -202,7 +283,7 @@ class PageRenderer(Renderer):
     media_type = "text/html; charset=utf-8"
     consumes_objects = True
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         *,
         assets: str = "/_ui",
@@ -212,6 +293,9 @@ class PageRenderer(Renderer):
         scripts: Sequence[str] = (),
         lang: str = "en",
         templates: str | os.PathLike[str] | None = None,
+        icons: Literal["all", "used", "none"] | None = None,
+        minimal: bool = False,
+        check_uses: Sequence[UseTarget] = (),
     ) -> None:
         if templates is not None and not isinstance(templates, str | os.PathLike):
             raise TypeError(
@@ -224,6 +308,11 @@ class PageRenderer(Renderer):
             )
         if not isinstance(lang, str) or not LANG.fullmatch(lang):
             raise ValueError(f"lang must be a language tag such as 'en', got {lang!r}")
+        resolved_icons: str = ("used" if minimal else "all") if icons is None else icons
+        if resolved_icons not in ICON_MODES:
+            raise ValueError(
+                f"icons must be one of {ICON_MODES}, got {resolved_icons!r}"
+            )
         self.assets = assets
         self._theme_given = theme is not None
         self.choice: ThemeChoice = (
@@ -236,6 +325,9 @@ class PageRenderer(Renderer):
         self.stylesheets = same_origin_paths("stylesheets", stylesheets)
         self.scripts = same_origin_paths("scripts", scripts)
         self.lang = lang
+        self.icons = resolved_icons
+        self.minimal = bool(minimal)
+        self._check_uses = tuple(check_uses)
         self.templates_directory = Path(templates) if templates is not None else None
         self._templates_shown = os.fspath(templates) if templates is not None else ""
         self._app_templates: TemplatesDirectory | None = None
@@ -329,9 +421,30 @@ class PageRenderer(Renderer):
         """Read the templates and build the stylesheet, once per process."""
         with self._lock:
             if self._prepared is None:
-                self._prepared = Prepared(
+                fresh = Prepared(
                     self.choice, self.directories(), repr(self), self.theme_base
                 )
+                for target in self._check_uses:
+                    verify_uses(target, fresh.templates)
+                self._prepared = fresh
+
+    def reload(self) -> None:
+        """Re-read templates and rebuild the stylesheet in-process, atomically;
+        on error the previous prepared state stays intact."""
+        with self._lock:
+            fresh = Prepared(
+                self.choice, self.directories(), repr(self), self.theme_base
+            )
+            for target in self._check_uses:
+                verify_uses(target, fresh.templates)
+            self._prepared = fresh
+
+    def check_uses(self, *targets: UseTarget) -> None:
+        """Verify every literal ``ui.use(...)`` call in ``targets`` against
+        this renderer's templates."""
+        self.prepare()
+        for target in targets:
+            verify_uses(target, self.prepared.templates)
 
     @property
     def prepared(self) -> Prepared:
@@ -400,7 +513,9 @@ class PageRenderer(Renderer):
             )
         return self.document(value).encode()
 
-    def response_headers(self, value: object) -> Sequence[tuple[str, str]]:  # noqa: ARG002
+    def response_headers(self, value: object) -> Sequence[tuple[str, str]]:
+        if isinstance(value, Page):
+            return headers_for(value)
         return PAGE_HEADERS
 
     def respond(self, page: Page, *, status: int = 200) -> HTML:
@@ -408,7 +523,41 @@ class PageRenderer(Renderer):
         headers as a rendered page."""
         if not isinstance(page, Page):
             raise TypeError(f"respond() takes a ui.Page, not {type(page).__name__}")
-        return HTML(self.document(page), status, PAGE_HEADERS)
+        return HTML(self.document(page), status, headers_for(page))
+
+    def fragment(
+        self,
+        *blocks: Block | Literal[False] | None,
+        label: str = "",
+    ) -> str:
+        """Render ``blocks`` as an HTML partial without a surrounding document."""
+        kept = filter_blocks(blocks)
+        check_blocks(kept, "a ui fragment")
+        templates = self.prepared.templates
+        ctx = Context(
+            templates=templates,
+            fragments=Fragments(templates, self.timezone),
+            owner="ui fragment",
+            label=label,
+        )
+        return str(render_blocks(ctx, kept))
+
+    def respond_fragment(
+        self,
+        *blocks: Block | Literal[False] | None,
+        status: int = 200,
+        label: str = "",
+    ) -> HTML:
+        """Render ``blocks`` as an ``http.HTML`` partial with CSP and
+        ``Cache-Control: no-store``."""
+        return HTML(self.fragment(*blocks, label=label), status, PAGE_HEADERS)
+
+    def _sprite_for(self, templates: Templates, body_html: str) -> Raw:
+        if self.icons == "none":
+            return Raw("")
+        if self.icons == "used":
+            return templates.prepare().sprite_for(body_html)
+        return templates.sprite
 
     def document(self, page: Page) -> str:
         """The complete HTML document of ``page``."""
@@ -420,9 +569,14 @@ class PageRenderer(Renderer):
             owner=f"ui page {page.title!r}",
             label=page.title,
         )
-        header = templates.render(
-            "pageheader", title=page.title, subtitle=page.subtitle, actions=Raw("")
+        header = (
+            templates.render(
+                "pageheader", title=page.title, subtitle=page.subtitle, actions=Raw("")
+            )
+            if page.heading
+            else Raw("")
         )
+        content = render_blocks(ctx, page.blocks)
         links = "".join(
             f'<link rel="stylesheet" href="{escape(path)}">\n'
             for path in (*self.stylesheets, *page.stylesheets)
@@ -431,20 +585,39 @@ class PageRenderer(Renderer):
             f'<script src="{escape(path)}" defer></script>\n'
             for path in (*self.scripts, *page.scripts)
         )
-        document = templates.render(
-            "document",
-            lang=self.lang,
-            theme=self.theme.name,
-            title=page.title,
-            site=self.site,
-            stylesheet=f"{self.stylesheet_path}?v={prepared.token}",
-            links=Raw(links),
-            scripts=Raw(scripts),
-            sprite=templates.sprite,
-            header=header,
-            content=render_blocks(ctx, page.blocks),
+        stylesheet_href = f"{self.stylesheet_path}?v={prepared.token}"
+        sprite = self._sprite_for(templates, f"{header}{content}")
+        document = str(
+            templates.render(
+                "document",
+                lang=self.lang,
+                theme=self.theme.name,
+                title=page.head_title or page.title,
+                site=self.site,
+                stylesheet=stylesheet_href,
+                links=Raw(links),
+                scripts=Raw(scripts),
+                sprite=sprite,
+                header=header,
+                content=content,
+            )
         )
-        return str(document)
+        if self.minimal:
+            theme_link = f'<link rel="stylesheet" href="{escape(stylesheet_href)}">\n'
+            document = document.replace(theme_link, "", 1)
+        if page.body_class:
+            document = document.replace(
+                "\n<body>\n", f'\n<body class="{page.body_class}">\n', 1
+            )
+        if page.inline_scripts:
+            inline_html = "".join(
+                f'<script nonce="{page.nonce}">{code}</script>\n'
+                for code in page.inline_scripts
+            )
+            before, sep, after = document.rpartition("</body>")
+            if sep:
+                document = f"{before}{inline_html}{sep}{after}"
+        return document
 
 
 __all__ = ["Page", "PageRenderer"]

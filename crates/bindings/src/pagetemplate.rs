@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
+use hinoki_template::page::lexer::TestKind;
 use hinoki_template::page::parser::{Body, Given, Node, Read, Slot};
 use hinoki_template::page::{
     compile_as, compose, Composition, Kind, Loader, PageError, PageTemplate as Compiled, Profile,
@@ -89,6 +90,7 @@ pub(crate) struct ForOp {
 
 pub(crate) struct Test {
     pub plan: Plan,
+    pub kind: TestKind,
     pub negated: bool,
 }
 
@@ -380,6 +382,7 @@ impl<'py> Builder<'_, 'py> {
                     .map(|branch| {
                         let test = branch.test.as_ref().map(|read| Test {
                             plan: self.plan(read),
+                            kind: branch.kind,
                             negated: branch.negated,
                         });
                         (test, self.nodes(&branch.nodes))

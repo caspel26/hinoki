@@ -1,8 +1,9 @@
 """``hinoki new NAME``: a small project an AI agent can work in.
 
-The generated project has a health route, eight rules that are on from day one
-(access, permissions, response types, pagination, transactions, exposed fields
-and request string limits; see ``RULES``), an `AGENTS.md` that tells an
+The generated project has a health route, nine rules that are on from day one
+(access, permissions, response types, pagination, security headers and request
+ids, transactions, exposed fields and request string limits; see ``RULES``), the
+mypy plugin that checks ORM keyword arguments, an `AGENTS.md` that tells an
 agent the conventions and where its authority ends, a `.mcp.json` that starts
 the read-only development MCP, and a test. Nothing is installed or executed.
 """
@@ -39,6 +40,9 @@ select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["{name}"]
+
+[tool.mypy]
+plugins = ["hinoki.mypy_plugin"]
 {sources}"""
 
 MAIN = '''"""The application. `hinoki.toml` names it; `uv run hinoki dev` serves it."""
@@ -111,6 +115,8 @@ project_rules = rules.RuleSet(
     rules.Actions.forbid_model_responses(match="{name}.*"),
     rules.Actions.require_return_type(match="{name}.*"),
     rules.Actions.require_pagination(match="{name}.*"),
+    # Responses keep security headers and a request id; exempt a probe with except_.
+    rules.Actions.require_security_headers(match="{name}.*"),
     # Writes run in a transaction that rolls back before errors become HTTP.
     rules.Transactions.require_atomic(),
     # Secrets never reach a client, and request text is bounded.

@@ -10,5 +10,5 @@
 <body>
 {{ sprite }}
 <a class="hn-skip" href="#main">Skip to content</a>
-{{ children }}{% if footer %}{{ footer }}{% endif %}</body>
+{{ children }}{% if footer %}{{ footer }}{% endif %}{% if body_scripts %}{{ body_scripts }}{% endif %}</body>
 </html>

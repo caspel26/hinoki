@@ -95,6 +95,7 @@ class Document(Context):
     head: Html
     children: Html
     footer: Html
+    body_scripts: Html
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
