@@ -1005,9 +1005,7 @@ async def preview_import(context: admin.ConfirmContext[Any]) -> admin.Confirmati
     return admin.Confirmation(
         title=f"Import into {context.data.campaign}",
         body=f"Ready to import {len(lines)} lines?",
-        blocks=(
-            admin.Stats(admin.Stat("Rows", len(lines), tone=admin.Tone.OK)),
-        ),
+        blocks=(admin.Stats(admin.Stat("Rows", len(lines), tone=admin.Tone.OK)),),
         submit="Confirm import",
         tone=admin.Tone.ACCENT,
         can_confirm=bool(lines),
@@ -1026,7 +1024,9 @@ async def import_vouchers(
     file: Annotated[UploadedFile, admin.File(max_bytes=500_000, accept=(".csv",))],
 ) -> admin.Redirect:
     assert action.data is not None
-    await create_vouchers(action.data.campaign, file.content.decode("utf-8").splitlines())
+    await create_vouchers(
+        action.data.campaign, file.content.decode("utf-8").splitlines()
+    )
     return admin.Redirect(
         to=action.return_to(action.admin_url("vouchers-support")),
         notice="imported",
