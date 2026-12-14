@@ -6,7 +6,7 @@ import dataclasses
 import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, cast
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 
 from hinoki.admin.components import initials
 from hinoki.admin.csrf import cookie_header
@@ -61,6 +61,7 @@ NOTICES = {
 }
 MAX_PAGE = 1_000_000
 MAX_QUERY = 200
+MAX_RETURN_TO = 2000
 INT_MIN, INT_MAX = -(2**63), 2**63 - 1
 OPTION_LIMIT = 200
 RECENT = 5
@@ -80,7 +81,8 @@ def split_tone(done: str) -> tuple[str, Tone]:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ListState:
-    """The list's query string: search, page, tab, sort and the done notice."""
+    """The list's query string: search, page, tab, sort, the done notice and the
+    admin page a bulk action returns to."""
 
     q: str = ""
     page: int = 1
@@ -89,10 +91,14 @@ class ListState:
     direction: str = "asc"
     done: str = ""
     deleted: bool = False
+    return_to: str = ""
 
     @classmethod
-    def from_request(cls, request: Request) -> ListState:
+    def from_request(cls, request: Request, base: str = "") -> ListState:
+        """The state of ``request``; a ``return_to`` outside the admin at
+        ``base`` is dropped."""
         get = request.GET
+        back = get.get("return_to", "")[:MAX_RETURN_TO]
         return cls(
             q=get.get("q", "").replace("\x00", "")[:MAX_QUERY],
             page=number(get.get("page", "1"), 1, MAX_PAGE),
@@ -101,6 +107,7 @@ class ListState:
             direction="desc" if get.get("dir") == "desc" else "asc",
             done=get.get("done", ""),
             deleted=get.get("deleted") == "1",
+            return_to=(safe_admin_path(base, back) or "") if back else "",
         )
 
     def query(self, **changes: Any) -> dict[str, str]:
@@ -114,6 +121,7 @@ class ListState:
             "dir": state.direction if state.sort and state.direction == "desc" else "",
             "done": state.done,
             "deleted": "1" if state.deleted else "",
+            "return_to": state.return_to,
         }
         return {k: v for k, v in found.items() if v}
 
@@ -126,6 +134,41 @@ def admin_url(
         path += "/"
     found = {k: v for k, v in query.items() if v}
     return path + ("?" + urlencode(found) if found else "")
+
+
+def _has_unsafe_segment(path: str) -> bool:
+    for seg in path.split("/"):
+        decoded = unquote(seg)
+        if decoded in {".", ".."} or "/" in decoded or "\\" in decoded:
+            return True
+    return False
+
+
+_MIN_SAFE_ORD = 0x21
+_DEL_ORD = 0x7F
+
+
+def safe_admin_path(base: str, target: str) -> str | None:
+    """Return ``target`` if it is a safe relative admin path, else ``None``."""
+    invalid_raw = (
+        not isinstance(target, str)
+        or not target
+        or any(ord(ch) < _MIN_SAFE_ORD or ord(ch) >= _DEL_ORD for ch in target)
+        or "\\" in target
+        or target.startswith("//")
+    )
+    if invalid_raw:
+        return None
+    split = urlsplit(target)
+    path = split.path
+    bad_split = (
+        bool(split.scheme or split.netloc or split.fragment)
+        or not path.startswith("/")
+        or _has_unsafe_segment(path)
+    )
+    if bad_split or (base and path != base and not path.startswith(base + "/")):
+        return None
+    return urlunsplit(("", "", path, split.query, ""))
 
 
 def number(raw: str, low: int, high: int) -> int:
@@ -148,7 +191,7 @@ class Site:
         self.request = request
         self.principal = principal
         self.parts = admin.parts
-        self.state = ListState.from_request(request)
+        self.state = ListState.from_request(request, admin.base)
         self.token, self.fresh = admin.csrf.issue(request, principal.id)
 
     # -- urls ---------------------------------------------------------------

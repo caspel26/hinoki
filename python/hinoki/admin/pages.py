@@ -52,7 +52,6 @@ from hinoki.admin.actions import (
     normalize_permissions,
     read_checked_form,
     render_concrete_path,
-    safe_admin_path,
     schema_defaults,
 )
 from hinoki.admin.actions import read_form as read_schema_form
@@ -60,7 +59,7 @@ from hinoki.admin.exports import StreamDownload, stream_download_response
 from hinoki.admin.forms import FormField, render_field
 from hinoki.admin.modeladmin import OutOfScope
 from hinoki.admin.parts import Refusal, Tone
-from hinoki.admin.site import REFUSALS, Site, refusal_message
+from hinoki.admin.site import REFUSALS, Site, refusal_message, safe_admin_path
 from hinoki.admin.templates import Raw, escape
 from hinoki.admin.uploads import upload_fields
 from hinoki.api import API

@@ -338,22 +338,32 @@ def render_bulkbar(
     """The buttons for delete, restore and registered bulk actions."""
     if not visible:
         return Raw("")
-    return site.admin.templates.component(
+    bar = site.admin.templates.component(
         "AdminBulkBar",
         delete=bulk_delete,
         actions=tuple(BulkAction(name=name, label=label) for name, label in actions),
     )
+    back = site.state.return_to
+    if not back:
+        return bar
+    hidden = f'<input type="hidden" name="return_to" value="{escape(back)}">'
+    return Raw(f"{hidden}{bar}")
 
 
 def list_header(site: Site, slug: str, entry: ModelAdmin[Any]) -> Raw:
-    actions = Raw("")
+    actions = ""
+    if site.state.return_to:
+        back = escape(site.state.return_to)
+        actions = f'<a class="hn-btn" href="{back}">Back</a>'
     if entry.can(site.principal, "add"):
         href = escape(site.url(slug, "add", **site.state.query(done="")))
-        actions = Raw(
+        actions += (
             f'<a class="hn-btn hn-primary" href="{href}"><svg class="hn-icon" '
             f'aria-hidden="true"><use href="#i-plus"/></svg>New {escape(entry.model.__name__.lower())}</a>'
         )
-    return site.header(entry.plural(), f"Manage {entry.plural().lower()}.", actions)
+    return site.header(
+        entry.plural(), f"Manage {entry.plural().lower()}.", Raw(actions)
+    )
 
 
 async def list_page(

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import re
 import types
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, cast
@@ -90,14 +91,49 @@ def cell(ctx: Context, value: object) -> Raw:
     )
 
 
+OPEN_TAG = re.compile(r"^<([A-Za-z][A-Za-z0-9-]*)([^>]*?)(/?)>")
+CLASS_ATTR = re.compile(r'(\sclass=")([^"]*)(")')
+
+
+def apply_html_attrs(html: Raw, css_class: str, attrs: Mapping[str, str]) -> Raw:
+    """Merge ``css_class`` and escaped ``attrs`` into the root opening tag of
+    ``html``; user ``attrs`` override any matching default attribute on the
+    root element. Returns ``html`` unchanged when both are empty."""
+    if not css_class and not attrs:
+        return html
+    match = OPEN_TAG.match(html)
+    if match is None:
+        return html
+    tag, inside, close = match.group(1), match.group(2), match.group(3)
+    if css_class:
+        if CLASS_ATTR.search(inside):
+            inside = CLASS_ATTR.sub(rf"\g<1>\g<2> {css_class}\g<3>", inside, count=1)
+        else:
+            inside = f'{inside} class="{css_class}"'
+    for key, value in attrs.items():
+        escaped = escape(value)
+        attr_re = re.compile(rf'(\s{re.escape(key)}=")[^"]*(")')
+        if attr_re.search(inside):
+            inside = attr_re.sub(
+                lambda m, val=escaped: f"{m.group(1)}{val}{m.group(2)}",
+                inside,
+                count=1,
+            )
+        else:
+            inside = f'{inside} {key}="{escaped}"'
+    return Raw(f"<{tag}{inside}{close}>{html[match.end() :]}")
+
+
 def link_html(templates: Templates, link: Link) -> Raw:
-    """A link; an address that is not a same-site path or http(s) is shown as text."""
+    """A link; an address that is not a same-site path, http(s), mailto or
+    tel is shown as text."""
     if not SAFE_HREF.fullmatch(link.href):
         return escape(link.label)
-    external = not link.href.startswith("/")
-    return templates.component(
+    external = link.href.startswith(("http://", "https://"))
+    rendered = templates.component(
         "RowLink", href=link.href, label=link.label, external=external
     )
+    return apply_html_attrs(rendered, link.css_class, link.attrs)
 
 
 def render_table(ctx: Context, table: Table) -> Raw:
@@ -267,7 +303,13 @@ def render_block(ctx: Context, block: object) -> Raw:
     then as a ``ui.Component``."""
     render = RENDERERS.get(type(block)) or ctx.extra.get(type(block))
     if render is not None:
-        return render(ctx, block)
+        rendered = render(ctx, block)
+        if not isinstance(block, Link):
+            css_class = getattr(block, "css_class", "")
+            attrs = getattr(block, "attrs", None)
+            if css_class or attrs:
+                return apply_html_attrs(rendered, css_class, attrs or {})
+        return rendered
     if isinstance(block, Component):
         return render_component(ctx, block)
     raise TypeError(f"{ctx.owner}: {type(block).__name__} is not a block")

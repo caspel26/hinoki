@@ -12,7 +12,7 @@ use crate::error::Pos;
 use crate::lexer::Path;
 use crate::limits::{MAX_DEPTH, MAX_NODES};
 use crate::page::error::{Code, Issue, Issues};
-use crate::page::lexer::{Tag, Test, Token};
+use crate::page::lexer::{Tag, Test, TestKind, Token};
 use crate::page::usetag::{ArgValue, Target, UseTag};
 
 /// Where a value sits in the html, as the html check (`check`) finds it.
@@ -40,11 +40,13 @@ pub struct Read {
     pub slot: Option<Slot>,
 }
 
-/// One branch of an `if`: its test (`None` for `else`), whether the test is
-/// negated, its nodes and the position of the tag that opens it.
+/// One branch of an `if`: its test (`None` for `else`), its test kind,
+/// whether the test is negated, its nodes and the position of the tag that
+/// opens it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
     pub test: Option<Read>,
+    pub kind: TestKind,
     pub negated: bool,
     pub nodes: Vec<Node>,
     pub at: Pos,
@@ -148,6 +150,7 @@ enum Open {
     If {
         done: Vec<Branch>,
         test: Option<Read>,
+        kind: TestKind,
         negated: bool,
         at: Pos,
     },
@@ -298,6 +301,7 @@ impl Parser {
         let open = Open::If {
             done: Vec::new(),
             test: Some(read),
+            kind: test.kind,
             negated: test.negated,
             at,
         };
@@ -313,6 +317,7 @@ impl Parser {
         let Open::If {
             done,
             test: current,
+            kind,
             negated,
             at: branch_at,
         } = &mut frame.open
@@ -329,11 +334,13 @@ impl Parser {
         }
         done.push(Branch {
             test: current.take(),
+            kind: *kind,
             negated: *negated,
             nodes: std::mem::take(&mut frame.nodes),
             at: *branch_at,
         });
         *current = read;
+        *kind = test.as_ref().map_or(TestKind::Truthy, |t| t.kind);
         *negated = test.is_some_and(|t| t.negated);
         *branch_at = at;
     }
@@ -353,6 +360,7 @@ impl Parser {
                 Open::If {
                     mut done,
                     test,
+                    kind,
                     negated,
                     at: branch_at,
                 },
@@ -364,6 +372,7 @@ impl Parser {
         };
         done.push(Branch {
             test,
+            kind,
             negated,
             nodes,
             at: branch_at,

@@ -323,11 +323,34 @@ def placeholders(source: str) -> set[tuple[str, bool]]:
     return set(core.template_placeholders(source))
 
 
+ICON_SYMBOL = re.compile(r'<symbol id="i-([a-z0-9-]+)"[^>]*>.*?</symbol>')
+ICON_REF = re.compile(r'href="#i-([a-z0-9-]+)"')
+SPRITE_OPEN = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" '
+    'hidden aria-hidden="true" focusable="false"><defs>\n'
+)
+SPRITE_CLOSE = "\n</defs></svg>"
+
+
+def parse_icon_symbols(sprite: str) -> dict[str, str]:
+    """Index each ``<symbol id="i-...">`` of ``icons.svg`` by icon name."""
+    return {m.group(1): m.group(0) for m in ICON_SYMBOL.finditer(sprite)}
+
+
 class Prepared:
     """What the built-in components read from disk, once: the compiled
     components, the icon sprite, the stylesheet and the admin script."""
 
-    __slots__ = ("names", "page", "params", "script", "sources", "sprite", "stylesheet")
+    __slots__ = (
+        "icon_symbols",
+        "names",
+        "page",
+        "params",
+        "script",
+        "sources",
+        "sprite",
+        "stylesheet",
+    )
 
     def __init__(
         self,
@@ -350,7 +373,9 @@ class Prepared:
         ]
         self.page, self.params = compose_levels(levels_of(theme, directories), files)
         self.names = frozenset(self.params)
-        self.sprite = Raw(read(ASSETS / "icons.svg"))
+        sprite_text = read(ASSETS / "icons.svg")
+        self.sprite = Raw(sprite_text)
+        self.icon_symbols = parse_icon_symbols(sprite_text)
         parts = [read(ASSETS / "base.css")] if theme.base_styles else []
         parts.append(theme.tokens_css())
         if directory is not None and (directory / "admin.css").is_file():
@@ -359,6 +384,18 @@ class Prepared:
         # so an application can override anything last.
         self.stylesheet = "\n".join(parts).encode()
         self.script = (ASSETS / "admin.js").read_bytes()
+
+    def sprite_for(self, html: str) -> Raw:
+        """An inline SVG sprite holding only the icons referenced in ``html``,
+        or an empty ``Raw`` when no icon is referenced."""
+        seen: dict[str, str] = {}
+        for match in ICON_REF.finditer(html):
+            name = match.group(1)
+            if name not in seen and name in self.icon_symbols:
+                seen[name] = self.icon_symbols[name]
+        if not seen:
+            return Raw("")
+        return Raw(f"{SPRITE_OPEN}{chr(10).join(seen.values())}{SPRITE_CLOSE}")
 
 
 def compose_levels(
@@ -521,6 +558,15 @@ class Templates:
                     PREPARED.add(self)
                 prepared = self._prepared
         return prepared
+
+    def reload(self) -> Prepared:
+        """Re-read and recompile templates and assets atomically; on error the
+        previous prepared state stays intact."""
+        with self._lock:
+            fresh = Prepared(self.theme, self.directory, self.directories)
+            self._prepared = fresh
+            PREPARED.add(self)
+            return fresh
 
     def parameters(self, name: str) -> dict[str, bool] | None:
         """The parameters of the component ``name`` here, as ``{name:

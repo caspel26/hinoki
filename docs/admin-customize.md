@@ -287,7 +287,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 * The title (up to 200 characters) and body (up to 2,000) are plain text; the admin escapes both. Anything else is a `ValueError`.
 * The function runs only when the confirmation page is shown, inside a savepoint. The signed `_confirmed` token binds what it binds for a fixed text (caller, CSRF nonce, action and the exact selection), so changing the selection after confirming still answers `403`; the text is never read back from the `POST`.
 * An exception in the function is logged and answered with `409` and "This confirmation could not be prepared.", without details; `Refusal("...")` answers `409` with its own message, and `NotFound` answers `404`. A function that returns something other than a `Confirmation` is refused the same way. The restore and hard-delete confirmations keep their fixed text.
-* **Where the user lands after confirming**: a bulk action redirects back to the model's list URL with its current filter/page query and `?done=...`. When a request posts a safe relative `return_to` path inside the mounted admin (for example `return_to="/admin/posts?q=draft"`), the confirmation page keeps `return_to` in a hidden field, uses it for the **Cancel** link, and redirects there with `?done=...` merged after confirming; external URLs, protocol-relative URLs and paths outside the admin fall back to the model list.
+* **Where the user lands after confirming**: a bulk action redirects back to the model's list URL with its current filter/page query and `?done=...`. When a request posts a safe relative `return_to` path inside the mounted admin (for example `return_to="/admin/posts?q=draft"`), the confirmation page keeps `return_to` in a hidden field, uses it for the **Cancel** link, and redirects there with `?done=...` merged after confirming; external URLs, protocol-relative URLs and paths outside the admin fall back to the model list. A list opened with `?return_to=` posts it with its selection, so the same applies to rows selected there; see [Select rows and return to a page](#select-rows-and-return-to-a-page).
 
 ### Protected and restricted deletes
 
@@ -853,6 +853,27 @@ async def purge(action: admin.ActionRequest[None], key: int) -> admin.Redirect:
 ```
 
 The first `POST` without `_confirmed` runs `confirm_purge`, renders the confirmation page (`200`) with a signed `_confirmed` token and a hidden `return_to` input (safe admin paths only), and sets **Cancel** to `return_to` (or the admin root if `return_to` was omitted or unsafe). Submitting that form verifies the signed token and runs `purge`, which redirects (`303`) to `dest` with `?done=...` merged into its query string.
+
+### Select rows and return to a page
+
+A custom page that needs the caller to pick several rows links to the model's list with `return_to=` set to itself. The list keeps `return_to` in its search, filter, sort and page links, shows a **Back** link to it and posts it with the selection, so a bulk action and its [confirmation built from the rows](#build-the-confirmation-from-the-rows) both lead back to the page:
+
+<!-- doctest: skip reason="fragment: site and Finder are defined outside this block" -->
+
+```python
+# blog/apps/blog/adminsite.py (continued)
+@site.page("/post-finder", title="Post finder", form=Finder)
+async def post_finder(page: admin.PageRequest[Finder]) -> admin.Page:
+    back_here = page.admin_url("posts", return_to=page.path)
+    return admin.Page(
+        admin.Form(submit="Search"),
+        admin.Link("Publish several posts", back_here),
+    )
+```
+
+* The link opens `/admin/posts?return_to=%2Fadmin%2Fpost-finder`. The editor filters, selects rows and runs **Publish**; the confirmation page names the selected posts and its **Cancel** link returns to `/admin/post-finder`. Confirming runs the action on the selected rows (at most 200, within `queryset` and `can`) and redirects (`303`) to `/admin/post-finder?done=...`, and the custom page shows the action's completion notice.
+* `return_to` is accepted only as a relative path inside the mounted admin, up to 2,000 characters. An external URL, a protocol-relative URL, a path outside the admin or a longer value is dropped, and the list behaves as if it had none.
+* Built-in bulk deletes, restores and hard deletes follow the same path. The [Blog example](https://github.com/caspel26/hinoki/blob/main/examples/blog/blog/apps/blog/adminsite.py) wires this flow from its post finder.
 
 ## Show a row's history
 

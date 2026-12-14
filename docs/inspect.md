@@ -139,7 +139,14 @@ before.
 An action with the header opt-outs is listed the same way, for example `GET /health
 (probes.main.health): no security headers, no request id`, under `Header opt-outs:`;
 the JSON entries are `{"method", "path", "handler", "security_headers",
-"request_id"}`.
+"request_id"}`. When no rule of the check is
+[`HNK-SEC-001`](rules.md#an-opt-in-rule-security-headers-and-request-id), standard
+error also carries a note that names the rule with the listed handlers in
+`except_`, so the opt-outs can be accepted explicitly and new ones are reported:
+
+```text
+note: 1 action(s) turn off security headers or the request id and no rule enforces them; add rules.Actions.require_security_headers(except_=['probes.main.health']) (HNK-SEC-001) to accept these and report new ones
+```
 
 A `GET` action declared with `atomic=True` or `atomic=db.NoTransaction(...)` that
 explicitly sets `head=True` (see [turn off `HEAD`](endpoints.md#turn-off-head)) is

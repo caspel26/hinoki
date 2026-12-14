@@ -24,6 +24,7 @@ use std::rc::Rc;
 
 use hinoki_template::escape::escape_html_into;
 use hinoki_template::page::error::suggest;
+use hinoki_template::page::lexer::TestKind;
 use hinoki_template::page::url_or_invalid;
 use hinoki_template::Pos;
 use pyo3::exceptions::{PyAttributeError, PyKeyError};
@@ -650,13 +651,22 @@ impl<'py> State<'_, 'py> {
 
     fn truthy(&self, comp: usize, test: &Test, scope: &Scope<'py>) -> Done<bool> {
         let value = self.eval(comp, &test.plan, scope)?;
-        let truth = match &value {
-            Val::None => false,
-            Val::Block(html) => !blank(html),
-            Val::Py(found) if self.is_block(&value) => !blank(found.cast::<PyString>()?.to_str()?),
-            Val::Py(found) => found.is_truthy()?,
+        let matched = match test.kind {
+            TestKind::Truthy => match &value {
+                Val::None => false,
+                Val::Block(html) => !blank(html),
+                Val::Py(found) if self.is_block(&value) => {
+                    !blank(found.cast::<PyString>()?.to_str()?)
+                }
+                Val::Py(found) => found.is_truthy()?,
+            },
+            TestKind::IsNone => match &value {
+                Val::None => true,
+                Val::Block(_) => false,
+                Val::Py(found) => found.is_none(),
+            },
         };
-        Ok(truth != test.negated)
+        Ok(matched != test.negated)
     }
 
     fn branch(

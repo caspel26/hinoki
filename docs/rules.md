@@ -93,7 +93,13 @@ rules = RuleSet(Actions.require_consistent_errors())
 
 ## An opt-in rule: security headers and request id
 
-`Actions.require_security_headers(match="*", except_=())` (`HNK-SEC-001`, phase `startup`) runs when you add it to your `RuleSet`. Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) and request id (`X-Request-Id`) are enabled by default in Hinoki, so an application using the defaults reports zero findings. The rule reports a violation only when a route, a `Mount`, or `SecuritySettings` actively disables them (`security_headers=False`, `request_id=False`, `Mount(..., excluded_security_headers=...)`, `SecuritySettings.excluded_headers`, `SecuritySettings.frame_options=None`, or `SecuritySettings.status_exclusions` with `status_excluded_headers`), with a fix hint naming the exact option to change. A `Mount(..., excluded_security_headers=())` that restores all headers overrides `SecuritySettings.excluded_headers` for its routes and passes.
+`Actions.require_security_headers(match="*", except_=())` (`HNK-SEC-001`, phase `startup`) runs when you add it to your `RuleSet`. Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) and request id (`X-Request-Id`) are enabled by default in Hinoki, so an application using the defaults reports zero findings. The rule reports a violation only when a route, a `Mount`, or `SecuritySettings` actively disables them (`security_headers=False`, `request_id=False`, `Mount(..., excluded_security_headers=...)`, `SecuritySettings.excluded_headers`, `SecuritySettings.frame_options=None`, or `SecuritySettings.status_exclusions` with `status_excluded_headers`), with a fix hint naming the exact option to change. A `Mount(..., excluded_security_headers=())` that restores all headers overrides `SecuritySettings.excluded_headers` for its routes and passes. A project created by `hinoki new` turns the rule on for its package. Without it, `hinoki check` still [lists the route opt-outs](inspect.md#check) and adds a note naming the rule and the handlers to put in `except_`; a probe that answers without the headers on purpose is accepted that way:
+
+```python
+from hinoki.rules import Actions
+
+Actions.require_security_headers(match="shop.*", except_=["shop.api.health"])
+```
 
 ```python
 from hinoki import Hinoki, http
