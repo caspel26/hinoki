@@ -10,14 +10,17 @@ Enable it in the project's mypy configuration::
 checking instead of failing at run time: a write method takes the model's
 columns (and ``returning``), each with the column's type. ``filter``, ``aget``
 and the like check the value of a plain ``field=value`` condition against the
-column's type; lookups (``title__contains``) and relation names are left alone,
-because a reverse relation is not known statically.
+column's type, or ``None`` (the condition is then ``IS NULL``); lookups
+(``title__contains``) and relation names are left alone, because a reverse
+relation is not known statically. Findings use mypy's ``call-arg`` (unknown
+field) and ``arg-type`` (wrong value type) error codes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
+from mypy import errorcodes
 from mypy.checkexpr import has_any_type
 from mypy.nodes import Expression, TypeInfo, Var
 from mypy.plugin import MethodContext, Plugin
@@ -25,10 +28,12 @@ from mypy.subtypes import is_subtype
 from mypy.types import (
     CallableType,
     Instance,
+    NoneType,
     ProperType,
     Type,
     TypeType,
     TypeVarType,
+    UnionType,
     get_proper_type,
 )
 
@@ -119,6 +124,7 @@ def check_write(ctx: MethodContext) -> Type:
             ctx.api.fail(
                 f'Unexpected field "{name}" for "{model.type.name}"',
                 node,
+                code=errorcodes.CALL_ARG,
             )
             continue
         expected = columns[name]
@@ -143,13 +149,18 @@ def mismatched(got: Type, expected: Type) -> bool:
 
 
 def check_filter(ctx: MethodContext) -> Type:
+    """A ``field=value`` condition takes the column's type or ``None``, which
+    compiles to ``IS NULL`` on any column, so an optional value is accepted."""
     model = model_of(ctx.type)
     if model is None:
         return ctx.default_return_type
     columns = columns_of(model)
     for name, arg_type, node in keywords(ctx):
-        expected = columns.get(name)
-        if expected is not None and mismatched(arg_type, expected):
+        column = columns.get(name)
+        if column is None:
+            continue
+        expected = UnionType.make_union([column, NoneType()])
+        if mismatched(arg_type, expected):
             report_type(ctx, name, arg_type, expected, node)
     return ctx.default_return_type
 
@@ -160,6 +171,7 @@ def report_type(
     ctx.api.fail(
         f'Argument "{name}" has incompatible type "{got}"; expected "{expected}"',
         node,
+        code=errorcodes.ARG_TYPE,
     )
 
 
