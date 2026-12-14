@@ -51,6 +51,7 @@ pub struct ClientConfig {
     pub follow_redirects: bool,
     pub max_redirects: usize,
     pub max_response_bytes: usize,
+    pub allow_private_addresses: bool,
 }
 
 impl Default for ClientConfig {
@@ -64,6 +65,7 @@ impl Default for ClientConfig {
             follow_redirects: false,
             max_redirects: DEFAULT_MAX_REDIRECTS,
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+            allow_private_addresses: false,
         }
     }
 }
@@ -99,6 +101,7 @@ pub enum OutboundError {
     TotalTimeout,
     TlsError,
     ConnectError,
+    BlockedAddress,
     ResponseTooLarge { limit: usize },
     TooManyRedirects { limit: usize },
     InvalidResponse(String),
@@ -114,6 +117,9 @@ impl std::fmt::Display for OutboundError {
             Self::TotalTimeout => write!(f, "request total timeout"),
             Self::TlsError => write!(f, "TLS handshake or certificate error"),
             Self::ConnectError => write!(f, "connection failed"),
+            Self::BlockedAddress => {
+                write!(f, "connection to private or non-public address is blocked")
+            }
             Self::ResponseTooLarge { limit } => {
                 write!(f, "response body exceeds {limit} byte limit")
             }
@@ -222,13 +228,21 @@ struct ParsedTarget {
 
 impl OutboundClient {
     pub fn new(config: ClientConfig) -> Self {
-        let pool = Arc::new(Pool::new(config.max_per_origin));
+        let pool = Arc::new(Pool::with_config(
+            config.max_per_origin,
+            tls::default_config(),
+            config.allow_private_addresses,
+        ));
         Self { config, pool }
     }
 
     /// A client with its own TLS identity, roots or verification setting.
     pub fn with_tls(config: ClientConfig, tls: &TlsSettings) -> Result<Self, TlsSettingsError> {
-        let pool = Arc::new(Pool::with_tls(config.max_per_origin, tls::build(tls)?));
+        let pool = Arc::new(Pool::with_config(
+            config.max_per_origin,
+            tls::build(tls)?,
+            config.allow_private_addresses,
+        ));
         Ok(Self { config, pool })
     }
 
@@ -403,6 +417,7 @@ fn map_connect_err(err: ConnectErr) -> OutboundError {
         ConnectErr::Tls => OutboundError::TlsError,
         ConnectErr::Timeout => OutboundError::ConnectTimeout,
         ConnectErr::Closed => OutboundError::ClientClosed,
+        ConnectErr::BlockedAddress => OutboundError::BlockedAddress,
     }
 }
 
@@ -748,6 +763,7 @@ mod tests {
             let client = Arc::new(OutboundClient::new(ClientConfig {
                 base_url: Some(format!("http://{address}")),
                 max_per_origin: 1,
+                allow_private_addresses: true,
                 ..ClientConfig::default()
             }));
             let first_client = Arc::clone(&client);
@@ -898,7 +914,10 @@ mod tests {
             b"HTTP/1.1 200 OK\r\nset-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
         );
         let response = run(async {
-            let client = OutboundClient::new(ClientConfig::default());
+            let client = OutboundClient::new(ClientConfig {
+                allow_private_addresses: true,
+                ..ClientConfig::default()
+            });
             client
                 .execute(spec(format!("{base}/x"), Some("tenant.example.test")))
                 .await
@@ -924,7 +943,10 @@ mod tests {
         let (base, server) =
             one_shot_server(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
         run(async {
-            let client = OutboundClient::new(ClientConfig::default());
+            let client = OutboundClient::new(ClientConfig {
+                allow_private_addresses: true,
+                ..ClientConfig::default()
+            });
             client.execute(spec(format!("{base}/x"), None)).await
         })
         .unwrap();

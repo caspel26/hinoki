@@ -174,7 +174,10 @@ class Runner:
         return Redactor(replacements, headers=headers, queries=queries)
 
     async def __aenter__(self) -> Self:
-        self._clients = (HTTPClient(), HTTPClient())
+        self._clients = (
+            HTTPClient(allow_private_addresses=True),
+            HTTPClient(allow_private_addresses=True),
+        )
         return self
 
     async def __aexit__(

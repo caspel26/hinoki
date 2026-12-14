@@ -14,9 +14,10 @@ from hinoki.admin.confirm import Confirmation, ConfirmContext, ConfirmText
 from hinoki.admin.forms import TEXT_KINDS, fields_for, json_shape
 from hinoki.admin.parts import Badge, Extra, Fieldset, Refusal, Stat, Tab
 from hinoki.auth import Caller
-from hinoki.errors import RegistrationError
+from hinoki.errors import Forbidden, RegistrationError
 from hinoki.orm import Model, QuerySet
 from hinoki.orm.relations import Relation
+from hinoki.resources import RowScope
 
 if TYPE_CHECKING:
     # pages imports this module
@@ -175,6 +176,7 @@ class ModelAdmin[M: Model]:
     export: ClassVar[bool] = False
     bulk_actions: ClassVar[tuple[BulkAction[Any], ...]] = ()
     extra_fields: ClassVar[tuple[Extra, ...]] = ()
+    scope: ClassVar[RowScope[Any, Any] | None] = None
     site: Any = None  # the Admin this model admin is registered in
 
     def __init_subclass__(cls, model: type[M] | None = None, **kwargs: Any) -> None:
@@ -215,7 +217,10 @@ class ModelAdmin[M: Model]:
         return {}
 
     def queryset(self, principal: Caller[Any]) -> QuerySet[M]:
-        return self.model.all()
+        query = self.model.all()
+        if self.scope is not None:
+            return self.scope.apply(query, principal)
+        return query
 
     def active_scope(self, principal: Caller[Any]) -> QuerySet[M]:
         """The override's active scope, narrowed to rows not soft-deleted."""
@@ -250,6 +255,17 @@ class ModelAdmin[M: Model]:
         return self.deleted_queryset(principal).filter(**{f"{column}__isnull": False})
 
     def can(self, principal: Caller[Any], action: str, row: M | None = None) -> bool:
+        if self.scope is not None:
+            try:
+                expected = self.scope.value_for(principal)
+            except Forbidden:
+                return False
+            if (
+                row is not None
+                and not self.scope.is_relation_path
+                and getattr(row, self.scope.column, None) != expected
+            ):
+                return False
         return True
 
     def buttons(self, principal: Caller[Any], row: M) -> Sequence[ActionButton]:
@@ -427,8 +443,20 @@ class ModelAdmin[M: Model]:
             else tuple(declared)
         )
 
+    def _validate_scope(self) -> None:
+        if self.scope is None:
+            return
+        if not isinstance(self.scope, RowScope):
+            raise RegistrationError(f"{type(self).__name__}.scope must be a RowScope")
+        if self.scope.model is not self.model:
+            raise RegistrationError(
+                f"{type(self).__name__}.scope belongs to "
+                f"{self.scope.model.__name__}, not {self.model.__name__}"
+            )
+
     def validate_config(self, slug: str) -> None:
         self.normalize(slug)
+        self._validate_scope()
         names = set(self.model.__columns__)
         link_ids = {
             side.ids_name

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -20,6 +20,8 @@ use crate::sql::{dialect_of, statements, Statements, TableName, SWEEP_BATCH};
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often (in hits) a full table is swept, at most.
 const FULL_SWEEP_EVERY: u32 = 64;
+/// Number of independent hash shards in [`MemoryStore`].
+const MEMORY_SHARDS: usize = 64;
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -81,6 +83,15 @@ pub trait Store: Send + Sync {
         step: &Step,
         full: bool,
     ) -> impl Future<Output = Result<Option<i64>, StoreError>> + Send;
+
+    /// One overflow hit: updates the scope's shared overflow bucket.
+    fn hit_overflow(
+        &self,
+        bucket: &Bucket,
+        step: &Step,
+    ) -> impl Future<Output = Result<Option<i64>, StoreError>> + Send {
+        self.hit(bucket, step, false)
+    }
 
     /// Remove a batch of expired buckets and say whether the table is at its cap.
     fn sweep(
@@ -146,10 +157,72 @@ impl Store for DatabaseStore {
     }
 }
 
-/// Process-local buckets. Never shared between workers.
-#[derive(Default)]
+/// Process-local sharded buckets. Never shared between workers.
 pub struct MemoryStore {
-    map: Mutex<HashMap<[u8; 32], i64>>,
+    shards: [Mutex<HashMap<[u8; 32], i64>>; MEMORY_SHARDS],
+    total_rows: AtomicU64,
+    max_rows: u64,
+}
+
+impl Default for MemoryStore {
+    fn default() -> Self {
+        Self::new(u64::MAX)
+    }
+}
+
+impl MemoryStore {
+    pub fn new(max_rows: u64) -> Self {
+        Self {
+            shards: std::array::from_fn(|_| Mutex::new(HashMap::new())),
+            total_rows: AtomicU64::new(0),
+            max_rows,
+        }
+    }
+
+    pub fn len(&self) -> u64 {
+        self.total_rows.load(Ordering::Acquire)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn shard(&self, bucket: &Bucket) -> &Mutex<HashMap<[u8; 32], i64>> {
+        &self.shards[(bucket.0[0] as usize) & (MEMORY_SHARDS - 1)]
+    }
+
+    fn try_reserve_row(&self) -> bool {
+        let mut current = self.total_rows.load(Ordering::Acquire);
+        loop {
+            if current >= self.max_rows {
+                return false;
+            }
+            match self.total_rows.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return true,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    fn sweep_shard(map: &mut HashMap<[u8; 32], i64>, now_us: i64, limit: usize) -> u64 {
+        let expired = now_us.saturating_mul(2).saturating_add(2);
+        let doomed: Vec<[u8; 32]> = map
+            .iter()
+            .filter(|(_, state)| **state < expired)
+            .map(|(key, _)| *key)
+            .take(limit)
+            .collect();
+        let removed = doomed.len() as u64;
+        for key in doomed {
+            map.remove(&key);
+        }
+        removed
+    }
 }
 
 impl Store for MemoryStore {
@@ -159,7 +232,10 @@ impl Store for MemoryStore {
         step: &Step,
         full: bool,
     ) -> Result<Option<i64>, StoreError> {
-        let mut map = self.map.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut map = self
+            .shard(bucket)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(state) = map.get_mut(&bucket.0) {
             let next = gcra::advance(Some(*state), step);
             *state = next;
@@ -168,30 +244,54 @@ impl Store for MemoryStore {
         if full {
             return Ok(None);
         }
+        if !self.try_reserve_row() {
+            let removed = Self::sweep_shard(&mut map, step.now_us, usize::MAX);
+            if removed > 0 {
+                self.total_rows.fetch_sub(removed, Ordering::AcqRel);
+            }
+            if !self.try_reserve_row() {
+                return Ok(None);
+            }
+        }
         let next = gcra::advance(None, step);
         map.insert(bucket.0, next);
         Ok(Some(next))
     }
 
-    async fn sweep(&self, now_us: i64, max_rows: u64) -> Result<bool, StoreError> {
-        let mut map = self.map.lock().unwrap_or_else(PoisonError::into_inner);
-        let expired = now_us.saturating_mul(2).saturating_add(2);
-        let doomed: Vec<[u8; 32]> = map
-            .iter()
-            .filter(|(_, state)| **state < expired)
-            .map(|(key, _)| *key)
-            .take(usize::try_from(SWEEP_BATCH).unwrap_or(500))
-            .collect();
-        for key in doomed {
-            map.remove(&key);
+    async fn hit_overflow(&self, bucket: &Bucket, step: &Step) -> Result<Option<i64>, StoreError> {
+        let mut map = self
+            .shard(bucket)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let prev = map.get(&bucket.0).copied();
+        let next = gcra::advance(prev, step);
+        if prev.is_none() {
+            self.total_rows.fetch_add(1, Ordering::AcqRel);
         }
-        Ok(u64::try_from(map.len()).unwrap_or(u64::MAX) >= max_rows)
+        map.insert(bucket.0, next);
+        Ok(Some(next))
+    }
+
+    async fn sweep(&self, now_us: i64, max_rows: u64) -> Result<bool, StoreError> {
+        let mut budget = usize::try_from(SWEEP_BATCH).unwrap_or(500);
+        for shard in &self.shards {
+            if budget == 0 {
+                break;
+            }
+            let mut map = shard.lock().unwrap_or_else(PoisonError::into_inner);
+            let removed = Self::sweep_shard(&mut map, now_us, budget);
+            if removed > 0 {
+                self.total_rows.fetch_sub(removed, Ordering::AcqRel);
+                budget = budget.saturating_sub(removed as usize);
+            }
+        }
+        Ok(self.total_rows.load(Ordering::Acquire) >= max_rows)
     }
 }
 
 pub enum Backend {
     Database(DatabaseStore),
-    Memory(MemoryStore),
+    Memory(Box<MemoryStore>),
 }
 
 impl Store for Backend {
@@ -204,6 +304,13 @@ impl Store for Backend {
         match self {
             Self::Database(store) => store.hit(bucket, step, full).await,
             Self::Memory(store) => store.hit(bucket, step, full).await,
+        }
+    }
+
+    async fn hit_overflow(&self, bucket: &Bucket, step: &Step) -> Result<Option<i64>, StoreError> {
+        match self {
+            Self::Database(store) => store.hit_overflow(bucket, step).await,
+            Self::Memory(store) => store.hit_overflow(bucket, step).await,
         }
     }
 
@@ -228,6 +335,7 @@ pub struct Limiter {
 
 impl Limiter {
     fn new(backend: Backend, limits: Limits) -> Self {
+        assert!(limits.sweep_every >= 1, "sweep_every must be at least 1");
         Self {
             backend,
             limits,
@@ -243,7 +351,10 @@ impl Limiter {
     }
 
     pub fn memory(limits: Limits) -> Self {
-        Self::new(Backend::Memory(MemoryStore::default()), limits)
+        Self::new(
+            Backend::Memory(Box::new(MemoryStore::new(limits.max_rows))),
+            limits,
+        )
     }
 
     /// Record decisions into `observer` from now on, replacing the one before: a
@@ -325,7 +436,9 @@ impl Limiter {
         let quota = &rule.unknown;
         let step = quota.step(now_us, rule.cost).map_err(LimitError::Quota)?;
         let bucket = key::overflow(scope).map_err(LimitError::Key)?;
-        let hit = self.run_hit(&bucket, &step, false, deadline).await;
+        let hit = tokio::time::timeout_at(deadline, self.backend.hit_overflow(&bucket, &step))
+            .await
+            .unwrap_or(Err(StoreError::Timeout));
         Ok((quota, step, hit))
     }
 

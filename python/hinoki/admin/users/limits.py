@@ -85,6 +85,9 @@ class UserBackoff:
 class LoginWindow:
     """At most ``limit`` attempts per ``window`` seconds from one address.
 
+    Counts in the memory of a single worker process and resets on restart;
+    multi-worker deployments should use :class:`DatabaseLoginWindow` instead.
+
     Requests with no known client address (a Unix socket, a proxy that is not
     listed in ``server.trusted_proxies``) share one window ``UNKNOWN_FACTOR``
     times as large, so they cannot lock everyone out of sign-in with a few

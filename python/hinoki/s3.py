@@ -333,6 +333,7 @@ class S3FileStorage(FileStorage):
             retry=Retry(attempts=1),
             max_per_origin=settings.max_connections,
             max_response_bytes=settings.chunk_bytes + MIN_CHUNK_BYTES,
+            allow_private_addresses=True,
         )
         self._owns_client = True
 
