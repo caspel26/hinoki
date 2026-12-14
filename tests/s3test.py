@@ -15,7 +15,8 @@ from hinoki.http.clients import HTTPClient
 from hinoki.http.response import Response
 from hinoki.http.stream import Stream
 from hinoki.modules import ModuleContext
-from hinoki.s3 import S3FileStorage, S3Settings, _Signer, _Target, _target
+from hinoki.s3 import S3FileStorage, S3Settings, _target
+from hinoki.s3_signing import _Signer, _Target
 from hinoki.storage import (
     FileStorage,
     FileStorageModule,
@@ -231,6 +232,7 @@ def test_settings_hide_secrets_and_reject_bad_values(tmp_path: Path) -> None:
             "S3_SECRET_ACCESS_KEY_FILE": str(secret_file),
         },
     )
+    assert loaded.secret_access_key is not None
     assert loaded.secret_access_key.reveal() == SECRET
     bad_cases: list[Callable[[], S3Settings]] = [
         lambda: settings(bucket="Bad_Name"),
@@ -398,7 +400,7 @@ async def test_limits_and_empty_objects() -> None:
     with pytest.raises(FileTooLarge):
         await storage.aread(saved.key)
     with pytest.raises(FileTooLarge):
-        _ = [p async for p in storage.astream(saved.key)]
+        _ = [p async for p in storage.astream(saved.key, max_bytes=8)]
 
 
 async def test_xml_errors_under_tiny_limits() -> None:

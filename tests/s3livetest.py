@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 
 import pytest
@@ -76,6 +76,7 @@ def settings(endpoint: str, *, secret: str = PASSWORD, prefix: str = "") -> S3Se
 
 async def make_bucket(endpoint: str) -> None:
     storage = S3FileStorage(settings(endpoint))
+    assert storage._signer is not None
     signed = storage._signer.sign_headers(
         "PUT", storage._target, "", {}, b"", datetime.now(UTC)
     )
@@ -92,6 +93,7 @@ async def make_bucket(endpoint: str) -> None:
                 return
             assert time.monotonic() < deadline, "MinIO did not become ready"
             await asyncio.sleep(1)
+            assert storage._signer is not None
             signed = storage._signer.sign_headers(
                 "PUT", storage._target, "", {}, b"", datetime.now(UTC)
             )
@@ -171,3 +173,184 @@ def test_live_minio_standalone_sync_context_manager(endpoint: str) -> None:
         assert storage.read(saved.key) == b"sync-minio-bytes"
         assert storage.delete(saved.key)
         assert not storage.exists(saved.key)
+
+
+async def test_live_minio_multipart_and_streaming(endpoint: str) -> None:
+    await make_bucket(endpoint)
+    part_size = 5 * 1024 * 1024
+    cfg = S3Settings(
+        bucket=BUCKET,
+        endpoint=endpoint,
+        access_key_id=Secret(USER),
+        secret_access_key=Secret(PASSWORD),
+        timeout=30.0,
+        multipart_part_bytes=part_size,
+        max_multipart_bytes=20 * 1024 * 1024,
+    )
+    async with S3FileStorage(cfg) as storage:
+        upload = await storage.acreate_multipart_upload(
+            "mp/manual.bin", content_type="application/octet-stream"
+        )
+        p1 = await storage.aupload_part(
+            "mp/manual.bin", upload.upload_id, 1, b"a" * part_size
+        )
+        p2 = await storage.aupload_part("mp/manual.bin", upload.upload_id, 2, b"tail")
+        listed = await storage.alist_parts("mp/manual.bin", upload.upload_id)
+        assert len(listed.parts) == 2
+        done = await storage.acomplete_multipart_upload(
+            "mp/manual.bin", upload.upload_id, [p1, p2]
+        )
+        assert done.etag
+        head = await storage.ahead_object("mp/manual.bin")
+        assert head.size == part_size + 4
+        await storage.adelete("mp/manual.bin")
+
+        aborted = await storage.acreate_multipart_upload("mp/aborted.bin")
+        await storage.aabort_multipart_upload("mp/aborted.bin", aborted.upload_id)
+
+        async def stream_chunks() -> AsyncIterator[bytes]:
+            yield b"b" * part_size
+            yield b"end"
+
+        streamed = await storage.asave_stream(
+            stream_chunks(),
+            key="mp/streamed.bin",
+            content_type="application/octet-stream",
+        )
+        assert streamed.size == part_size + 3
+        await storage.adelete("mp/streamed.bin")
+
+
+async def test_live_minio_objects_and_presign(endpoint: str) -> None:
+    await make_bucket(endpoint)
+    async with S3FileStorage(settings(endpoint)) as storage:
+        await storage.aput_object(
+            "admin/a.txt",
+            b"alpha",
+            content_type="text/plain",
+            cache_control="max-age=60",
+            content_disposition="inline",
+            metadata={"author": "hinoki"},
+            tags={"env": "live"},
+            checksum_sha256=True,
+        )
+        await storage.aput_object("admin/sub/b.txt", b"beta")
+
+        head = await storage.ahead_object("admin/a.txt")
+        assert head.size == 5
+        assert head.metadata["author"] == "hinoki"
+        assert head.cache_control == "max-age=60"
+
+        page = await storage.alist_objects_page(prefix="admin/", delimiter="/")
+        assert [o.key for o in page.contents] == ["admin/a.txt"]
+        assert page.common_prefixes == ("admin/sub/",)
+
+        all_objs = [o.key async for o in storage.alist_objects(prefix="admin/")]
+        assert all_objs == ["admin/a.txt", "admin/sub/b.txt"]
+
+        await storage.acopy_object(
+            "admin/a.txt",
+            "admin/a-copy.txt",
+            metadata_directive="REPLACE",
+            metadata={"author": "copied"},
+            content_type="text/plain",
+        )
+        copied_head = await storage.ahead_object("admin/a-copy.txt")
+        assert copied_head.metadata["author"] == "copied"
+
+        assert await storage.aget_object_tagging("admin/a.txt") == {"env": "live"}
+        await storage.aput_object_tagging("admin/a.txt", {"team": "s3"})
+        assert await storage.aget_object_tagging("admin/a.txt") == {"team": "s3"}
+        await storage.adelete_object_tagging("admin/a.txt")
+        assert await storage.aget_object_tagging("admin/a.txt") == {}
+
+        async with HTTPClient() as plain:
+            get_override = storage.presign_get(
+                "admin/a.txt",
+                expires=60,
+                response_content_disposition='attachment; filename="custom.txt"',
+                response_content_type="text/csv",
+            )
+            r_get = await plain.aget(get_override.url)
+            assert r_get.status == 200
+            assert "custom.txt" in r_get.headers.get("content-disposition", "")
+
+            r_head = await plain.arequest(
+                "HEAD", storage.presign_head("admin/a.txt", expires=60).url
+            )
+            assert r_head.status == 200
+
+            post = storage.presign_post(
+                "admin/posted.txt",
+                expires=60,
+                content_type="text/plain",
+                min_content_length=1,
+                max_content_length=1024,
+            )
+            boundary = "----HinokiBoundary123"
+            form_parts = [
+                (
+                    f"--{boundary}\r\n"
+                    f'Content-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+                ).encode()
+                for k, v in post.fields.items()
+            ]
+            form_parts.append(
+                (
+                    f"--{boundary}\r\n"
+                    'Content-Disposition: form-data; name="file"; filename="p.txt"\r\n'
+                    "Content-Type: text/plain\r\n\r\nhello-post\r\n"
+                    f"--{boundary}--\r\n"
+                ).encode()
+            )
+            r_post = await plain.apost(
+                post.url,
+                headers={"content-type": f"multipart/form-data; boundary={boundary}"},
+                data=b"".join(form_parts),
+            )
+            assert r_post.status in {200, 201, 204}
+            assert await storage.aread("admin/posted.txt") == b"hello-post"
+
+            r_del = await plain.arequest(
+                "DELETE", storage.presign_delete("admin/posted.txt", expires=60).url
+            )
+            assert r_del.status in {200, 204}
+
+        deleted = await storage.adelete_objects(
+            ["admin/a.txt", "admin/a-copy.txt", "admin/sub/b.txt"]
+        )
+        assert len(deleted.deleted) == 3
+
+
+async def test_live_minio_bucket_and_versioning_admin(endpoint: str) -> None:
+    await make_bucket(endpoint)
+    async with S3FileStorage(settings(endpoint)) as storage:
+        temp_bucket = f"hinoki-tmp-{uuid.uuid4().hex[:8]}"
+        await storage.acreate_bucket(temp_bucket)
+        assert await storage.ahead_bucket(temp_bucket)
+        assert temp_bucket in [b.name for b in await storage.alist_buckets()]
+        await storage.aput_bucket_versioning("Enabled", bucket=temp_bucket)
+        assert await storage.aget_bucket_versioning(temp_bucket) == "Enabled"
+
+        temp_storage = S3FileStorage(
+            S3Settings(
+                bucket=temp_bucket,
+                endpoint=endpoint,
+                access_key_id=Secret(USER),
+                secret_access_key=Secret(PASSWORD),
+                timeout=10.0,
+            )
+        )
+        async with temp_storage:
+            await temp_storage.aput_object("v/doc.txt", b"v1")
+            await temp_storage.aput_object("v/doc.txt", b"v2")
+            versions = [
+                v async for v in temp_storage.alist_object_versions(prefix="v/")
+            ]
+            assert len(versions) == 2
+            for v in versions:
+                assert await temp_storage.adelete_object_version(
+                    "v/doc.txt", v.version_id
+                )
+        await storage.adelete_bucket(temp_bucket)
+        assert not await storage.ahead_bucket(temp_bucket)
