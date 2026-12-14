@@ -578,3 +578,5 @@ class PresignPostOptions(TypedDict, total=False):
     success_action_status: str | None
     metadata: Mapping[str, str] | None
     conditions: Sequence[object] | None
+    field_casing: Literal["title", "lower"]
+    content_type_mode: Literal["media_type", "header"]

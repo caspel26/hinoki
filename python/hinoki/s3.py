@@ -66,12 +66,19 @@ from hinoki.s3_helpers import (
     _tagging_xml,
     _total_size,
     _valid_rest_chunk,
+    _validate_field_casing,
     _validate_tags,
     _verify_checksum_header,
     _versioning_xml,
 )
 from hinoki.s3_retry import RetryPolicy, run_with_retry
-from hinoki.s3_signing import _build_target, _service_target, _Signer, _Target
+from hinoki.s3_signing import (
+    _build_target,
+    _PostPolicy,
+    _service_target,
+    _Signer,
+    _Target,
+)
 from hinoki.s3_types import (
     MAX_PART_BYTES,
     MIN_CHUNK_BYTES,
@@ -1484,6 +1491,7 @@ class S3FileStorage(FileStorage):
         seconds = self._presign_expires(options.get("expires"))
         target_key = _new_key() if key is None else key
         key_path = self._name(target_key)
+        casing = _validate_field_casing(options.get("field_casing"))
         fields, conditions = _presign_post_parts(options)
         now = self._now()
         signer = self._signer_from(creds)
@@ -1493,8 +1501,11 @@ class S3FileStorage(FileStorage):
             key_path,
             seconds,
             now,
-            conditions=conditions,
-            fields=fields,
+            policy=_PostPolicy(
+                conditions=conditions,
+                fields=fields,
+                field_casing=casing,
+            ),
         )
         return PresignedPost(
             url=url,
