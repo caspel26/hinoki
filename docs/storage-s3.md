@@ -188,7 +188,9 @@ A browser form upload uses `presign_post`:
 
 <!-- doctest: skip reason="fragment: storage is created at startup" -->
 ```python
-post = storage.presign_post(content_type="image/png", max_content_length=2_000_000, expires=300)
+post = storage.presign_post(
+    content_type="image/png", max_content_length=2_000_000, expires=300
+)
 # post.url is the form action; send post.fields plus the file as multipart/form-data
 ```
 
