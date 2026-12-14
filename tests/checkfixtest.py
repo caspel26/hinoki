@@ -1,5 +1,6 @@
 """``hinoki check --suggest`` and ``--fix``."""
 
+import gc
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,6 +20,14 @@ MODELS = (
     "class Tag(Model, abstract=False):\n"
     "    id: int = field(primary_key=True)\n"
 )
+
+
+def forget_package() -> None:
+    """Drop the package and collect its classes: a model stays registered
+    until the collector frees it, and a stale twin makes a header ambiguous."""
+    for name in [m for m in sys.modules if m.startswith(PACKAGE)]:
+        del sys.modules[name]
+    gc.collect()
 
 
 @pytest.fixture
@@ -41,8 +50,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.chdir(tmp_path)
     yield tmp_path
-    for name in [m for m in sys.modules if m.startswith(PACKAGE)]:
-        del sys.modules[name]
+    forget_package()
 
 
 def test_suggest_prints_the_diff_and_writes_nothing(
@@ -69,8 +77,7 @@ def test_fix_writes_once_and_a_second_run_is_a_no_op(
     assert 'class Note(Model, table="checkfixproj_notes"):' in fixed
     assert 'class Tag(Model, abstract=False, table="checkfixproj_tags"):' in fixed
     assert "fixed 2 violation(s)" in capsys.readouterr().err
-    for name in [m for m in sys.modules if m.startswith(PACKAGE)]:
-        del sys.modules[name]
+    forget_package()
     assert main(["check", "--fix"]) == 0
     assert models.read_text() == fixed
     assert "fixed" not in capsys.readouterr().err
