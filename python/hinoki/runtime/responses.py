@@ -82,6 +82,15 @@ class StreamHandle:
 NO_PAYLOAD: Final = object()
 
 
+@dataclass(frozen=True, slots=True)
+class SparseResult:
+    """Internal marker for a ``?fields=`` sparse response whose allowlist was
+    already enforced by ``chosen_fields`` and whose body flows through the
+    route's negotiated renderer."""
+
+    value: object
+
+
 @dataclass(slots=True)
 class Response:
     status: int

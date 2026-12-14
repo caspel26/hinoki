@@ -9,7 +9,6 @@ import dataclasses
 import enum
 import functools
 import inspect
-import json
 import operator
 import os
 import sys
@@ -59,6 +58,7 @@ from hinoki.pagination import (
     CursorPage,
     CursorPagination,
     CursorParams,
+    ItemsPage,
     LimitOffsetPagination,
     OffsetPage,
     OffsetParams,
@@ -78,6 +78,7 @@ from hinoki.routing import (
     check_tags,
     route_of,
 )
+from hinoki.runtime.responses import SparseResult
 from hinoki.schema import Schema
 from hinoki.schema.base import schema_computed_fields, schema_fields
 from hinoki.schema.encoding import encode
@@ -116,6 +117,7 @@ HOOKS = (
     "get_queryset",
     "filter_queryset",
     "to_schema",
+    "resolve_fields",
     "written_queryset",
     "store",
     "change",
@@ -1150,7 +1152,13 @@ class _CrudConfig:
         found += ["delete"] if self.deletable and "delete" not in self.omit else []
         return found
 
-    def check(self, *, custom_output: bool = False, custom_links: bool = False) -> None:
+    def check(
+        self,
+        *,
+        custom_output: bool = False,
+        custom_links: bool = False,
+        custom_fields: bool = False,
+    ) -> None:
         """Fail at class creation, not on the first request."""
         name = self.model.__name__
         columns = set(self.model.__columns__)
@@ -1169,7 +1177,9 @@ class _CrudConfig:
             if column not in columns:
                 raise RegistrationError(f"{name} has no column {column!r} to assign")
         self.check_row_scope(columns)
-        self.check_schemas(columns, custom_output=custom_output)
+        self.check_schemas(
+            columns, custom_output=custom_output, custom_fields=custom_fields
+        )
         self.check_links(custom=custom_links)
         self.check_filters()
 
@@ -1317,7 +1327,13 @@ class _CrudConfig:
         by_cursor = isinstance(self.pagination, CursorPagination)
         self.filters.check(self.model, cursor=by_cursor, reserved=self.pagination.names)
 
-    def check_schemas(self, columns: set[str], *, custom_output: bool) -> None:
+    def check_schemas(
+        self,
+        columns: set[str],
+        *,
+        custom_output: bool,
+        custom_fields: bool = False,
+    ) -> None:
         if self.read.__derived_model__ not in (None, self.model):
             raise RegistrationError(
                 f"{self.model.__name__}: read_schema is derived from "
@@ -1327,7 +1343,9 @@ class _CrudConfig:
         if self.detail is not None:
             self.check_derived_model("detail", self.detail)
             if not custom_output:
-                self.check_names("detail", self.detail, names)
+                self.check_names(
+                    "detail", self.detail, names, allow_default=custom_fields
+                )
         if self.create is not None and "create" not in self.omit:
             self.check_derived_model("create", self.create)
             self.check_input("create", self.create, names)
@@ -1337,7 +1355,7 @@ class _CrudConfig:
             self.check_input("update", self.update, names)
             self.check_patch(self.update)
         if not custom_output:
-            self.check_names("read", self.read, names)
+            self.check_names("read", self.read, names, allow_default=custom_fields)
 
     def check_derived_model(self, label: str, schema: type[Schema]) -> None:
         if schema.__derived_model__ not in (None, self.model):
@@ -1346,8 +1364,20 @@ class _CrudConfig:
                 f"{schema.__derived_model__.__name__}"
             )
 
-    def check_names(self, label: str, schema: type[Schema], columns: set[str]) -> None:
-        unknown = set(schema.specs()) - columns
+    def check_names(
+        self,
+        label: str,
+        schema: type[Schema],
+        columns: set[str],
+        *,
+        allow_default: bool = False,
+    ) -> None:
+        checked = {
+            name
+            for name, spec in schema.specs().items()
+            if not (allow_default and not spec.required)
+        }
+        unknown = checked - columns
         if unknown:
             raise RegistrationError(
                 f"{self.model.__name__}: {label} schema has fields the model "
@@ -1586,23 +1616,86 @@ def chosen_fields(self: CrudBase, filters: Any) -> tuple[str, ...] | None:
     return selected
 
 
-def project_item(item: Any, names: tuple[str, ...]) -> dict[str, Any]:
-    data = encode(item)
-    return {key: value for key, value in data.items() if key in names}
+def _wire_dict(item: Any) -> dict[str, Any]:
+    """Field values of ``item`` by wire name, keeping native values for the
+    negotiated renderer (falling back to ``encode`` when ``dump`` is custom)."""
+    if not isinstance(item, Schema) or type(item).dump is not Schema.dump:
+        encoded = encode(item)
+        return encoded if isinstance(encoded, dict) else {}
+    out: dict[str, Any] = {}
+    for attr, spec in schema_fields(type(item)).items():
+        value = getattr(item, attr)
+        if value is not UNSET:
+            out[spec.wire_name] = value
+    for attr, cspec in schema_computed_fields(type(item)).items():
+        out[cspec.wire_name] = getattr(item, attr)
+    return out
 
 
-def projected(body: Any) -> Response:
-    text = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-    return Response(200, text, content_type="application/json")
+def project_item(
+    item: Any,
+    names: tuple[str, ...],
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    data = _wire_dict(item)
+    selected = {key: value for key, value in data.items() if key in names}
+    if extra:
+        selected |= {key: value for key, value in extra.items() if key in names}
+    return selected
 
 
-def project_page(page: Any, names: tuple[str, ...]) -> Response:
-    body = cast("dict[str, Any]", page.dump())
-    body["items"] = [
-        {key: value for key, value in item.items() if key in names}
-        for item in body["items"]
+def project_page(
+    page: Any,
+    names: tuple[str, ...],
+    extras: Sequence[Mapping[str, Any]] | None = None,
+) -> SparseResult:
+    pairs = (
+        zip(page.items, extras, strict=True)
+        if extras is not None
+        else ((item, None) for item in page.items)
+    )
+    projected_items = [project_item(item, names, extra) for item, extra in pairs]
+    envelope = getattr(page, "envelope", None)
+    if isinstance(envelope, type) and issubclass(envelope, ItemsPage):
+        return SparseResult({"items": projected_items, "count": page.total})
+    return SparseResult(dataclasses.replace(page, items=projected_items).wire_form())
+
+
+async def _resolve_item_fields(
+    self: CrudBase,
+    row: Any,
+    names: tuple[str, ...],
+    principal: Any,
+) -> Mapping[str, Any]:
+    if not names or type(self).resolve_fields is CrudBase.resolve_fields:
+        return {}
+    return cast(
+        "Mapping[str, Any]",
+        await self.call_hook("resolve_fields", row, frozenset(names), principal),
+    )
+
+
+async def _resolve_list_fields(
+    self: CrudBase,
+    rows: list[Any],
+    names: tuple[str, ...],
+    principal: Any,
+) -> list[Mapping[str, Any]] | None:
+    if not names or type(self).resolve_fields is CrudBase.resolve_fields:
+        return None
+    wanted = frozenset(names)
+    if inspect.iscoroutinefunction(self.resolve_fields):
+        return list(
+            await asyncio.gather(
+                *(
+                    self.call_hook("resolve_fields", row, wanted, principal)
+                    for row in rows
+                )
+            )
+        )
+    return [
+        await self.call_hook("resolve_fields", row, wanted, principal) for row in rows
     ]
-    return projected(body)
 
 
 async def list_rows(
@@ -1640,12 +1733,15 @@ async def list_rows(
         and _row_plan.valid_query(base)
     ):
         return await wire_list_rows(self, query, page, _row_plan)
-    result = await python_list_rows(self, query, page)
-    return project_page(result, names) if names else result
+    return await python_list_rows(self, query, page, names, principal)
 
 
 async def python_list_rows(
-    self: CrudBase, query: QuerySet[Any], page: PageParams
+    self: CrudBase,
+    query: QuerySet[Any],
+    page: PageParams,
+    names: tuple[str, ...] | None = None,
+    principal: Any = None,
 ) -> Any:
     result = await paginate(self, query, page)
     items = await schema_items(self, result.items)
@@ -1654,7 +1750,11 @@ async def python_list_rows(
         if isinstance(self.resource.pagination, PageNumberPagination)
         else None
     )
-    return Page(list(items), result.page, result.page_size, result.total, envelope)
+    found = Page(list(items), result.page, result.page_size, result.total, envelope)
+    if not names:
+        return found
+    extras = await _resolve_list_fields(self, result.items, names, principal)
+    return project_page(found, names, extras)
 
 
 async def list_offset_rows(
@@ -1687,7 +1787,10 @@ async def list_offset_rows(
     )
     items = await schema_items(self, result.items)
     found = OffsetPage(list(items), result.limit, result.offset, result.total, envelope)
-    return project_page(found, names) if names else found
+    if not names:
+        return found
+    extras = await _resolve_list_fields(self, result.items, names, principal)
+    return project_page(found, names, extras)
 
 
 async def wire_list_rows(
@@ -1755,7 +1858,10 @@ async def list_cursor_rows(
     result = await fetch_request(cursor)
     items = await schema_items(self, result.items)
     found = CursorPage(list(items), result.next, result.previous, result.page_size)
-    return project_page(found, names) if names else found
+    if not names:
+        return found
+    extras = await _resolve_list_fields(self, result.items, names, principal)
+    return project_page(found, names, extras)
 
 
 async def wire_cursor_rows(
@@ -1885,7 +1991,10 @@ async def retrieve_row(
         shown = self._serialize_schema(item, resource.detail)
     else:
         shown = await self.call_hook("to_schema", item)
-    return projected(project_item(shown, names)) if names else shown
+    if not names:
+        return shown
+    extra = await _resolve_item_fields(self, item, names, principal)
+    return SparseResult(project_item(shown, names, extra))
 
 
 async def _check_scope_target(
@@ -2115,9 +2224,11 @@ class CrudBase(API):
         if config is None:
             return
         custom_output = cls.to_schema is not CrudBase.to_schema
+        custom_fields = cls.resolve_fields is not CrudBase.resolve_fields
         config.check(
             custom_output=custom_output,
             custom_links=cls.link_queryset is not CrudBase.link_queryset,
+            custom_fields=custom_fields,
         )
         check_hook_conflicts(cls)
         check_hook_callers(cls, config)
@@ -2143,9 +2254,18 @@ class CrudBase(API):
     @classmethod
     def mount(cls, route: Route) -> Route:
         """Generated actions keep the ``crud(...)`` options; class defaults reach
-        only the handwritten ones."""
+        only the handwritten ones, except ``renderers=`` which ``crud(...)`` does
+        not declare."""
         if getattr(route.handler, GENERATED, False):
-            return cls.place(route)
+            placed = cls.place(route)
+            renderers = cls.__action_defaults__.renderers
+            if not isinstance(renderers, Unset) and "renderers" not in placed.explicit:
+                return dataclasses.replace(
+                    placed,
+                    renderers=renderers,
+                    inherited=(*placed.inherited, "renderers"),
+                )
+            return placed
         return super().mount(route)
 
     @classmethod
@@ -2223,7 +2343,11 @@ class CrudBase(API):
 
     def _serialize_schema(self, item: Any, schema: type[Schema]) -> Schema:
         link_names = {side.ids_name for side in self.resource.link_fields(schema)}
-        values = {name: getattr(item, name) for name in schema.specs()}
+        values = {
+            name: getattr(item, name)
+            for name, spec in schema.specs().items()
+            if spec.required or hasattr(item, name)
+        }
         for name in link_names:
             values[name] = set(values[name])
         try:
@@ -2238,6 +2362,16 @@ class CrudBase(API):
 
     def to_schema(self, item: Any) -> Schema | Awaitable[Schema]:
         return self._serialize_schema(item, self.resource.read)
+
+    def resolve_fields(
+        self,
+        item: Any,  # noqa: ARG002
+        fields: frozenset[str],  # noqa: ARG002
+        principal: Any,  # noqa: ARG002
+    ) -> Mapping[str, Any] | Awaitable[Mapping[str, Any]]:
+        """Hook for computed or protected ``?fields=`` values, run only when
+        ``?fields=`` is requested."""
+        return {}
 
     def check_written(self, item: Any) -> None:
         if not isinstance(item, self.resource.model):
@@ -2945,7 +3079,10 @@ def selection_filters(
     filters plus a ``Select`` over the public schema (or the names given)."""
     if not fields:
         return filters, None
-    if getattr(pagination, "envelope", None) is not None:
+    envelope = getattr(pagination, "envelope", None)
+    if envelope is not None and not (
+        isinstance(envelope, type) and issubclass(envelope, ItemsPage)
+    ):
         raise RegistrationError(
             f"{model.__name__}: fields=... cannot be combined with a custom "
             "pagination envelope"
@@ -3039,7 +3176,9 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     ``fields=True`` lets the list and the detail take ``?fields=id,title`` and answer
     only those fields of the public schema; ``fields=("id", "title")`` narrows the
     allowlist. Names outside it are a 422, so a request never shows a field the
-    schema leaves out. Not combined with a custom pagination envelope.
+    schema leaves out. Combines with ``ItemsPage`` envelopes, and pairs with the
+    ``resolve_fields(self, item, fields, principal)`` hook for on-demand or
+    protected fields. Not combined with opaque callable pagination envelopes.
     """
     if isinstance(omit, str | bytes):
         raise RegistrationError(
