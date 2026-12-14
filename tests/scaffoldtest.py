@@ -174,6 +174,7 @@ def test_the_generated_project_passes_its_own_rules_and_tests(tmp_path: Path) ->
     )
     assert check.returncode == 0, check.stdout + check.stderr
     assert "no rules were run" not in check.stderr
+    assert "9 rule(s): 0 violated" in check.stdout
     tests = subprocess.run(
         [
             sys.executable,
@@ -196,6 +197,11 @@ def test_the_generated_project_passes_its_own_rules_and_tests(tmp_path: Path) ->
         check=False,
     )
     assert tests.returncode == 0, tests.stdout + tests.stderr
+
+
+def test_the_project_enables_the_mypy_plugin(tmp_path: Path) -> None:
+    config = tomllib.loads((create("shop", tmp_path) / "pyproject.toml").read_text())
+    assert config["tool"]["mypy"]["plugins"] == ["hinoki.mypy_plugin"]
 
 
 def test_every_generated_file_is_text_with_a_trailing_newline() -> None:
