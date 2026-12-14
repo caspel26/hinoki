@@ -577,6 +577,14 @@ class S3FileStorage(FileStorage):
     def delete(self, key: str) -> bool:
         return self._run_blocking(self.adelete(key))
 
+    async def adelete_object(self, key: str) -> None:
+        """Send a single ``DELETE`` request for ``key`` without a prior ``HEAD``."""
+        _raise_for_status((await self._call("DELETE", key)).status)
+
+    def delete_object(self, key: str) -> None:
+        """Send a single ``DELETE`` request for ``key`` without a prior ``HEAD``."""
+        self._run_blocking(self.adelete_object(key))
+
     async def _first_chunk(self, key: str, limit: int, chunk: int) -> _Chunk:
         reply = await self._call(
             "GET", key, headers={"range": f"bytes=0-{chunk - 1}"}, limit=chunk
