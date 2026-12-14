@@ -103,6 +103,7 @@ max-branches = 8
 "tests/ormtest.py" = ["PT012"]
 "tests/schemasecrettest.py" = ["S105", "S106"]  # synthetic secrets and the mask
 "tests/mail*.py" = ["S105", "S106", "S301"]  # synthetic secrets; pickling our own error
+"tests/s3*test.py" = ["S105", "S106", "PLR0911"]  # synthetic credentials; a fake S3 dispatcher
 "tests/mailserver.py" = ["PLR0911", "PLR0912"]  # a protocol dispatcher
 "tests/runtime/granianblogtest.py" = ["S106"]  # table names are test-controlled; blocks need setup
 "tests/browser/verify.py" = ["PLR0915", "S105", "E501", "SIM222", "RUF059"]  # a linear script with a demo token
