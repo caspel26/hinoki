@@ -459,6 +459,7 @@ class HTTPClient(Resource):
     max_redirects: int = 5
     max_response_bytes: int = 16 * 1024 * 1024
     tls: TLS = field(default_factory=TLS)
+    allow_private_addresses: bool = False
     error: type[Exception] | None = None
     _transport: _NativeClient | _FakeTransport = field(init=False, repr=False)
 
@@ -482,6 +483,7 @@ class HTTPClient(Resource):
             tls_key=_pem(self.tls.key),
             tls_ca=self.tls.ca,
             tls_verify=self.tls.verify,
+            allow_private_addresses=self.allow_private_addresses,
         )
         if not self.tls.verify:
             _log.warning("%s does not verify server certificates", type(self).__name__)

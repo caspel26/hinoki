@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from hinoki import Schema
 from hinoki.orm import Model, field
-from hinoki.schema import from_row
+from hinoki.schema import derive, from_row
 
 SAMPLES = 7
 LOOPS = 20000
@@ -30,7 +30,8 @@ class Post(Model, table="bench_posts"):
     created: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
-class PostOut(Schema, model=Post):
+@derive(Post)
+class PostOut(Schema):
     pass
 
 

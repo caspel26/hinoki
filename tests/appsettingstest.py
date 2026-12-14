@@ -12,6 +12,7 @@ from hinoki.__main__ import main
 from hinoki.admin import Admin
 from hinoki.auth import BearerAuth
 from hinoki.http import Request, Response
+from hinoki.runtime.asgi import warn_debug_non_loopback
 from hinoki.runtime.config import RuntimeConfig
 from hinoki.runtime.origins import HostPolicy, host_name
 from hinoki.scenario import build_scope, drive
@@ -718,6 +719,26 @@ async def test_debug_or_named_hosts_do_not_warn(
     with caplog.at_level(logging.WARNING, logger="hinoki.runtime"):
         await served_startup(app_of(**env))
     assert host_warnings(caplog) == []
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "[::]", "192.168.1.50"])
+def test_debug_true_on_non_loopback_bind_emits_boot_warning(
+    host: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = app_of(APP_DEBUG="true")
+    with caplog.at_level(logging.WARNING, logger="hinoki.runtime"):
+        warn_debug_non_loopback(app, host)
+    assert any("non-loopback" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "[::1]", "localhost"])
+def test_debug_true_on_loopback_bind_does_not_warn(
+    host: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = app_of(APP_DEBUG="true")
+    with caplog.at_level(logging.WARNING, logger="hinoki.runtime"):
+        warn_debug_non_loopback(app, host)
+    assert caplog.records == []
 
 
 @http.websocket("/live")

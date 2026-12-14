@@ -1,6 +1,7 @@
 //! Bounded per-origin HTTP/1.1 connection pool.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -57,6 +58,7 @@ pub struct Pool {
     idle_count: Arc<AtomicUsize>,
     /// This client's own TLS configuration: pools are never shared between clients.
     tls: Arc<ClientConfig>,
+    allow_private_addresses: bool,
 }
 
 #[derive(Debug)]
@@ -65,6 +67,7 @@ pub enum ConnectErr {
     Tls,
     Timeout,
     Closed,
+    BlockedAddress,
 }
 
 impl Pool {
@@ -73,6 +76,14 @@ impl Pool {
     }
 
     pub fn with_tls(max_per_origin: usize, tls: Arc<ClientConfig>) -> Self {
+        Self::with_config(max_per_origin, tls, false)
+    }
+
+    pub fn with_config(
+        max_per_origin: usize,
+        tls: Arc<ClientConfig>,
+        allow_private_addresses: bool,
+    ) -> Self {
         let origins = Arc::new(Mutex::new(HashMap::<Origin, Arc<OriginPool>>::new()));
         let closed = Arc::new(Mutex::new(false));
         let (cleanup_stop, _) = watch::channel(false);
@@ -85,6 +96,7 @@ impl Pool {
             cleanup_stop,
             idle_count,
             tls,
+            allow_private_addresses,
         }
     }
 
@@ -186,7 +198,7 @@ impl Pool {
             }
         }
         let deadline = Instant::now() + connect_timeout;
-        let conn = open_conn(origin, deadline, &self.tls).await?;
+        let conn = open_conn(origin, deadline, &self.tls, self.allow_private_addresses).await?;
         Ok((conn, permit))
     }
 
@@ -252,16 +264,105 @@ impl Drop for Pool {
     }
 }
 
+pub fn is_disallowed_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_disallowed_v4(v4),
+        IpAddr::V6(v6) => is_disallowed_v6(v6),
+    }
+}
+
+fn is_disallowed_v4(v4: Ipv4Addr) -> bool {
+    let octets = v4.octets();
+    let is_this_network = octets[0] == 0;
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+    let is_ietf_protocol = octets[0] == 192 && octets[1] == 0 && octets[2] == 0;
+    let is_benchmarking = octets[0] == 198 && (octets[1] & 0xfe) == 18;
+    let is_reserved = octets[0] >= 240;
+    v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_multicast()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_documentation()
+        || is_this_network
+        || is_cgnat
+        || is_ietf_protocol
+        || is_benchmarking
+        || is_reserved
+}
+
+fn embedded_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
+    if let Some(v4) = v6.to_ipv4() {
+        return Some(v4);
+    }
+    let seg = v6.segments();
+    // NAT64 well-known prefix 64:ff9b::/96 carries the target IPv4 in the last 32 bits.
+    if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2..6] == [0, 0, 0, 0] {
+        return Some(Ipv4Addr::from(((seg[6] as u32) << 16) | (seg[7] as u32)));
+    }
+    // 6to4 prefix 2002::/16 carries the IPv4 address in segments 1..=2.
+    if seg[0] == 0x2002 {
+        return Some(Ipv4Addr::from(((seg[1] as u32) << 16) | (seg[2] as u32)));
+    }
+    None
+}
+
+fn is_disallowed_v6(v6: Ipv6Addr) -> bool {
+    if let Some(v4) = embedded_ipv4(v6) {
+        return is_disallowed_v4(v4);
+    }
+    let seg = v6.segments();
+    let is_nat64_local = seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0x0001;
+    let is_teredo = seg[0] == 0x2001 && seg[1] == 0;
+    let is_documentation = seg[0] == 0x2001 && seg[1] == 0x0db8;
+    let is_discard = seg[0] == 0x0100 && seg[1..4] == [0, 0, 0];
+    let is_site_local = (seg[0] & 0xffc0) == 0xfec0;
+    v6.is_loopback()
+        || v6.is_unspecified()
+        || v6.is_multicast()
+        || v6.is_unique_local()
+        || v6.is_unicast_link_local()
+        || is_nat64_local
+        || is_teredo
+        || is_documentation
+        || is_discard
+        || is_site_local
+}
+
+async fn resolve_and_check(
+    host: &str,
+    port: u16,
+    deadline: Instant,
+    allow_private_addresses: bool,
+) -> Result<Vec<SocketAddr>, ConnectErr> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let addrs: Vec<SocketAddr> =
+        tokio::time::timeout(remaining, tokio::net::lookup_host((host, port)))
+            .await
+            .map_err(|_| ConnectErr::Timeout)?
+            .map_err(|_| ConnectErr::Connect)?
+            .collect();
+    if addrs.is_empty() {
+        return Err(ConnectErr::Connect);
+    }
+    if !allow_private_addresses && addrs.iter().any(|addr| is_disallowed_ip(addr.ip())) {
+        return Err(ConnectErr::BlockedAddress);
+    }
+    Ok(addrs)
+}
+
 async fn open_conn(
     origin: &Origin,
     deadline: Instant,
     config: &Arc<ClientConfig>,
+    allow_private_addresses: bool,
 ) -> Result<PooledConn, ConnectErr> {
     let remaining = || deadline.saturating_duration_since(Instant::now());
     // An IPv6 literal is bracketed in a URL, not in an address or a server name.
     let host = origin.host.trim_start_matches('[').trim_end_matches(']');
-    let addr = (host, origin.port);
-    let tcp = tokio::time::timeout(remaining(), TcpStream::connect(addr))
+    let addrs = resolve_and_check(host, origin.port, deadline, allow_private_addresses).await?;
+    let tcp = tokio::time::timeout(remaining(), TcpStream::connect(addrs.as_slice()))
         .await
         .map_err(|_| ConnectErr::Timeout)?
         .map_err(|_| ConnectErr::Connect)?;
@@ -328,7 +429,7 @@ mod tests {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let pool = Pool::new(1);
+            let pool = Pool::with_config(1, crate::tls::default_config(), true);
             let origin = Origin {
                 scheme: "http".into(),
                 host: address.ip().to_string(),
@@ -367,7 +468,7 @@ mod tests {
             port: listener.local_addr().unwrap().port(),
         };
         runtime().block_on(async {
-            let pool = Pool::new(1);
+            let pool = Pool::with_config(1, crate::tls::default_config(), true);
             assert!(pool.acquire(&origin, Duration::from_secs(1)).await.is_ok());
             pool.close().await;
         });
@@ -382,7 +483,7 @@ mod tests {
             port: listener.local_addr().unwrap().port(),
         };
         runtime().block_on(async {
-            let pool = Arc::new(Pool::new(1));
+            let pool = Arc::new(Pool::with_config(1, crate::tls::default_config(), true));
             let active = pool.acquire(&origin, Duration::from_secs(1)).await.unwrap();
             let (waiting_pool, waiting_origin) = (Arc::clone(&pool), origin.clone());
             let waiting = tokio::spawn(async move {
@@ -396,5 +497,56 @@ mod tests {
             drop(active);
             assert!(matches!(waiting.await.unwrap(), Err(ConnectErr::Closed)));
         });
+    }
+
+    #[test]
+    fn is_disallowed_ip_blocks_non_public_ranges() {
+        let blocked = [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "100.127.255.254",
+            "0.0.0.0",
+            "0.0.0.1",
+            "192.0.0.1",
+            "192.0.2.1",
+            "198.18.0.1",
+            "224.0.0.1",
+            "240.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "::",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "fec0::1",
+            "ff02::1",
+            "100::1",
+            "2001::1",
+            "2001:db8::1",
+            "64:ff9b::169.254.169.254",
+            "64:ff9b::10.0.0.1",
+            "64:ff9b:1::1",
+            "2002:7f00:0001::1",
+            "2002:a9fe:a9fe::1",
+            "::127.0.0.1",
+            "::169.254.169.254",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:100.64.0.1",
+        ];
+        for raw in blocked {
+            let ip: IpAddr = raw.parse().unwrap();
+            assert!(is_disallowed_ip(ip), "expected {raw} to be disallowed");
+        }
+        let allowed = ["93.184.216.34", "1.1.1.1", "2606:2800:220:1::1"];
+        for raw in allowed {
+            let ip: IpAddr = raw.parse().unwrap();
+            assert!(!is_disallowed_ip(ip), "expected {raw} to be allowed");
+        }
     }
 }

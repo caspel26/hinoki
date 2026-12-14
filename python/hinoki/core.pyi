@@ -1427,6 +1427,7 @@ class NativeHTTPClient:
         tls_key: str | None = ...,
         tls_ca: str | None = ...,
         tls_verify: bool = ...,
+        allow_private_addresses: bool = False,
     ) -> None: ...
     async def request(
         self,

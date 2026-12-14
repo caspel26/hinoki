@@ -69,6 +69,11 @@ def test_invalid_arguments_are_refused_at_construction(
         RateLimit(**options)  # type: ignore[arg-type]
 
 
+def test_memory_limits_rejects_zero_sweep_every() -> None:
+    with pytest.raises(ValueError, match="sweep_every"):
+        MemoryLimits(sweep_every=0)
+
+
 async def test_an_async_key_is_refused() -> None:
     async def key(_: RateLimitContext) -> str:
         return "x"

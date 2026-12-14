@@ -13,6 +13,7 @@ from typing import Literal
 import hinoki
 import hinoki.core as native_core
 from hinoki import jsontext
+from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.app import Hinoki
 from hinoki.cli.actioninfo import (
     describe_action_detail,
@@ -24,6 +25,7 @@ from hinoki.cli.check import build_app
 from hinoki.cli.lanesnapshot import decisions_of
 from hinoki.cli.loaderror import describe_load_error
 from hinoki.cli.reportui import doctor_text
+from hinoki.orm import Model
 from hinoki.project import (
     ProjectError,
     ProjectManifest,
@@ -31,6 +33,7 @@ from hinoki.project import (
     find_manifest_or_none,
     load_manifest,
 )
+from hinoki.resources import CrudBase, _CrudConfig
 from hinoki.settings import Settings
 from hinoki.terminal import Style
 
@@ -145,6 +148,49 @@ def _load_failure(exc: BaseException, limit: int = 300) -> tuple[str, str]:
     return f"target could not be loaded ({summary})", hint
 
 
+def _crud_scoped_models(app: Hinoki) -> set[type[Model]]:
+    scoped: set[type[Model]] = set()
+    for route in app.routes:
+        owner = route.owner
+        if isinstance(owner, type) and issubclass(owner, CrudBase):
+            resource = vars(owner).get("resource")
+            if isinstance(resource, _CrudConfig) and resource.row_scope is not None:
+                scoped.add(resource.model)
+    return scoped
+
+
+def _admin_scope_check(app: Hinoki) -> Check | None:
+    admins = getattr(app, "_admins", ())
+    if not admins:
+        return None
+    scoped_models = _crud_scoped_models(app)
+    if not scoped_models:
+        return None
+    unscoped = [
+        entry.model.__name__
+        for admin in admins
+        for entry in getattr(admin, "models", {}).values()
+        if (
+            entry.model in scoped_models
+            and entry.scope is None
+            and type(entry).queryset is ModelAdmin.queryset
+        )
+    ]
+    if unscoped:
+        names = ", ".join(sorted(set(unscoped)))
+        return Check(
+            "application.admin_scope",
+            "warning",
+            f"RowScope model(s) in Admin lack scope or custom queryset(): {names}",
+            "Set ModelAdmin.scope = ... or override ModelAdmin.queryset().",
+        )
+    return Check(
+        "application.admin_scope",
+        "ok",
+        "all RowScope models in Admin are scoped",
+    )
+
+
 def _lane_check(app: Hinoki) -> Check:
     try:
         decisions = list(decisions_of(app).values())
@@ -226,6 +272,9 @@ def _target_check(
         return checks, 1
     checks.append(Check("application.openapi", "ok", "document generated in memory"))
     checks.append(_lane_check(app))
+    admin_scope = _admin_scope_check(app)
+    if admin_scope is not None:
+        checks.append(admin_scope)
     return checks, 0
 
 

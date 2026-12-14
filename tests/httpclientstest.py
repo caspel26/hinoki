@@ -179,7 +179,7 @@ async def test_http_client_http_methods_schema_and_errors(
     http_servers: tuple[str, str, dict[str, Any]],
 ) -> None:
     base_url, _, _ = http_servers
-    async with HTTPClient(base_url=base_url) as client:
+    async with HTTPClient(base_url=base_url, allow_private_addresses=True) as client:
         res = await client.aget("/echo", params={"q": "hi", "n": 2})
         assert res.status == 200
         assert res.json() == {"method": "GET", "path": "/echo?q=hi&n=2"}
@@ -212,6 +212,7 @@ async def test_http_client_retries_timeouts_and_size_limit(
         retry=Retry(attempts=3),
         timeouts=Timeouts(connect=1.0, read=0.08, total=2.0),
         max_response_bytes=512,
+        allow_private_addresses=True,
     ) as client:
         ok = await client.aget("/flaky")
         assert ok.status == 200
@@ -233,7 +234,11 @@ async def test_http_client_redirects_and_cross_origin_header_stripping(
     http_servers: tuple[str, str, dict[str, Any]],
 ) -> None:
     base_url, _, state = http_servers
-    async with HTTPClient(base_url=base_url, follow_redirects=False) as no_follow:
+    async with HTTPClient(
+        base_url=base_url,
+        follow_redirects=False,
+        allow_private_addresses=True,
+    ) as no_follow:
         r302 = await no_follow.aget("/redirect-cross")
         assert r302.status == 302
 
@@ -241,6 +246,7 @@ async def test_http_client_redirects_and_cross_origin_header_stripping(
         base_url=base_url,
         follow_redirects=True,
         max_redirects=2,
+        allow_private_addresses=True,
         headers={
             "Authorization": "Bearer top-secret",
             "Proxy-Authorization": "Basic proxy-secret",
@@ -502,7 +508,10 @@ async def test_a_redirect_to_another_origin_drops_api_keys(
     base_url, _, state = http_servers
     headers = {"X-API-Key": "k", "X-Auth-Token": "t", "API-Key": "a", "X-Trace": "1"}
     async with HTTPClient(
-        base_url=base_url, follow_redirects=True, headers=headers
+        base_url=base_url,
+        follow_redirects=True,
+        headers=headers,
+        allow_private_addresses=True,
     ) as client:
         await client.aget("/redirect-cross")
     seen = state["cross_headers"]
@@ -549,7 +558,10 @@ async def test_an_unusable_redirect_location_raises_the_client_error(
 ) -> None:
     base_url, _, _ = http_servers
     async with HTTPClient(
-        base_url=base_url, follow_redirects=True, error=BillingUnavailable
+        base_url=base_url,
+        follow_redirects=True,
+        error=BillingUnavailable,
+        allow_private_addresses=True,
     ) as client:
         with pytest.raises(BillingUnavailable) as raised:
             await client.aget("/redirect-userinfo")
@@ -567,6 +579,29 @@ async def test_unknown_request_kwargs_are_rejected_async() -> None:
         await client.aget("/items", timeout=5)  # type: ignore[call-arg]
     with pytest.raises(TypeError, match=r"'body'.*'foo'"):
         await client.apatch("/items", body=b"x", foo=1)  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:9/x",
+        "http://10.0.0.1/x",
+        "http://172.16.0.1/x",
+        "http://192.168.1.1/x",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.64.0.1/x",
+        "http://[::1]:9/x",
+        "http://[::ffff:127.0.0.1]:9/x",
+        "http://[::ffff:169.254.169.254]/x",
+    ],
+)
+async def test_http_client_blocks_private_addresses_by_default(url: str) -> None:
+    async with HTTPClient(
+        timeouts=Timeouts(connect=0.5, read=0.5, total=0.5),
+        retry=Retry(attempts=1),
+    ) as client:
+        with pytest.raises(ClientConnectError, match="private or non-public"):
+            await client.aget(url)
     assert client.calls == []
 
 

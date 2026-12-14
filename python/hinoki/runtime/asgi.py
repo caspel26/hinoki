@@ -8,6 +8,7 @@ is not a native-only path.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -64,6 +65,29 @@ LOOPBACK_ONLY_WARNING = (
     "WebSocket routes, so only loopback Host names (localhost, 127.0.0.0/8, "
     "[::1]) are accepted; set allowed_hosts to serve other names"
 )
+
+DEBUG_NON_LOOPBACK_WARNING = (
+    "debug is on while binding to non-loopback address %r: detailed error "
+    "pages and development defaults are exposed on the network; set debug=False "
+    "or bind to 127.0.0.1 / ::1"
+)
+
+
+def is_loopback_bind(host: str) -> bool:
+    """Whether ``host`` is a loopback address (``localhost``, ``127/8``, ``::1``)."""
+    cleaned = host.strip().strip("[]")
+    if cleaned.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(cleaned).is_loopback
+    except ValueError:
+        return False
+
+
+def warn_debug_non_loopback(app: Hinoki, host: str) -> None:
+    """Emit a structured boot warning when ``debug=True`` binds a non-loopback host."""
+    if bool(getattr(app.settings, "debug", False)) and not is_loopback_bind(host):
+        log.warning(DEBUG_NON_LOOPBACK_WARNING, host)
 
 
 def accepts_any_host(pipeline: Pipeline) -> bool:

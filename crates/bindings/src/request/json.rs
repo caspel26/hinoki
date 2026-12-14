@@ -1875,6 +1875,10 @@ fn strict_miss() -> PyErr {
     PyTypeError::new_err("the value is not a plain list of dicts with str keys")
 }
 
+// Direct GIL-bound encoding is kept here because `StrictEncoder` traverses
+// abi3-safe borrowed CPython pointers without intermediate tree copies or
+// Python callbacks (preserving small/medium payload speed), while native
+// row-to-JSON paths bypass Python encoding via `preencoded_handle`.
 fn encode_into<'py>(
     value: &Bound<'py, PyAny>,
     indent: Option<usize>,

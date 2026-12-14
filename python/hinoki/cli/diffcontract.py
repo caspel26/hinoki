@@ -114,7 +114,7 @@ def split_url(source: str) -> tuple[str, str]:
 
 
 async def afetch(url: str) -> bytes:
-    async with HTTPClient() as client:
+    async with HTTPClient(allow_private_addresses=True) as client:
         response = await client.aget(
             url,
             timeouts=Timeouts(connect=5.0, read=FETCH_TIMEOUT, total=FETCH_TIMEOUT),

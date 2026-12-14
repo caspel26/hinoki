@@ -105,7 +105,7 @@ async def test_a_generated_list_reads_padded_integers_on_kiso(tmp_path: Path) ->
     worker = KisoWorker(app, "127.0.0.1", 0, native_dispatch=True)
     port = await worker.start()
     try:
-        async with HTTPClient() as client:
+        async with HTTPClient(allow_private_addresses=True) as client:
             base = f"http://127.0.0.1:{port}/parcels"
             plain = await client.aget(f"{base}?page=2&page_size=2")
             padded = await client.aget(f"{base}?page=%202%20&page_size=%2B2")

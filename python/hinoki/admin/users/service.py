@@ -39,7 +39,13 @@ class AdminUserError(Refusal, ValueError):
 
 
 class AdminAccounts:
-    """Create users, check passwords, and open, resolve and close sessions."""
+    """Create users, check passwords, and open, resolve and close sessions.
+
+    When ``login_limit`` is omitted, defaults to :class:`LoginWindow` (in-memory,
+    per-worker, resets on restart). Multi-worker deployments should pass
+    :class:`~hinoki.admin.users.limits.DatabaseLoginWindow` for a shared limit
+    backed by ``hinoki_admin_rate_limits``.
+    """
 
     def __init__(
         self,

@@ -314,3 +314,65 @@ async fn a_later_observer_replaces_the_earlier_one() {
         (1, 1)
     );
 }
+
+#[tokio::test]
+async fn memory_store_enforces_max_rows_strictly_and_sweeps_expired() {
+    use hinoki_ratelimit::key;
+    use hinoki_ratelimit::store::{MemoryStore, Store};
+
+    let store = MemoryStore::new(2);
+    let q = Quota::new(1, 10 * SECOND).unwrap();
+
+    let b1 = key::bucket(&keyed("k1")).unwrap().bucket;
+    let b2 = key::bucket(&keyed("k2")).unwrap().bucket;
+    let b3 = key::bucket(&keyed("k3")).unwrap().bucket;
+
+    let s1 = q.step(SECOND, 1).unwrap();
+    assert!(store.hit(&b1, &s1, false).await.unwrap().is_some());
+    assert!(store.hit(&b2, &s1, false).await.unwrap().is_some());
+    assert_eq!(store.len(), 2);
+
+    // Not expired yet: strictly refused even though full=false.
+    assert!(store.hit(&b3, &s1, false).await.unwrap().is_none());
+    assert_eq!(store.len(), 2);
+
+    // After expiry, hitting an existing key or a shard with expired entries frees space.
+    let later = 100 * SECOND;
+    let s2 = q.step(later, 1).unwrap();
+    store.sweep(later, 2).await.unwrap();
+    assert!(store.hit(&b3, &s2, false).await.unwrap().is_some());
+    assert!(store.len() <= 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn memory_store_concurrent_hits_never_exceed_max_rows() {
+    use hinoki_ratelimit::key;
+    use hinoki_ratelimit::store::{MemoryStore, Store};
+
+    let cap = 25u64;
+    let store = Arc::new(MemoryStore::new(cap));
+    let q = Quota::new(5, 60 * SECOND).unwrap();
+    let step = q.step(SECOND, 1).unwrap();
+
+    let mut tasks = Vec::new();
+    for worker in 0..8 {
+        let store = Arc::clone(&store);
+        tasks.push(tokio::spawn(async move {
+            for i in 0..50 {
+                let caller = format!("w{worker}-k{i}");
+                let b = key::bucket(&keyed(&caller)).unwrap().bucket;
+                let _ = store.hit(&b, &step, false).await.unwrap();
+            }
+        }));
+    }
+    for t in tasks {
+        t.await.unwrap();
+    }
+    assert_eq!(store.len(), cap);
+}
+
+#[test]
+#[should_panic(expected = "sweep_every must be at least 1")]
+fn memory_limiter_rejects_zero_sweep_every() {
+    let _ = Limiter::memory(limits(10, 0));
+}

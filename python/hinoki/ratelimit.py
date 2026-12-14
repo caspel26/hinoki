@@ -113,6 +113,9 @@ class MemoryLimits:
         default_factory=list, init=False, repr=False, compare=False
     )
 
+    def __post_init__(self) -> None:
+        _whole(self.sweep_every, "sweep_every", 1)
+
     def limiter(self) -> core.RateLimiter:
         with _memory_lock:
             if not self._cell:

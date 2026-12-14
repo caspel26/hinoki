@@ -10,7 +10,7 @@ from typing import Annotated, Any
 
 import pytest
 
-from hinoki import Field, Hinoki, http
+from hinoki import Field, Hinoki, Schema, crud, http
 from hinoki.__main__ import main
 from hinoki.db import DatabaseModule
 from hinoki.http.request import Request
@@ -420,3 +420,28 @@ def test_a_partial_handler_does_not_crash_the_lane_commands(
     assert main(["routes", target, "--output", str(snapshot)]) == 0
     assert main(["check", target, "--lanes-against", str(snapshot)]) in {0, 1}
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_crud_routes_lanes_omits_internal_resources_self_frame(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class LaneNote(Model, table="le_crud_notes"):
+        id: int = field(primary_key=True)
+        title: str
+
+        def before_save(self) -> None:
+            pass
+
+    class LaneNoteOut(Schema):
+        id: int
+        title: str
+
+    crud_app = Hinoki(
+        include=[crud(LaneNote, path="/lane-notes", read=LaneNoteOut)],
+        modules=[DatabaseModule("sqlite:///lane-crud-unused.db")],
+    )
+    monkeypatch.setattr("hinoki.cli.routes.build_app", lambda _target: crud_app)
+    assert main(["routes", "app:app", "--lanes"]) == 0
+    out = capsys.readouterr().out
+    assert "self is a local name" not in out
+    assert "resources.py" not in out

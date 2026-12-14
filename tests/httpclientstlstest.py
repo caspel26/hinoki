@@ -144,7 +144,9 @@ def mutual_url(pki: Pki) -> Iterator[str]:
 
 
 async def _peer(url: str, tls: TLS) -> str:
-    async with HTTPClient(base_url=url, tls=tls, retry=Retry(attempts=1)) as client:
+    async with HTTPClient(
+        base_url=url, tls=tls, retry=Retry(attempts=1), allow_private_addresses=True
+    ) as client:
         return (await client.aget("/")).text
 
 
@@ -169,8 +171,12 @@ async def test_each_client_presents_only_its_own_certificate(
 ) -> None:
     identified = TLS(cert=pki.client_cert, key=Secret(pki.client_key), ca=pki.ca)
     async with (
-        HTTPClient(base_url=mutual_url, tls=identified) as known,
-        HTTPClient(base_url=mutual_url, tls=TLS(ca=pki.ca)) as anonymous,
+        HTTPClient(
+            base_url=mutual_url, tls=identified, allow_private_addresses=True
+        ) as known,
+        HTTPClient(
+            base_url=mutual_url, tls=TLS(ca=pki.ca), allow_private_addresses=True
+        ) as anonymous,
     ):
         assert (await known.aget("/")).text == "client"
         with pytest.raises(HTTPClientError):

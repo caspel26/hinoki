@@ -36,6 +36,7 @@ from hinoki.cli.loaderror import (
 )
 from hinoki.routing import ROUTE_ATTR
 from hinoki.runtime import banner
+from hinoki.runtime.asgi import warn_debug_non_loopback
 from hinoki.runtime.listener import (
     ListenError,
     check_port,
@@ -348,6 +349,7 @@ def run_rust(
     workers = 1 if reload else (getattr(args, "workers", None) or settings.workers)
     warn_key_access(settings)
     warn_admin_login_window(app, workers)
+    warn_debug_non_loopback(app, address[0])
     try:
         check_port(address[1])  # before any lifespan or worker starts
         banner.show(
@@ -549,6 +551,9 @@ def run_wsgi(args: argparse.Namespace, reload: bool) -> int:
     if isinstance(target, WSGIAdapter) and isinstance(target.app, Hinoki):
         workers = 1 if reload else (getattr(args, "workers", None) or settings.workers)
         warn_admin_login_window(target.app, workers)
+        warn_debug_non_loopback(
+            target.app, getattr(args, "host", None) or settings.host
+        )
     if chosen == "kiso":
         return run_wsgi_kiso(args, reload, target, settings)
     del target
@@ -591,6 +596,7 @@ def run_asgi(args: argparse.Namespace, reload: bool) -> int:
         return run_rust(args, reload, app, settings)
     workers = 1 if reload else (getattr(args, "workers", None) or settings.workers)
     warn_admin_login_window(app, workers)
+    warn_debug_non_loopback(app, getattr(args, "host", None) or settings.host)
     del app  # Granian's workers build their own; do not keep this one alive
     return run_granian(args, reload, settings)
 

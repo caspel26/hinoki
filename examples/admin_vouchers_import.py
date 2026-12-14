@@ -17,6 +17,7 @@ import dataclasses
 import io
 import json
 import os
+import secrets
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -32,9 +33,14 @@ from hinoki.http import UploadedFile
 from hinoki.orm import Model, pk
 from hinoki.settings import AppSettings
 
-DEFAULT_SECRET = "voucher-import-demo-secret-key-at-least-32-bytes"  # noqa: S105
 CsvFile = Annotated[UploadedFile, admin.File(max_bytes=512_000, accept=(".csv",))]
 MAX_PREVIEW_ROWS = 20
+CODE_CHUNK_SIZE = 200
+
+
+def _default_secret() -> str:
+    # Read from env when set; generate an ephemeral key for local demo runs.
+    return os.environ.get("VOUCHERS_ADMIN_SECRET") or secrets.token_urlsafe(32)
 
 
 class Voucher(Model, table="demo_vouchers"):
@@ -153,6 +159,35 @@ def _plan_voucher_import(file: UploadedFile, existing_codes: set[str]) -> Import
     return ImportPlan(
         valid=tuple(valid), duplicates=tuple(duplicates), invalid=tuple(invalid)
     )
+
+
+def _csv_codes(file: UploadedFile) -> list[str]:
+    try:
+        text = file.content.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or "code" not in {
+        name.strip() for name in reader.fieldnames
+    }:
+        return []
+    codes: list[str] = []
+    for raw_row in reader:
+        row = {(k or "").strip(): (v or "").strip() for k, v in raw_row.items()}
+        code = row.get("code", "").upper()
+        if code:
+            codes.append(code)
+    return list(dict.fromkeys(codes))
+
+
+async def _existing_voucher_codes(file: UploadedFile) -> set[str]:
+    codes = _csv_codes(file)
+    found: set[str] = set()
+    for start in range(0, len(codes), CODE_CHUNK_SIZE):
+        chunk = codes[start : start + CODE_CHUNK_SIZE]
+        rows = await Voucher.filter(code__in=chunk)
+        found.update(v.code for v in rows)
+    return found
 
 
 def _preview_table_rows(plan: ImportPlan) -> list[list[object]]:
@@ -294,7 +329,7 @@ def _register_import_flow(site: admin.Admin) -> None:
         data: ImportVouchersForm = context.data
         file = context.files["file"]
         assert file is not None  # noqa: S101 - required upload parameter
-        existing = {v.code for v in await Voucher.all()}
+        existing = await _existing_voucher_codes(file)
         plan = _plan_voucher_import(file, existing)
         summary_stats = admin.Stats(
             admin.Stat("Ready to import", len(plan.valid), tone=admin.Tone.OK),
@@ -335,7 +370,7 @@ def _register_import_flow(site: admin.Admin) -> None:
         file: CsvFile,
     ) -> admin.Redirect:
         assert action.data is not None  # noqa: S101 - validated form schema
-        existing = {v.code for v in await Voucher.all()}
+        existing = await _existing_voucher_codes(file)
         plan = _plan_voucher_import(file, existing)
         if not plan.valid:
             raise admin.Refusal("No valid vouchers remain to import.")
@@ -384,12 +419,13 @@ def _register_import_flow(site: admin.Admin) -> None:
 def build_voucher_import_app(
     db_url: str,
     *,
-    secret: str = DEFAULT_SECRET,
+    secret: str | None = None,
     seed_on_startup: bool = False,
     stage_dir: str | None = None,
     allowed_hosts: tuple[str, ...] | None = None,
 ) -> Hinoki:
     """Build the Hinoki application with the voucher admin."""
+    resolved_secret = secret if secret is not None else _default_secret()
     if seed_on_startup and allowed_hosts is None:
         allowed_hosts = ("127.0.0.1", "localhost")
 
@@ -406,7 +442,7 @@ def build_voucher_import_app(
 
     site = admin.Admin(
         access=Access(auth=DemoAuth(), permissions=[]),
-        secret=secret,
+        secret=resolved_secret,
         site="Voucher Admin",
         per_page=5,
         audit=write_audit,

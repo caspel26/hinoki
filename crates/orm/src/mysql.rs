@@ -94,7 +94,10 @@ impl MysqlPool {
             .with_constraints(constraints)
             .with_inactive_connection_ttl(Duration::from_secs(60))
             .with_ttl_check_interval(Duration::from_secs(30));
-        let opts: Opts = OptsBuilder::from_opts(opts).pool_opts(pool_opts).into();
+        let opts: Opts = OptsBuilder::from_opts(opts)
+            .pool_opts(pool_opts)
+            .stmt_cache_size(Some(128))
+            .into();
         let pool = Pool::new(opts);
         let metrics = pool.metrics();
         Ok(Self(Arc::new(Inner {
@@ -200,10 +203,17 @@ impl MysqlLease {
             interrupted: self.interrupted.clone(),
             armed: true,
         };
-        let result: Result<Vec<mysql_async::Row>, _> = conn.exec(sql, params).await;
-        flight.settle(&result);
-        let rows = result.map_err(|e| error(&e, ErrorKind::Other))?;
-        rows.iter().map(decode).collect()
+        let res = async {
+            let result = conn.exec_iter(sql, params).await?;
+            let decoded: Vec<Result<Row, DbError>> =
+                result.map_and_drop(|row| decode(&row)).await?;
+            Ok::<_, mysql_async::Error>(decoded)
+        }
+        .await;
+        flight.settle(&res);
+        res.map_err(|e| error(&e, ErrorKind::Other))?
+            .into_iter()
+            .collect()
     }
 
     pub(crate) async fn fetch_set(
@@ -223,21 +233,21 @@ impl MysqlLease {
             interrupted: self.interrupted.clone(),
             armed: true,
         };
-        let result: Result<Vec<mysql_async::Row>, _> = conn.exec(sql, params).await;
-        flight.settle(&result);
-        let raw_rows = result.map_err(|e| error(&e, ErrorKind::Other))?;
-        let columns: Arc<[String]> = match raw_rows.first() {
-            Some(first) => first
+        let res = async {
+            let result = conn.exec_iter(sql, params).await?;
+            let columns: Arc<[String]> = result
                 .columns_ref()
                 .iter()
                 .map(|c| c.name_str().into_owned())
-                .collect(),
-            None => Arc::from([]),
-        };
-        let rows = raw_rows
-            .iter()
-            .map(decode_values)
-            .collect::<Result<Vec<_>, _>>()?;
+                .collect();
+            let rows: Vec<Result<Vec<Value>, DbError>> =
+                result.map_and_drop(|row| decode_values(&row)).await?;
+            Ok::<_, mysql_async::Error>((columns, rows))
+        }
+        .await;
+        flight.settle(&res);
+        let (columns, rows) = res.map_err(|e| error(&e, ErrorKind::Other))?;
+        let rows = rows.into_iter().collect::<Result<Vec<_>, _>>()?;
         Ok(RowSet { columns, rows })
     }
 

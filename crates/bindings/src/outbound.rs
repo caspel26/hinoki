@@ -50,6 +50,7 @@ impl PyHttpClient {
         tls_key=None,
         tls_ca=None,
         tls_verify=true,
+        allow_private_addresses=false,
     ))]
     fn new(
         base_url: Option<String>,
@@ -68,6 +69,7 @@ impl PyHttpClient {
         tls_key: Option<String>,
         tls_ca: Option<String>,
         tls_verify: bool,
+        allow_private_addresses: bool,
     ) -> PyResult<Self> {
         let timeouts = Timeouts {
             connect: Duration::from_millis(connect_timeout_ms.max(1)),
@@ -94,6 +96,7 @@ impl PyHttpClient {
             follow_redirects,
             max_redirects,
             max_response_bytes: max_response_bytes.max(1),
+            allow_private_addresses,
         };
         let tls = TlsSettings {
             cert_pem: tls_cert,
@@ -241,7 +244,9 @@ fn map_outbound_err(err: RustErr) -> PyErr {
             ClientTimeoutError::new_err(msg)
         }
         RustErr::TlsError => ClientTLSError::new_err(msg),
-        RustErr::ConnectError | RustErr::ClientClosed => ClientConnectError::new_err(msg),
+        RustErr::ConnectError | RustErr::ClientClosed | RustErr::BlockedAddress => {
+            ClientConnectError::new_err(msg)
+        }
         RustErr::ResponseTooLarge { .. } => ClientResponseTooLargeError::new_err(msg),
         RustErr::TooManyRedirects { .. } => ClientRedirectError::new_err(msg),
         RustErr::InvalidResponse(_) => ClientProtocolError::new_err(msg),
