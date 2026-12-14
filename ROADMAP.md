@@ -10,7 +10,7 @@ pre-1.0 break policy.
 ## Available today
 
 - Typed Python HTTP APIs with optional architecture rules and declared errors.
-- Outbound email over SMTP (plus `console` and `memory` backends) from a per-worker mailer, with the message rendering, the SMTP conversation, TLS, the pool and retries in Rust. No queue, no delivery guarantee and no HTTP providers. Email templates are a small fixed language with typed contexts, rendered in Rust and checked when a worker starts. See [send email](docs/email.md) and [email templates](docs/email-templates.md).
+- Outbound email over SMTP (plus `console` and `memory` backends) from a per-worker mailer, with the message rendering, the SMTP conversation, TLS, the pool and retries in Rust. A durable email queue (an outbox written in the transaction, `hinoki mail worker`, retries, a dead state, at-least-once delivery; see [email queue](docs/email-queue.md)); plain sends have no guarantee, and there are no HTTP providers. Email templates are a small fixed language with typed contexts, rendered in Rust and checked when a worker starts. See [send email](docs/email.md) and [email templates](docs/email-templates.md).
 - The Rust extension currently provides path matching, selected request parsing, schema validation/serialization, cryptography, and PostgreSQL, SQLite, MySQL and MariaDB ORM execution. The ASGI adapter and application handlers run in Python, except that, on Kiso (the default), an `async def` handler whose only awaits are ORM reads and stock writes the framework can prove safe (guarded, body and `atomic` routes included) is driven from Rust without an asyncio task; eligible generated `create`, `update` and `delete` actions (public or guarded by `ClaimsJWTAuth`) run their transaction in Rust. SQLite is the local-development default.
 - Sync and async handlers, settings, modules, migrations, OpenAPI, MCP tools, model lifecycle hooks, `bulk_*`/`abulk_*` writes, atomic writes (`atomic=True` on actions, `db.atomic` as a block or decorator in application code), response checks against annotations, route rate limit policies, and a built-in admin with four themes, explicit mounting and its own users.
 - Typed `Resource` injection into handlers with startup provider checks; bounded file storage, application sessions with CSRF and `SessionAuth`, and cache backends (`MemoryCache`, `DatabaseCache` and `RedisCache`, a Rust RESP2 client). See [cache values](docs/cache.md).
@@ -59,7 +59,7 @@ These are directions, not commitments, and none of them is available today.
 These are directions, not commitments, and none of them is available today.
 
 - Moving more of the request path into the Rust core, before new features.
-- A durable email queue and HTTP email providers (outbound email is SMTP only today).
+- HTTP email providers (outbound email is SMTP only today).
 - Built-in one-time credentials, with the secrets hashed or encrypted at rest and attempts bounded: single-use tokens for links (password reset, email verification, invitations), one-time codes sent by email, TOTP (RFC 6238) with recovery codes, and two-factor sign-in for the admin. They depend on general encryption-at-rest key rotation (shared `RateLimit` database storage and signing key rings for CSRF, sessions, admin and JWTs already exist).
 - Filters across relations and on the admin lists, and cursor pagination in the admin.
 - General encryption-at-rest key rotation (signing key rings for CSRF, sessions and admin, plus `KeySet`/`JWKSSource` for JWTs, are available today).

@@ -1,0 +1,15 @@
+# ADR 0014 — A durable email outbox with at-least-once delivery
+
+Status: Accepted · 2026-12-20
+
+**Context.** [ADR 0008](0008-outbound-email.md) left email without a queue: a crash between a commit and the send loses the message, and `possibly_sent` marks a failure whose outcome is unknown. Applications that cannot accept the loss wrote their own outbox. The jobs backend (`hinoki.jobs`) already has a transactional outbox, but its reclaim of an expired lease can run a job past `max_attempts`, it has no per-message ambiguity flag, and its payload is a typed job, not a message.
+
+**Decision.** `hinoki.mailqueue.EmailQueue` stores messages in its own table, `hinoki_email_outbox`, created by an explicit migration of the `mailqueue` app (never at import or from a worker lifespan). Enqueue joins the caller's transaction, so a rollback drops the message. `hinoki mail worker` is a separate process that claims a message with a lease (`FOR UPDATE SKIP LOCKED` where the dialect has it, always a guarded `UPDATE`), counts the attempt at the claim, and records the result only while it holds the lease. Failures retry with exponential backoff up to `max_attempts`, then the message is `dead`; permanent failures are `dead` at once. Concurrency, send timeout, queue size and shutdown drain are bounded.
+
+1. **Delivery is at least once.** A committed message is delivered unless it is `dead`. A duplicate is possible exactly when the outcome of a send is unknown: the worker dies, hangs or loses its database after the server accepted the message and before the acknowledgement was recorded, the connection breaks after the data was written, or a send is cancelled by a timeout or at shutdown. Such a message carries `possibly_sent = 1`.
+2. **`possibly_sent` is a queue policy.** ADR 0008 never retries an ambiguous direct `send`, because the caller can decide. A queue has no caller, so `possibly_sent="retry"` (the default) sends again, accepting a duplicate over a loss, and `"hold"` moves the message to `dead` for an operator. An expired lease is treated as ambiguous: the message is reclaimed with the flag, or `dead` when attempts are exhausted.
+3. **Exactly-once is not claimed.** The idempotency key deduplicates *enqueues* only. Each delivery builds the message again, with a new `Message-ID`.
+4. **A separate table.** The queue has its own states and the unique key; it reuses the jobs module's placeholders, signal handling and reclaim interval, not its rows.
+5. **The worker is not a web lifespan.** Delivery runs in `hinoki mail worker`, so web workers neither poll nor race to deliver, and the number of delivery processes is a deployment choice.
+
+**Consequences.** Messages and their recipients are stored in the database until purged (`apurge`); the table is the application's to trim. The queue bound is soft under concurrent enqueues. SQLite and PostgreSQL are tested; MySQL and MariaDB use the same statements and are not. There are no Prometheus metrics, no admin page, no bounce tracking and no exactly-once mode. Revisit when an HTTP email provider with its own idempotency token makes exactly-once possible.

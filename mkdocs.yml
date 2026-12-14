@@ -133,6 +133,7 @@ nav:
           - Compress responses: compression.md
           - Export Prometheus metrics: metrics.md
           - Send email: email.md
+          - Durable email queue: email-queue.md
           - Email templates: email-templates.md
           - Middleware: middleware.md
           - Pagination: pagination.md

@@ -34,6 +34,8 @@ uv run hinoki migrations apply
 | | `hinoki events` | Every event handler in execution order, the event limits and the apps' `events` targets. | [Inspect](inspect.md#events) |
 | | `hinoki explain ID\|CODE` | An error code's meaning, fix and where it is raised, or a journaled request as a timeline; `--as-test` writes a pytest replay with synthetic values. | [Explain](explain.md) |
 | | `hinoki mail check` | Read and check every registered email template against its context. | [Email templates](email-templates.md#checked-at-startup) |
+| | `hinoki mail worker` | Deliver the durable email queue until `SIGTERM` (`--concurrency`, `--send-timeout`, `--shutdown-timeout`). | [Email queue](email-queue.md#run-the-worker) |
+| | `hinoki mail queue stats\|dead\|requeue ID` | Counts per state, dead messages, or put a dead message back. | [Email queue](email-queue.md#observe-the-queue) |
 | | `hinoki mail preview NAME` | Render one registered email template from a sample or a JSON context, without sending. | [Email templates](email-templates.md#preview) |
 | | `hinoki settings` | Effective settings and their sources, secrets redacted. | [Inspect](inspect.md#settings) |
 | | `hinoki openapi` | Print, write or diff the OpenAPI document. | [Inspect](inspect.md#openapi) |
