@@ -25,7 +25,6 @@ from hinoki.filters import (
     FilterField,
     FilterSet,
 )
-from hinoki.handlerhints import hints_of
 from hinoki.http.answer import Answer
 from hinoki.http.response import HTML, Redirect, Response
 from hinoki.http.stream import EventStream, Streamed
@@ -563,7 +562,7 @@ class OpenAPIBuilder:
         route = binding.route
         annotation = binding.return_hint
         if binding.page_envelope is not None:
-            annotation = hints_of(binding.page_envelope)["return"]
+            annotation = binding.page_envelope_return
         empty = annotation in {None, type(None)} or route.status in BODYLESS_STATUSES
         status = 204 if empty and route.status == HTTPStatus.OK else route.status
         success: dict[str, Any] = {"description": "Successful response"}
