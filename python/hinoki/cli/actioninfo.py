@@ -7,7 +7,7 @@ from typing import Any
 
 from hinoki.app import Hinoki
 from hinoki.cli.lanesnapshot import decisions_of
-from hinoki.cli.routes import access_of, lane_fields
+from hinoki.cli.routes import access_of, describe_validation, lane_fields
 from hinoki.http.cors import Cors
 from hinoki.idempotency import Idempotency
 from hinoki.ratelimit import RateLimit, RateLimitPolicy
@@ -207,6 +207,7 @@ def action_policy_fields(route: Route, decision: LaneDecision | None) -> dict[st
         "inherited": list(route.inherited),
         "overrode": list(route.overrode),
         "crud": _crud_info(route),
+        "validation": describe_validation(route),
         "lane_summary": _lane_summary(decision),
     }
 
@@ -322,6 +323,16 @@ def render_action_text(info: dict[str, Any]) -> str:
     if info["overrode"]:
         lines.append(f"  overrode:         {', '.join(info['overrode'])}")
     _append_crud_lines(lines, info["crud"])
+    validation = info["validation"]
+    if validation["body_mode"] != "none":
+        lines.append(f"  validation:       {validation['body_mode']}")
+        if validation["deferred_types"]:
+            lines.append(
+                f"  deferred_types:   {', '.join(validation['deferred_types'])}"
+            )
+        if validation["deferred_error"]:
+            lines.append(f"  deferred_error:   {validation['deferred_error']}")
+        lines.append(f"  precedence:       {' -> '.join(validation['precedence'])}")
     lines.append(f"  lane:             {info['lane_summary']}")
     for blocker in info["lane_blockers"]:
         at = f"{visible(blocker['location'])}: " if blocker["location"] else ""

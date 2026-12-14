@@ -129,9 +129,12 @@ def class_answer(
     )
 
 
-def input_answer(binding: Binding, error: ValidationError) -> Exception:
+def input_answer(
+    binding: Binding, error: ValidationError, *, deferred: bool = False
+) -> Exception:
     """The ``InputErrors`` answer of a binding failure, else ``error`` itself:
-    the ``answer`` function first, then the per-source classes."""
+    the ``answer`` function first, then ``deferred`` (if deferred), then the
+    per-source classes."""
     choice = binding.route.input_errors
     if choice is None:
         return error
@@ -139,6 +142,13 @@ def input_answer(binding: Binding, error: ValidationError) -> Exception:
     if choice.answer is not None:
         problems = tuple(input_problem(binding, d) for d in error.details)
         answer = checked_input_answer(choice.answer(problems))
+    if answer is None and deferred and choice.deferred is not None:
+        answer = choice.deferred(
+            details=[
+                {"path": d.path, "code": d.code, "message": d.message}
+                for d in error.details
+            ]
+        )
     if answer is None:
         answer = class_answer(choice, binding, error)
     if answer is None:
@@ -166,5 +176,7 @@ def mapped_classes(binding: Binding) -> tuple[tuple[type[APIError], ...], bool]:
         return (), bool(sources)
     answers = [choice.answer_for(source) for source in sorted(sources)]
     found = (*choice.declares, *answers)
+    if choice.deferred is not None:
+        found = (*found, choice.deferred)
     classes = tuple(dict.fromkeys(cls for cls in found if cls is not None))
     return classes, None in answers

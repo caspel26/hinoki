@@ -41,6 +41,7 @@ from hinoki.cli.reportui import (
 )
 from hinoki.routing import Route
 from hinoki.rules import qualified
+from hinoki.runtime.binding import bind
 from hinoki.runtime.laneplan import LaneDecision, explain
 from hinoki.sourcenames import visible
 from hinoki.terminal import Style
@@ -198,6 +199,66 @@ def run_routes(args: argparse.Namespace) -> int:
     return list_routes(app, args)
 
 
+def _body_mode(route: Route) -> str:
+    body_params = [p for p in bind(route).params if p.source == "body"]
+    if not body_params:
+        return "none"
+    if any(p.deferred and p.defer_codes for p in body_params):
+        return "two_phase"
+    if any(p.deferred for p in body_params):
+        return "deferred"
+    return "eager"
+
+
+def _validation_precedence(route: Route, body_mode: str) -> list[str]:
+    stages: list[str] = []
+    timing = (
+        route.access.user_timing
+        if route.access is not None and route.access.user is not None
+        else None
+    )
+    if route.access is not None:
+        stages.append("auth")
+        if timing == "before_binding":
+            stages.append("user_resolution")
+    if body_mode == "eager":
+        stages.extend(["body_parse", "body_validation", "path_query_binding"])
+    elif body_mode == "two_phase":
+        stages.extend(["body_parse", "structural_binding", "path_query_binding"])
+    else:
+        stages.append("path_query_binding")
+    if timing == "after_binding":
+        stages.append("user_resolution")
+    stages.append("handler")
+    if body_mode == "deferred":
+        stages.extend(["body_parse", "deferred_validation"])
+    elif body_mode == "two_phase":
+        stages.append("deferred_validation")
+    return stages
+
+
+def describe_validation(route: Route) -> dict[str, object]:
+    """Validation mode, deferred semantic rules, and stage precedence of a route."""
+    mode = _body_mode(route)
+    choice = route.input_errors
+    deferred_types = (
+        sorted(choice.defer_codes) if choice is not None and mode == "two_phase" else []
+    )
+    deferred_error = (
+        choice.deferred.__name__
+        if choice is not None
+        and choice.deferred is not None
+        and mode in {"deferred", "two_phase"}
+        else None
+    )
+    return {
+        "body_mode": mode,
+        "deferred_types": deferred_types,
+        "deferred_error": deferred_error,
+        "precedence": _validation_precedence(route, mode),
+    }
+
+
 def list_routes(app: Hinoki, args: argparse.Namespace) -> int:
     """The routes report: JSON, or one text line per route."""
     routes = selected(list(app.routes), args.path, args.method.upper())
@@ -220,6 +281,7 @@ def list_routes(app: Hinoki, args: argparse.Namespace) -> int:
                         "check_host": route.check_host,
                         "security_headers": route.security_headers,
                         "request_id": route.request_id,
+                        "validation": describe_validation(route),
                         **lane_fields(decisions.get(id(route))),
                     }
                     for route in routes
