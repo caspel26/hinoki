@@ -23,6 +23,7 @@ from hinoki.cli.loaderror import format_load_error
 from hinoki.cli.new import add_arguments as add_new_arguments
 from hinoki.cli.reportui import check_summary, check_text, optout_labels
 from hinoki.cli.themecheck import check_theme, report
+from hinoki.docsui.brand import problems as docs_brand_problems
 from hinoki.errors import RegistrationError
 from hinoki.mail import TemplateError
 from hinoki.orm.drift import unusable_columns, unused_columns
@@ -366,6 +367,7 @@ def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int
         found = rules.run(project, phase, allow_effects=args.allow_effects)
         found = apply_waivers(found, waivers, today or utc_today())
         lanes = lane_report(app, args)
+        brand_problems = docs_brand_problems(app)
     except (
         *USAGE_ERRORS,
         WaiverError,
@@ -374,6 +376,8 @@ def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int
     ) as exc:  # factories may exit
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    for problem in brand_problems:
+        print(f"error: {problem}", file=sys.stderr)
     print(
         render(
             found,
@@ -397,7 +401,7 @@ def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int
         print(f"note: live column {extra}; it is left to the database", file=sys.stderr)
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
-    return 1 if failing(found) else 0
+    return 1 if failing(found) or brand_problems else 0
 
 
 def templates_checked(app: Hinoki) -> bool:

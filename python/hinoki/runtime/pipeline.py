@@ -390,7 +390,9 @@ class Pipeline:
         self.crud_plan_reasons: list[str] = []
         self.startup_url = app.startup_url
         self.document = self._document(app)
-        self.docs = docs_pages(app.openapi_url, app.docs_url, app.redoc_url)
+        self.docs = docs_pages(
+            app.openapi_url, app.docs_url, app.redoc_url, app.docs_brand
+        )
         self._add_llms(app)
         self.startup_response = (
             Response.json(HTTPStatus.OK, {"status": "ok"})
