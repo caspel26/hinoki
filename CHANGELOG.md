@@ -83,8 +83,10 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **Declarative `Idempotency-Key`**: `idempotent=Idempotency(...)` on actions, `RouteGroup` and `API` validates `Idempotency-Key`, hashes method, target and body, prevents concurrent duplicate execution (`409` or bounded wait), refuses payload mismatches (`422`), releases claims on 5xx/errors and replays cached responses with `Idempotency-Replayed: true` across `DatabaseIdempotency`, `CacheIdempotency` and `MemoryIdempotency`.
 > `python/hinoki/idempotency.py`, `python/hinoki/idempotency_store/`, `docs/idempotency.md`
 
-- **OpenAPI document**: an OpenAPI 3.2 document (3.1 with `docs.openapi_version` or `Hinoki(openapi_version="3.1")`) built from routes, signatures and schemas, with `QUERY` as the `query` operation (`x-query` in 3.1), Swagger UI and ReDoc pages, and per-action `tags`, `deprecated`, `operation_id` and `include_in_schema`. A deprecated action also sends a `Deprecation` header and logs on the `hinoki.deprecated` logger. Component names never collide, and `Decimal` bounds and examples are written as text. Use 3.1 for tools that do not read 3.2 yet.
-> `python/hinoki/openapi.py`, `docs/openapi.md`
+- **OpenAPI document**: an OpenAPI 3.2 document (3.1 with `docs.openapi_version` or `Hinoki(openapi_version="3.1")`) built from routes, signatures and schemas, with `QUERY` as the `query` operation (`x-query` in 3.1), Swagger UI and ReDoc pages, per-action `tags`, `deprecated`, `operation_id` and `include_in_schema`, and tag descriptions with `Hinoki(tags=[TagMetadata(...)])` (`hinoki.tagmeta`; `name`, `description`, and in 3.2 `summary`, `parent`, `kind` and `externalDocs`, written once each in declaration order; a repeated or invalid tag stops startup). `RouteGroup` and `API` classes take `deprecated=` as the default of their actions, and refuse `operation_id=`. A deprecated action also sends a `Deprecation` header and logs on the `hinoki.deprecated` logger. Component names never collide, and `Decimal` bounds and examples are written as text. Use 3.1 for tools that do not read 3.2 yet.
+> `python/hinoki/openapi.py`, `python/hinoki/tagmeta.py`, `python/hinoki/routing.py`, `docs/openapi.md`
+- **Branded documentation**: `Hinoki(docs_brand=DocsBrand(...))` or `docs.brand.*` sets `info.title`, `description`, `contact`, `license` and `x-logo` in the OpenAPI document, and the page title, favicon, logo bar, accent colour, font, custom stylesheet and footer of the bundled Swagger UI and ReDoc, without a CDN or a weaker `Content-Security-Policy`. Assets are same-site paths: another origin stops startup, and `hinoki check` reports a brand file nothing serves. Without a brand the pages and the document are unchanged.
+> `python/hinoki/docsui/brand.py`, `python/hinoki/settings.py`, `docs/openapi.md`
 
 #### 🧩 Schemas
 
@@ -181,8 +183,8 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **File storage**: `MemoryFileStorage` and `LocalFileStorage` behind `FileStorage` (`asave`/`save`, `aread`/`read`, `aexists`/`exists`, `adelete`/`delete`), bounded, with opaque keys and streamed downloads.
 > `python/hinoki/storage.py`, `docs/storage.md`
 
-- **S3-compatible file storage**: `S3FileStorage` stores files in AWS S3 or MinIO behind the same `FileStorage` API, with an own SigV4 signer over Hinoki's HTTP client (no new dependency), typed `S3Settings` (credentials as secrets or `*_FILE`), size limits and timeouts, ranged streaming downloads, presigned GET and PUT URLs with a configurable and capped lifetime, and typed `StoredFileNotFound`, `StorageAccessDenied` and `StorageUnavailable` errors that never carry a key, URL or credential.
-> `python/hinoki/s3.py`, `docs/storage-s3.md`, `docs/adr/0013-s3-storage-own-sigv4.md`
+- **S3-compatible file storage**: `S3FileStorage` stores files in AWS S3 or MinIO behind the `FileStorage` API (sync and async twins), with an own SigV4 signer over Hinoki's HTTP client (no new dependency), path-style, virtual-hosted and dualstack addressing, multipart and bounded streaming uploads, object listing/head/copy/batch-delete/tagging/versioning and bucket admin, SSE/ACL/storage-class/SHA-256 checksum options, presigned GET/PUT/HEAD/DELETE URLs and presigned POST policies, bounded standard retries with jitter, a lazy refreshable credential chain (static, env/`*_FILE`, profile, container, IMDSv2, OIDC web identity, STS `AssumeRole`), and typed `StoredFileNotFound`, `StorageAccessDenied` and `StorageUnavailable` errors that never carry a key, URL or credential.
+> `python/hinoki/s3.py`, `python/hinoki/s3_credentials.py`, `python/hinoki/s3_helpers.py`, `python/hinoki/s3_retry.py`, `python/hinoki/s3_signing.py`, `python/hinoki/s3_types.py`, `docs/storage-s3.md`, `docs/adr/0013-s3-storage-own-sigv4.md`
 
 - **Typed events**: `events.Handlers` registers `in_transaction` handlers (they can roll the writer's transaction back) and `after_commit` handlers by event class, with timeouts and bounds from the `events` settings. Model writes and generated CRUD emit `Created`, `Updated` and `Deleted`; refused requests emit `AuthRejected` and `RateLimited` without credentials or paths. Delivery stays in one worker, with no queue or retry, and `hinoki events` lists the handlers.
 > `python/hinoki/events.py`, `docs/events.md`
@@ -232,6 +234,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 
 - **MCP for agents**: `hinoki mcp` describes a project to a coding agent and runs requests against it only with `--scenarios`; `expose_as_mcp()` serves selected actions as tools to a remote MCP client; `hinoki skills` writes optional agent skills, and the generated `AGENTS.md` points at the docs' `llms.txt`.
 > `python/hinoki/ai/`, `docs/dev-mcp.md`, `docs/app-mcp.md`, `docs/ai-workflow.md`
+
+- **Debug and contract tools**: `hinoki explain` and `hinoki.journal` (an opt-in, bounded request journal for the test clients) explain a request or an error code and write a request as a pytest case with `--as-test`; `hinoki diff-contract` compares two OpenAPI documents and optionally live GET answers, with an allowlist and a nonzero exit on unapproved differences; `hinoki check --suggest` prints the mechanical fixes as a unified diff and `--fix` applies them; the development MCP server adds `run_check`, `run_doctor` and, with `hinoki mcp --tests`, `run_tests`, which return only failures; the Python examples in `docs/` run as tests.
+> `python/hinoki/journal.py`, `python/hinoki/cli/explain.py`, `python/hinoki/cli/diffcontract.py`, `python/hinoki/cli/checkfix.py`, `docs/explain.md`, `docs/diff-contract.md`
 
 #### 🛠️ Admin
 
