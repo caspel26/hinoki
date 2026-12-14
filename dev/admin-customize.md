@@ -804,7 +804,7 @@ async def remove_member(
 * **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) does, and answers `404` otherwise. `narrow=` adds to the query, as in `page.row`. The read takes no lock, so write by key, or lock the row until the transaction ends with `narrow=lambda teams: teams.for_update()` in an action that keeps the default `atomic=True`. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
 * **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
 * **Automatic model audit (`Admin(audit_models=False)`)**: Pass `Admin(audit=..., audit_models=True)` to emit an `AuditEntry` inside the view savepoint after every built-in model add, change, delete, bulk delete, bulk restore/hard-delete, or bulk `@action` (one entry per affected row); passing `audit_models=True` without `audit=` raises `RegistrationError`. Off by default so applications with custom `ModelAdmin` auditing do not duplicate entries. Summaries record only changed non-secret, non-excluded field names (never values), capped at 500 characters. For a History page, see [Show a row's history](https://hinoki.caspel.dev/dev/admin-customize.md#show-a-rows-history).
-* **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. `confirm=` on `@site.action` cannot be combined with `form=` or file parameters, and because the signed token is valid for its 10-minute lifetime rather than single-use, confirmed handlers should be idempotent. `confirm=` also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation`, as for [bulk actions](https://hinoki.caspel.dev/dev/admin-customize.md#build-the-confirmation-from-the-rows): it has no `rows`, its typed path parameters are in `context.params`, and `await context.row(Model, key)` reads a row the way `action.row` does (`404` when it is out of scope). `ActionButton(confirm=)` stays text, built by the page that shows the button. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
+* **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. For actions without `form=` or file parameters, the signed token is valid for its 10-minute lifetime, so confirmed handlers should be idempotent. When `confirm=` is combined with `form=` or file parameters, validated form data and temporary uploads are staged server-side behind a single-use token (double submits answer `409`), and **Cancel** discards the staged upload and returns to `return_to`. `confirm=` also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation(title, body, blocks=..., submit=..., tone=..., can_confirm=...)`, run inside a rolled-back savepoint: `context.params` holds typed path parameters, `context.data` and `context.files` hold the validated form and uploads, `await context.row(Model, key)` and `await context.scoped_rows(Model, ...)` read scoped rows (`404` when out of scope), and `blocks=` renders read-only `hinoki.ui` preview blocks (`Stats`, `Table`, `Details`, `Section`, `Text`, `Notice`, `Chart`). `ActionButton(confirm=)` stays text, built by the page that shows the button. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
 ### Confirm an action and return with `return_to`
@@ -985,6 +985,48 @@ async def import_vouchers(
 * **Access**: permission and CSRF are checked first, as for any action. A form shown again after an error asks for the file again.
 * **Buttons**: a button, with or without `confirm=`, sends no file, so use `page.action_form` for an action whose file is required. A button without `confirm=` pointing at an `@site.action(..., confirm=...)` still opens the server confirmation page first.
 * **Custom templates**: a `form.html` of your own needs `{{{ enctype }}}` inside its `<form>` tag, as the built-in one has; the admin refuses to start without it when an action takes a file.
+
+### Preview and confirm an upload
+
+Combine `form=`, `UploadedFile` parameters, and `confirm=` on one `@site.action` to validate input, render a read-only preview from `context.data` and `context.files`, and stage the upload server-side until the caller confirms or cancels:
+
+<!-- doctest: skip reason="fragment: site and ImportForm are defined outside this block" -->
+```python
+async def preview_import(context: admin.ConfirmContext[Any]) -> admin.Confirmation:
+    file = context.files["file"]
+    lines = file.content.decode("utf-8").splitlines() if file is not None else []
+    return admin.Confirmation(
+        title=f"Import into {context.data.campaign}",
+        body=f"Ready to import {len(lines)} lines?",
+        blocks=(admin.Stats(admin.Stat("Rows", len(lines), tone=admin.Tone.OK)),),
+        submit="Confirm import",
+        tone=admin.Tone.ACCENT,
+        can_confirm=bool(lines),
+    )
+
+
+@site.action(
+    "/vouchers-support/import",
+    permission="vouchers:add",
+    form=ImportForm,
+    confirm=preview_import,
+    notices={"imported": "Vouchers imported."},
+)
+async def import_vouchers(
+    action: admin.ActionRequest[ImportForm],
+    file: Annotated[UploadedFile, admin.File(max_bytes=500_000, accept=(".csv",))],
+) -> admin.Redirect:
+    assert action.data is not None
+    await create_vouchers(
+        action.data.campaign, file.content.decode("utf-8").splitlines()
+    )
+    return admin.Redirect(
+        to=action.return_to(action.admin_url("vouchers-support")),
+        notice="imported",
+    )
+```
+
+The preview callback runs inside a rolled-back savepoint so it cannot persist domain writes or audit entries; confirming consumes the single-use `_stage` + `_confirmed` token and deletes temporary upload files whether the action succeeds, fails, or is cancelled.
 
 ## Export files (`Download`)
 

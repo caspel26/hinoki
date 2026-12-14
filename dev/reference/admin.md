@@ -32,6 +32,10 @@
 
 - `hinoki.admin.ActionRequest(...)`: What an ``@site.action`` handler receives. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionRequest)
 
+- `hinoki.admin.Confirmation(title: 'str', body: 'str', blocks: 'tuple[Block, ...]' = (), submit: 'str' = '', tone: 'Tone | str' = '', can_confirm: 'bool' = True) -> None`: The title, text, and optional read-only preview blocks of a confirmation page. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Confirmation)
+
+- `hinoki.admin.ConfirmContext(...)`: What a confirmation is about. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ConfirmContext)
+
 - `hinoki.admin.ActionButton(label: 'str', action: 'str', tone: 'Tone | str' = <Tone.NEUTRAL: 'neutral'>, return_to: 'str' = '', confirm: 'str' = '') -> None`: A POST button targeting an ``@site.action`` inside the admin, with CSRF. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionButton)
 
 - `hinoki.admin.AuditEntry(...)`: A structured audit record staged by an ``@site.action`` handler and persisted by the admin's ``audit=`` sink inside the action's transaction. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.AuditEntry)
