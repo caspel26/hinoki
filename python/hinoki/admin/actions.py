@@ -25,6 +25,7 @@ from hinoki.admin.confirm import (
 from hinoki.admin.csrf import (
     CONFIRM_EXPIRED,
     CONFIRM_INVALID,
+    CONFIRM_USED,
     csrf_nonce,
 )
 from hinoki.admin.csrf import (
@@ -35,7 +36,7 @@ from hinoki.admin.csrf import (
 )
 from hinoki.admin.forms import TEXT_KINDS, FormField, label_of
 from hinoki.admin.modeladmin import OutOfScope
-from hinoki.admin.parts import Tone
+from hinoki.admin.parts import Refusal, Tone
 from hinoki.admin.site import (
     INT_MAX,
     INT_MIN,
@@ -56,6 +57,7 @@ from hinoki.orm import Model, QuerySet, current_database
 from hinoki.runtime.binding import to_int, to_uuid
 from hinoki.schema import Schema
 from hinoki.schema.spec import FieldSpec
+from hinoki.ui.blocks import Block
 from hinoki.utils import utc_now
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -98,6 +100,8 @@ FORM_FIELD = "_form"
 CONFIRM_FIELD = "_confirm"
 LABEL_FIELD = "_label"
 TONE_FIELD = "_tone"
+STAGE_FIELD = "_stage"
+CANCEL_FIELD = "_cancel"
 RESERVED_FIELDS = (
     CSRF_FIELD,
     CONFIRMED_FIELD,
@@ -105,6 +109,8 @@ RESERVED_FIELDS = (
     LABEL_FIELD,
     TONE_FIELD,
     FORM_FIELD,
+    STAGE_FIELD,
+    CANCEL_FIELD,
 )
 _MAX_ACTOR = 200
 _MAX_TARGET_TYPE = 80
@@ -885,8 +891,6 @@ class ActionSpec:
 def check_action_confirm(
     refuse: str,
     confirm: ConfirmText[Any],
-    form: type[Schema] | None,
-    files: tuple[FileParam, ...],
 ) -> None:
     if not isinstance(confirm, str) and not callable(confirm):
         raise RegistrationError(
@@ -899,12 +903,6 @@ def check_action_confirm(
     ):
         raise RegistrationError(
             refuse + f"confirm must contain 1 to {_MAX_ACTION_CONFIRMATION} characters"
-        )
-    if form is not None:
-        raise RegistrationError(refuse + "confirm cannot be used together with form")
-    if files:
-        raise RegistrationError(
-            refuse + "confirm cannot be used together with file parameters"
         )
 
 
@@ -941,7 +939,7 @@ def build_action_spec(  # noqa: PLR0913 - mirrors @site.action decorator options
     param_types = check_handler_params(handler, parsed.params, refuse)
     posted = {*RESERVED_FIELDS, "return_to", *(field.name for field in fields)}
     files = file_params(refuse, handler, {*posted, *parsed.params})
-    check_action_confirm(refuse, confirm, form, files)
+    check_action_confirm(refuse, confirm)
     return ActionSpec(
         key=parsed.key,
         path=parsed.template,
@@ -1079,25 +1077,51 @@ async def show_refused(
     return await refused_action_form(site, spec, path, errors)
 
 
-async def ask_first(
+def _confirm_card(  # noqa: PLR0913 - confirmation card variants
     site: Site,
-    spec: ActionSpec,
-    raw_params: Mapping[str, str],
+    action: str,
+    back: str | None,
+    cancel: str,
+    text: str,
     *,
-    message: str | None = None,
-    token: str | None = None,
-    expired: bool = False,
-    title: str = "Confirm",
-) -> Response:
-    """The page a confirmed action or ``ActionButton(confirm=...)`` leads to."""
-    # pages imports this module, so its button style is read here
+    token: str | None,
+    button_label: str,
+    button_tone: Tone | str,
+    can_confirm: bool,
+    stage_id: str | None,
+) -> Raw:
     from hinoki.admin.pages import action_button_class  # noqa: PLC0415
 
     posted = site.request.POST
-    action = render_concrete_path(
-        site.admin.base, spec.segments, raw_params, slash=site.admin.trailing_slash
-    )
-    back = safe_admin_path(site.admin.base, posted.get("return_to", ""))
+    if not can_confirm:
+        return Raw(
+            '<div class="hn-card hn-confirm">'
+            f'<p class="hn-confirm-message">{escape(text)}</p>'
+            f'<p class="hn-actions"><a class="hn-btn" href="{escape(cancel)}">'
+            "Cancel</a></p></div>"
+        )
+    btn_class = action_button_class(button_tone or posted.get(TONE_FIELD, ""))
+    label = button_label or posted.get(LABEL_FIELD, "") or "Confirm"
+    if stage_id is not None:
+        hidden_parts = [
+            f'<input type="hidden" name="csrf" value="{escape(site.token)}">',
+            f'<input type="hidden" name="return_to" value="{escape(back)}">'
+            if back
+            else "",
+            f'<input type="hidden" name="{STAGE_FIELD}" value="{escape(stage_id)}">',
+            f'<input type="hidden" name="{CONFIRMED_FIELD}" '
+            f'value="{escape(token or "")}">',
+        ]
+        return Raw(
+            f'<form method="post" action="{escape(action)}" class="hn-card hn-confirm">'
+            f"{''.join(hidden_parts)}"
+            f'<p class="hn-confirm-message">{escape(text)}</p>'
+            '<p class="hn-actions">'
+            f'<button class="{btn_class}" type="submit">{escape(label)}</button>'
+            f'<button class="hn-btn" type="submit" name="{CANCEL_FIELD}" value="1">'
+            "Cancel</button>"
+            "</p></form>"
+        )
     parts = [
         f'<input type="hidden" name="return_to" value="{escape(back)}">'
         if back
@@ -1106,16 +1130,58 @@ async def ask_first(
         if token is not None
         else "",
     ]
-    body = site.admin.templates.render(
+    return site.admin.templates.render(
         "confirm",
         action=action,
         csrf=site.token,
         hidden=Raw("".join(parts)),
-        message=posted.get(CONFIRM_FIELD, "") if message is None else message,
-        button_class=action_button_class(posted.get(TONE_FIELD, "")),
-        button_label=posted.get(LABEL_FIELD, "") or "Confirm",
-        cancel=back or site.url(),
+        message=text,
+        button_class=btn_class,
+        button_label=label,
+        cancel=cancel,
     )
+
+
+async def ask_first(  # noqa: PLR0913 - confirmation rendering options
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    *,
+    message: str | None = None,
+    token: str | None = None,
+    expired: bool = False,
+    title: str = "Confirm",
+    blocks: tuple[Block, ...] = (),
+    button_label: str = "",
+    button_tone: Tone | str = "",
+    can_confirm: bool = True,
+    stage_id: str | None = None,
+) -> Response:
+    """The page a confirmed action or ``ActionButton(confirm=...)`` leads to."""
+    # pages imports this module, so its preview renderer is read here
+    from hinoki.admin.pages import render_confirm_blocks  # noqa: PLC0415
+
+    posted = site.request.POST
+    action = render_concrete_path(
+        site.admin.base, spec.segments, raw_params, slash=site.admin.trailing_slash
+    )
+    back = safe_admin_path(site.admin.base, posted.get("return_to", ""))
+    cancel = back or site.url()
+    text = posted.get(CONFIRM_FIELD, "") if message is None else message
+    preview_html = render_confirm_blocks(site, f"admin action {spec.path}", blocks)
+    card = _confirm_card(
+        site,
+        action,
+        back,
+        cancel,
+        text,
+        token=token,
+        button_label=button_label,
+        button_tone=button_tone,
+        can_confirm=can_confirm,
+        stage_id=stage_id,
+    )
+    body = Raw(f"{preview_html}{card}")
     notice = site.parts.toned_notice(Tone.WARN, CONFIRM_EXPIRED) if expired else Raw("")
     return await site.page(title, body, notice=notice, active=spec.root)
 
@@ -1132,6 +1198,10 @@ async def ask_signed(
     """The confirmation page of an action with ``confirm=``: a fresh signed
     token, and the fixed text or the one ``confirm`` builds."""
     title, message = "Confirm", spec.confirm
+    blocks: tuple[Block, ...] = ()
+    button_label = ""
+    button_tone: Tone | str = ""
+    can_confirm = True
     if not isinstance(message, str):
         context: ConfirmContext[Any] = ConfirmContext(
             site.principal, spec.path, params=bound, _site=site
@@ -1140,8 +1210,16 @@ async def ask_signed(
         if not isinstance(built, Confirmation):
             return await site.problem(*(built or (409, FAILED)))
         title, message = built.title, built.body
-    token = site.admin.csrf.confirm_token(
-        site.principal.id, csrf_nonce(site.token), purpose
+        blocks = built.blocks
+        button_label = built.submit
+        button_tone = built.tone
+        can_confirm = built.can_confirm
+    token = (
+        site.admin.csrf.confirm_token(
+            site.principal.id, csrf_nonce(site.token), purpose
+        )
+        if can_confirm
+        else None
     )
     return await ask_first(
         site,
@@ -1151,6 +1229,10 @@ async def ask_signed(
         token=token,
         expired=expired,
         title=title,
+        blocks=blocks,
+        button_label=button_label,
+        button_tone=button_tone,
+        can_confirm=can_confirm,
     )
 
 
@@ -1191,6 +1273,184 @@ async def _early_action_response(
     return None
 
 
+def _needs_staging(spec: ActionSpec) -> bool:
+    return bool(spec.confirm) and (spec.form is not None or bool(spec.files))
+
+
+async def _resolve_staged_preview(
+    site: Site,
+    spec: ActionSpec,
+    bound: Mapping[str, Any],
+    data: Any,
+    files: Mapping[str, Any],
+) -> Confirmation | tuple[int, str] | dict[str, str]:
+    if isinstance(spec.confirm, str):
+        return Confirmation("Confirm", spec.confirm)
+    context: ConfirmContext[Any] = ConfirmContext(
+        site.principal,
+        spec.path,
+        params=bound,
+        data=data,
+        files=files,
+        _site=site,
+    )
+    try:
+        built = await resolve(spec.confirm, context, allow_form_error=True)
+    except FormError as exc:
+        return exc.errors
+    return built if isinstance(built, Confirmation) else (built or (409, FAILED))
+
+
+async def _stage_and_preview(
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    bound: Mapping[str, Any],
+    concrete: str,
+) -> Response:
+    data, files, errors = await read_input(site, spec)
+    early_resp: Response | None = (
+        await refuse_input(site, spec, raw_params, errors) if errors else None
+    )
+    built: Confirmation | tuple[int, str] | dict[str, str] | None = None
+    if early_resp is None:
+        built = await _resolve_staged_preview(site, spec, bound, data, files)
+        if isinstance(built, dict):
+            early_resp = await refuse_input(site, spec, raw_params, built)
+        elif not isinstance(built, Confirmation):
+            early_resp = await site.problem(*built)
+    if early_resp is not None:
+        return early_resp
+    assert isinstance(built, Confirmation)  # noqa: S101
+    if not built.can_confirm:
+        return await ask_first(
+            site,
+            spec,
+            raw_params,
+            message=built.body,
+            title=built.title,
+            blocks=built.blocks,
+            can_confirm=False,
+        )
+    try:
+        staged = site.admin.staging.stage(
+            site.principal.id, spec.key, concrete, data, files
+        )
+    except Refusal as exc:
+        return await site.problem(409, str(exc))
+    purpose = f"action-staged\x00{spec.key}\x00{concrete}\x00{staged.stage_id}"
+    token = site.admin.csrf.confirm_token(
+        site.principal.id, csrf_nonce(site.token), purpose
+    )
+    return await ask_first(
+        site,
+        spec,
+        raw_params,
+        message=built.body,
+        token=token,
+        title=built.title,
+        blocks=built.blocks,
+        button_label=built.submit,
+        button_tone=built.tone,
+        stage_id=staged.stage_id,
+    )
+
+
+async def _run_consumed_stage(
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    bound: Mapping[str, Any],
+    concrete: str,
+    stage_id: str,
+) -> Response:
+    staged = site.admin.staging.consume(
+        stage_id,
+        subject=site.principal.id,
+        action_key=spec.key,
+        concrete_path=concrete,
+    )
+    if staged is None:
+        return await site.problem(409, CONFIRM_USED)
+    try:
+        try:
+            restored = staged.restore_files()
+        except Refusal as exc:
+            return await site.problem(409, str(exc))
+        return await _execute_action(
+            site, spec, {**bound, **restored}, staged.data, raw_params
+        )
+    finally:
+        staged.cleanup()
+
+
+async def _confirm_or_cancel_staged(
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    bound: Mapping[str, Any],
+    concrete: str,
+) -> Response:
+    stage_id = site.request.POST.get(STAGE_FIELD, "")
+    if not stage_id:
+        return await site.problem(403, CONFIRM_INVALID)
+    purpose = f"action-staged\x00{spec.key}\x00{concrete}\x00{stage_id}"
+    nonce = csrf_nonce(site.request.POST.get(CSRF_FIELD, ""))
+    status = site.admin.csrf.confirm_check(
+        site.request.POST[CONFIRMED_FIELD], site.principal.id, nonce, purpose
+    )
+    if status == "invalid":
+        response = await site.problem(403, CONFIRM_INVALID)
+    elif CANCEL_FIELD in site.request.POST:
+        site.admin.staging.discard(stage_id, subject=site.principal.id)
+        site.admin.staging.sweep()
+        back = (
+            safe_admin_path(site.admin.base, site.request.POST.get("return_to", ""))
+            or site.url()
+        )
+        response = Response(303, headers=[("location", back)])
+    elif status == "expired":
+        site.admin.staging.discard(stage_id, subject=site.principal.id)
+        site.admin.staging.sweep()
+        response = await site.problem(409, CONFIRM_EXPIRED)
+    else:
+        response = await _run_consumed_stage(
+            site, spec, raw_params, bound, concrete, stage_id
+        )
+    return response
+
+
+async def _serve_staged_action(
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    bound: Mapping[str, Any],
+) -> Response:
+    concrete = render_concrete_path(
+        site.admin.base, spec.segments, raw_params, slash=site.admin.trailing_slash
+    )
+    if CONFIRMED_FIELD not in site.request.POST:
+        return await _stage_and_preview(site, spec, raw_params, bound, concrete)
+    return await _confirm_or_cancel_staged(site, spec, raw_params, bound, concrete)
+
+
+async def _dispatch_action(
+    site: Site,
+    spec: ActionSpec,
+    raw_params: Mapping[str, str],
+    bound: Mapping[str, Any],
+) -> Response:
+    if _needs_staging(spec):
+        return await _serve_staged_action(site, spec, raw_params, bound)
+    early = await _early_action_response(site, spec, raw_params, bound)
+    if early is not None:
+        return early
+    data, files, errors = await read_input(site, spec)
+    if errors:
+        return await refuse_input(site, spec, raw_params, errors)
+    return await _execute_action(site, spec, {**bound, **files}, data, raw_params)
+
+
 async def serve_action(
     site: Site, spec: ActionSpec, raw_params: Mapping[str, str]
 ) -> Response:
@@ -1209,13 +1469,7 @@ async def serve_action(
     if problem is not None:
         return await site.problem(status, problem)
     assert bound is not None  # noqa: S101
-    early = await _early_action_response(site, spec, raw_params, bound)
-    if early is not None:
-        return early
-    data, files, errors = await read_input(site, spec)
-    if errors:
-        return await refuse_input(site, spec, raw_params, errors)
-    return await _execute_action(site, spec, {**bound, **files}, data, raw_params)
+    return await _dispatch_action(site, spec, raw_params, bound)
 
 
 async def read_input(

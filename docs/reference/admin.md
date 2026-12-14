@@ -40,6 +40,10 @@ description: API reference for the optional admin.
 
 ::: hinoki.admin.ActionRequest
 
+::: hinoki.admin.Confirmation
+
+::: hinoki.admin.ConfirmContext
+
 ::: hinoki.admin.ActionButton
 
 ::: hinoki.admin.AuditEntry
