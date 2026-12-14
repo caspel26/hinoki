@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from hinoki.admin.confirm import Confirmation, ConfirmContext, ConfirmText
 from hinoki.admin.forms import TEXT_KINDS, fields_for, json_shape
-from hinoki.admin.parts import Badge, Extra, Fieldset, Refusal, Stat, Tab
+from hinoki.admin.parts import Badge, Extra, Fieldset, Filter, Refusal, Stat, Tab
 from hinoki.auth import Caller
 from hinoki.errors import Forbidden, RegistrationError
 from hinoki.orm import Model, QuerySet
@@ -21,6 +21,7 @@ from hinoki.resources import RowScope
 
 if TYPE_CHECKING:
     # pages imports this module
+    from hinoki.admin.listfilters import FilterSpec
     from hinoki.admin.pages import ActionButton
     from hinoki.http.request import Request
 
@@ -168,6 +169,7 @@ class ModelAdmin[M: Model]:
     assign: ClassVar[Mapping[str, Callable[[Any], Any]]] = {}
     badges: ClassVar[Mapping[str, Mapping[Any, Badge | tuple[Any, ...]]]] = {}
     tabs: ClassVar[tuple[Tab | str, ...]] = ()
+    filters: ClassVar[tuple[Filter | str, ...]] = ()
     fieldsets: ClassVar[tuple[Fieldset, ...] | Mapping[str, tuple[str, ...]]] = ()
     modified_field: ClassVar[str] = ""
     modified_label: ClassVar[str] = "Last modified"
@@ -209,6 +211,7 @@ class ModelAdmin[M: Model]:
             self.bulk_actions = (*declared_here, *declared)  # type: ignore[misc]
         self.tab_list: tuple[Tab, ...] = ()  # set by ``normalize`` at registration
         self.fieldset_list: tuple[Fieldset, ...] = ()
+        self.filter_specs: tuple[FilterSpec, ...] = ()  # set by ``validate_config``
 
     def extras(self) -> tuple[Extra, ...]:
         """The form fields that are not columns (``extra_fields`` by default)."""
@@ -512,6 +515,10 @@ class ModelAdmin[M: Model]:
         self._validate_sort_fields(slug)
         self._validate_inlines(slug)
         self._validate_tab_filters()
+        # listfilters imports this module
+        from hinoki.admin.listfilters import resolve_filters  # noqa: PLC0415
+
+        self.filter_specs = resolve_filters(self, slug)
         for fieldset in self.fieldset_list:
             unknown = sorted(set(fieldset.fields) - names - link_ids)
             if unknown:
@@ -571,6 +578,15 @@ class ModelAdmin[M: Model]:
                     f"admin {slug!r}: autocomplete_fields {name!r} target "
                     f"{target.__name__} has no search fields"
                 )
+
+    def validate_filter_targets(
+        self, slug: str, models: Mapping[str, ModelAdmin[Any]]
+    ) -> None:
+        """Every relation filter names a registered model that shows its column."""
+        # listfilters imports this module
+        from hinoki.admin.listfilters import check_targets  # noqa: PLC0415
+
+        check_targets(self, slug, models)
 
     def _validate_tab_filters(self) -> None:
         for tab in self.tab_list:

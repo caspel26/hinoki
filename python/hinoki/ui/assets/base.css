@@ -157,6 +157,9 @@ svg[hidden] { display: none; position: absolute; }
 .hn-search input:focus-visible { outline: none; }
 .hn-search:has(input:focus-visible) { outline: 3px solid var(--hn-focus); outline-offset: 1px; }
 .hn-search .hn-btn { border: 0; background: var(--hn-surface-2); padding: .3rem .7rem; min-height: 0; }
+.hn-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; margin-bottom: .75rem; min-width: 0; }
+.hn-filter { display: flex; flex-direction: column; gap: .2rem; min-width: 0; font-size: .85em; color: var(--hn-muted, inherit); }
+.hn-filter input, .hn-filter select { min-width: 0; max-width: 14rem; padding: .4rem .5rem; }
 
 .hn-scroll { overflow-x: auto; }
 .hn-table { border-collapse: collapse; width: 100%; min-width: 34rem; }

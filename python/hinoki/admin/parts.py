@@ -49,6 +49,20 @@ class Tab:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class Filter:
+    """A list filter on a column, or on a column of a forward relation
+    (``"author__name"``): ``Filter("price", ops=("gte", "lte"))``.
+
+    ``ops`` are the operators a client may use, among ``eq``, ``ne``,
+    ``contains`` (text), ``gt``, ``gte``, ``lt``, ``lte`` (ordered types), ``in``
+    and ``isnull`` (nullable columns); unset, the column's type picks them."""
+
+    field: str
+    ops: tuple[str, ...] = ()
+    label: str = ""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Fieldset:
     """A titled group of form fields; ``collapsed`` renders it closed."""
 
@@ -69,6 +83,7 @@ __all__ = [
     "Event",
     "Extra",
     "Fieldset",
+    "Filter",
     "Link",
     "Refusal",
     "Stat",

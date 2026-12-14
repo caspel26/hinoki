@@ -774,6 +774,7 @@ class Admin:
     def check_autocomplete_fields(self) -> None:
         for slug, entry in self.models.items():
             entry.validate_autocomplete_targets(slug, self.models)
+            entry.validate_filter_targets(slug, self.models)
 
     def check_pages(self) -> None:
         if self.users is not None:
