@@ -238,6 +238,10 @@
               
             
               
+                <li><a class="side__link" href="../migrating-from-fastapi/"><span>Migrate from FastAPI</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../porting-profiles/"><span>Porting profiles</span></a></li>
               
             
@@ -254,7 +258,7 @@
           <h1 id="use-other-libraries">Use other libraries<a class="headerlink" href="#use-other-libraries" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:11:28 UTC">December 14, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -270,7 +274,7 @@
 <h2 id="what-this-costs">What this costs<a class="headerlink" href="#what-this-costs" title="Permanent link">&para;</a></h2>
 <ul>
 <li>A library that expects its own model type does not plug in: a Pydantic-based SDK, a SQLAlchemy extension or a Django app cannot be given a Hinoki <code>Model</code> or <code>Schema</code>.</li>
-<li>There is no adapter from SQLAlchemy, Django or Pydantic models, and no plugin system. A Django and django-ninja API is ported endpoint by endpoint: see <a href="../migrating-from-django-ninja/">migrate from Django and django-ninja</a>. For FastAPI, Django REST framework and Litestar there are <a href="../porting-profiles/">porting profiles</a>.</li>
+<li>There is no adapter from SQLAlchemy, Django or Pydantic models, and no plugin system. A Django and django-ninja API is ported endpoint by endpoint: see <a href="../migrating-from-django-ninja/">migrate from Django and django-ninja</a>. A FastAPI API has its own guide: <a href="../migrating-from-fastapi/">migrate from FastAPI</a>. For Django REST framework and Litestar there are <a href="../porting-profiles/">porting profiles</a>.</li>
 <li>Databases are SQLite, PostgreSQL, MySQL and MariaDB through Hinoki's own drivers; another ORM's connections are not shared with its pool.</li>
 </ul>
 <h2 id="bring-a-library-anyway">Bring a library anyway<a class="headerlink" href="#bring-a-library-anyway" title="Permanent link">&para;</a></h2>
@@ -395,7 +399,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:11:28 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/ecosystem.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
