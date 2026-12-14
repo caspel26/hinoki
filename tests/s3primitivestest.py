@@ -466,3 +466,161 @@ def test_sync_delete_object_standalone_and_handler() -> None:
             res = web.delete("/objects/2.txt")
             assert res.status == 204
         assert "sync/2.txt" not in fake.objects
+
+
+# ---- Change 2: Presigned POST field_casing & content_type_mode ----
+
+
+def test_presign_post_default_title_casing_and_media_type() -> None:
+    storage = S3FileStorage(
+        S3Settings(
+            bucket="photos",
+            endpoint=ENDPOINT,
+            access_key_id=Secret(ACCESS),
+            secret_access_key=Secret(SECRET),
+            session_token=Secret("tok-1"),
+        ),
+        clock=FixedClock,
+    )
+    post = storage.presign_post(
+        "uploads/doc.pdf",
+        content_type="Application/PDF",
+        min_content_length=1,
+        max_content_length=1024,
+        expires=300,
+    )
+    assert set(post.fields) == {
+        "key",
+        "X-Amz-Algorithm",
+        "X-Amz-Credential",
+        "X-Amz-Date",
+        "X-Amz-Security-Token",
+        "Content-Type",
+        "Policy",
+        "X-Amz-Signature",
+    }
+    assert post.fields["Content-Type"] == "application/pdf"
+    policy = verify_sigv4_post_policy(post.fields, casing="title")
+    assert policy["expiration"] == "2026-12-14T12:05:00Z"
+    conditions = policy["conditions"]
+    assert isinstance(conditions, list)
+    assert {"bucket": "photos"} in conditions
+    assert {"key": "uploads/doc.pdf"} in conditions
+    assert {"Content-Type": "application/pdf"} in conditions
+    assert ["content-length-range", 1, 1024] in conditions
+    assert {"x-amz-security-token": "tok-1"} in conditions
+
+
+async def test_presign_post_lower_casing_and_optional_mime() -> None:
+    storage = S3FileStorage(
+        S3Settings(
+            bucket="photos",
+            endpoint=ENDPOINT,
+            access_key_id=Secret(ACCESS),
+            secret_access_key=Secret(SECRET),
+            session_token=Secret("tok-2"),
+        ),
+        clock=FixedClock,
+    )
+    post = await storage.apresign_post(
+        "uploads/no-mime.bin",
+        min_content_length=1,
+        max_content_length=2048,
+        expires=600,
+        field_casing="lower",
+    )
+    assert set(post.fields) == {
+        "key",
+        "x-amz-algorithm",
+        "x-amz-credential",
+        "x-amz-date",
+        "x-amz-security-token",
+        "policy",
+        "x-amz-signature",
+    }
+    assert "Content-Type" not in post.fields
+    policy = verify_sigv4_post_policy(post.fields, casing="lower")
+    assert policy["expiration"] == "2026-12-14T12:10:00Z"
+    conditions = policy["conditions"]
+    assert isinstance(conditions, list)
+    assert {"bucket": "photos"} in conditions
+    assert {"key": "uploads/no-mime.bin"} in conditions
+    assert ["content-length-range", 1, 2048] in conditions
+    assert not any(
+        isinstance(item, dict) and "Content-Type" in item for item in conditions
+    )
+
+
+@pytest.mark.parametrize(
+    "raw_ct",
+    ["Image/PNG", "text/plain; charset=utf-8", "pdf"],
+)
+def test_presign_post_header_content_type_mode_preserves_value(raw_ct: str) -> None:
+    storage = S3FileStorage(
+        S3Settings(
+            bucket="photos",
+            endpoint=ENDPOINT,
+            access_key_id=Secret(ACCESS),
+            secret_access_key=Secret(SECRET),
+        ),
+        clock=FixedClock,
+    )
+    post = storage.presign_post(
+        "uploads/item",
+        content_type=raw_ct,
+        min_content_length=1,
+        max_content_length=512,
+        field_casing="lower",
+        content_type_mode="header",
+    )
+    assert post.fields["Content-Type"] == raw_ct
+    policy = verify_sigv4_post_policy(post.fields, casing="lower")
+    conditions = policy["conditions"]
+    assert isinstance(conditions, list)
+    assert {"Content-Type": raw_ct} in conditions
+
+
+@pytest.mark.parametrize(
+    "bad_ct",
+    [
+        "",
+        "   ",
+        " text/plain ",
+        "a" * 256,
+        "text/plain\r\nx-injected: 1",
+        "text/plain\x00",
+        "application/pdf; name=café",
+    ],
+)
+def test_presign_post_header_mode_rejects_unsafe_values(bad_ct: str) -> None:
+    storage = S3FileStorage(
+        S3Settings(
+            bucket="photos",
+            endpoint=ENDPOINT,
+            access_key_id=Secret(ACCESS),
+            secret_access_key=Secret(SECRET),
+        ),
+        clock=FixedClock,
+    )
+    with pytest.raises(ValueError, match=r"content_type|header value"):
+        storage.presign_post(
+            "uploads/item",
+            content_type=bad_ct,
+            content_type_mode="header",
+        )
+
+
+def test_presign_post_rejects_invalid_mode_options() -> None:
+    storage = S3FileStorage(
+        S3Settings(
+            bucket="photos",
+            endpoint=ENDPOINT,
+            access_key_id=Secret(ACCESS),
+            secret_access_key=Secret(SECRET),
+        ),
+        clock=FixedClock,
+    )
+    with pytest.raises(ValueError, match="field_casing"):
+        storage.presign_post("k", field_casing="upper")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="content_type_mode"):
+        storage.presign_post("k", content_type_mode="raw")  # type: ignore[arg-type]
