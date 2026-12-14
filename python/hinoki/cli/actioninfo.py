@@ -237,6 +237,24 @@ def _user_timing(route: Route) -> str | None:
     return route.access.user_timing
 
 
+def _renderers_origin(route: Route) -> str | None:
+    """Name of the ``API`` class in ``route.owner``'s MRO that provided its
+    inherited ``renderers``, or ``None`` when not inherited from an ``API``."""
+    if "renderers" not in route.inherited or route.owner is None:
+        return None
+    origin: str | None = None
+    for klass in route.owner.__mro__:
+        defaults = getattr(klass, "__action_defaults__", None)
+        if defaults is not None and defaults.renderers == route.renderers:
+            # Keep walking up while a base also has the exact same renderers so
+            # we report the class where they were declared.
+            origin = klass.__name__
+            continue
+        if origin is not None:
+            return origin
+    return origin
+
+
 def action_policy_fields(
     route: Route, decision: LaneDecision | None, binding: Binding | None = None
 ) -> dict[str, Any]:
@@ -257,6 +275,8 @@ def action_policy_fields(
         "tags": list(route.tags),
         "errors": [err.__name__ for err in route.errors],
         "renderer_names": [type(r).__name__ for r in route.renderers],
+        "renderers_inherited": "renderers" in route.inherited,
+        "renderers_from": _renderers_origin(route),
         "check_host": route.check_host,
         "security_headers": route.security_headers,
         "request_id": route.request_id,
@@ -376,12 +396,22 @@ def _append_policy_lines(lines: list[str], info: dict[str, Any]) -> None:
         lines.append(f"  middleware:       {info['middleware_count']}")
 
 
-def render_action_text(info: dict[str, Any]) -> str:
-    """Format ``describe_action_detail`` output as human-readable text."""
+def _renderers_lines(info: dict[str, Any]) -> list[str]:
     renderers = ", ".join(
         f"{name} ({media})"
         for name, media in zip(info["renderer_names"], info["renderers"], strict=True)
     )
+    renderers_line = renderers or "none"
+    if info.get("renderers_inherited"):
+        renderers_line = f"{renderers_line} (inherited)"
+    lines = [f"  renderers:        {renderers_line}"]
+    if info.get("renderers_from"):
+        lines.append(f"  renderers from:   {info['renderers_from']}")
+    return lines
+
+
+def render_action_text(info: dict[str, Any]) -> str:
+    """Format ``describe_action_detail`` output as human-readable text."""
     lines = [
         f"Action {info['method']} {info['path']}  ({info['handler']})",
         f"  status:           {info['status']}",
@@ -397,7 +427,7 @@ def render_action_text(info: dict[str, Any]) -> str:
         [
             f"  tags:             {_csv_or_none(info['tags'])}",
             f"  errors:           {_csv_or_none(info['errors'])}",
-            f"  renderers:        {renderers or 'none'}",
+            *_renderers_lines(info),
             f"  check_host:       {info['check_host']}",
             f"  security_headers: {info['security_headers']}",
             f"  request_id:       {info['request_id']}",
