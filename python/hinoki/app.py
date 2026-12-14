@@ -20,6 +20,7 @@ from hinoki.cache import CacheModule
 from hinoki.core import Router
 from hinoki.db import DatabaseModule
 from hinoki.dberrors import DbErrors, check_db_errors
+from hinoki.docsui import brand as docs_brand_checks
 from hinoki.docsui import check_llms_url
 from hinoki.docsui import pages as docs_pages
 from hinoki.errors import (
@@ -91,6 +92,7 @@ from hinoki.settings import (
     AppSettings,
     CacheSettings,
     DatabaseSettings,
+    DocsBrand,
     DocsSettings,
     EmailSettings,
     ResponseSettings,
@@ -260,6 +262,7 @@ class Hinoki:
         redoc_url: str | Unset | None = UNSET,
         llms_url: str | Unset | None = UNSET,
         openapi_version: Literal["3.1", "3.2"] | None = None,
+        docs_brand: DocsBrand | Unset | None = UNSET,
         rules: RuleSet | None = None,
         enforce_rules: bool = True,
         waivers: str | Path | None = None,
@@ -326,6 +329,7 @@ class Hinoki:
             redoc_url,
             llms_url=llms_url,
             openapi_version=openapi_version,
+            docs_brand=docs_brand,
         )
         self._configure_policy(built_in, rules, enforce_rules, parsers, renderers)
         # An explicit waiver file wins over the project's ``hinoki-rules.toml``.
@@ -485,6 +489,7 @@ class Hinoki:
         *,
         llms_url: str | Unset | None,
         openapi_version: str | None,
+        docs_brand: DocsBrand | Unset | None,
     ) -> None:
         self.title = title if title is not None else docs.title
         self.version = version if version is not None else docs.version
@@ -508,6 +513,10 @@ class Hinoki:
         self.llms_url = docs.llms_url if isinstance(llms_url, Unset) else llms_url
         docs_pages(openapi_url, docs_url, redoc_url)  # fail early on a bad combination
         check_llms_url(self.llms_url, openapi_url, docs_url, redoc_url)
+        # ``None`` disables the brand even when the settings set one.
+        brand = docs.brand if isinstance(docs_brand, Unset) else docs_brand
+        docs_brand_checks.check(brand)
+        self.docs_brand = brand if docs_brand_checks.enabled(brand) else None
 
     def _configure_policy(
         self,
