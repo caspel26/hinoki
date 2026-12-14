@@ -279,7 +279,9 @@ def list_routes(app: Hinoki, args: argparse.Namespace) -> int:
     routes = selected(list(app.routes), args.path, args.method.upper())
     decisions = decisions_of(app) if args.lanes or args.format == "json" else {}
     bindings_by_route = (
-        {id(b.route): b for b in app.bindings} if args.format == "json" else {}
+        {id(b.route): b for b in getattr(app, "bindings", ())}
+        if args.format == "json"
+        else {}
     )
     if args.format == "json":
         print(
