@@ -56,6 +56,11 @@ of routes on the native and Python lanes, including separate counts for native
 CRUD, driven handlers, and driven handlers that start in a task. Run
 `hinoki routes --lanes` to see the decision for each route.
 
+`application.admin_scope` warns when a `Model` exposed with a `RowScope` in
+`crud(...)` is also registered in `hinoki.admin` without a `ModelAdmin.scope`
+or a custom `queryset()` override, so multi-tenant row boundaries are not
+silently omitted in the admin.
+
 Database connectivity and applied migration state are intentionally separate:
 use [`hinoki migrations status`](https://hinoki.caspel.dev/dev/migrations.md) for the live ledger and
 [`hinoki migrations plan --check`](https://hinoki.caspel.dev/dev/migrations.md#check-migration-drift) for

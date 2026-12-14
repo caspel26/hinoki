@@ -74,7 +74,7 @@ entry of `hinoki.toml`.
 
 - `hinoki.jobs.DatabaseJobBackend(table: 'str' = 'hinoki_jobs', database: 'Database | None' = None) -> 'None'`: Database-backed job queue with transactional outbox and ``SKIP LOCKED``. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.DatabaseJobBackend)
 
-- `hinoki.jobs.MemoryJobBackend() -> 'None'`: In-memory job backend for fast unit tests. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.MemoryJobBackend)
+- `hinoki.jobs.MemoryJobBackend(*, max_completed: 'int | None' = None) -> 'None'`: In-memory job backend for fast unit tests. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.MemoryJobBackend)
 
 - `hinoki.jobs.JobsModule(*, backend: 'JobBackend | None' = None, jobs: 'Sequence[type[Job[Any]]]' = ()) -> 'None'`: Provides ``JobBackend`` and ``JobRegistry`` in the worker lifespan. [reference](https://hinoki.caspel.dev/dev/reference/runtime/#hinoki.jobs.JobsModule)
 

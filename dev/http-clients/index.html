@@ -574,7 +574,7 @@
           <h1 id="http-clients">HTTP clients<a class="headerlink" href="#http-clients" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -746,6 +746,15 @@ raise <code>TypeError</code> at runtime before any request is sent.</p>
 <li><strong>Bounded retries</strong>: <code>Retry(attempts=1, on_status=(502, 503, 504),
   methods=("GET", "HEAD", "OPTIONS", "PUT", "DELETE"))</code> uses full-jitter
   exponential backoff in Rust and respects the total request deadline.</li>
+<li><strong>Private-address blocking (SSRF protection)</strong>: <code>allow_private_addresses</code>
+  is <code>False</code> by default. After DNS resolution and before opening the TCP
+  socket (including on every followed redirect hop), <code>HTTPClient</code> rejects
+  loopback (<code>127.0.0.0/8</code>, <code>::1</code>), private (<code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>,
+  <code>192.168.0.0/16</code>, <code>fc00::/7</code>), link-local/metadata (<code>169.254.0.0/16</code>,
+  <code>fe80::/10</code>), CGNAT (<code>100.64.0.0/10</code>), multicast, unspecified, broadcast,
+  and IPv4-mapped IPv6 (<code>::ffff:...</code>) addresses with <code>ClientConnectError</code>.
+  Set <code>allow_private_addresses=True</code> when calling a local or internal
+  service on purpose.</li>
 <li><strong>Secret redaction</strong>: URL userinfo, query strings, and fragments are stripped
   from error messages, <code>repr(...)</code>, and <code>RecordedCall</code> logs; sensitive headers
   (<code>Authorization</code>, <code>Proxy-Authorization</code>, <code>Cookie</code>, <code>Set-Cookie</code>, <code>X-API-Key</code>,
@@ -815,7 +824,7 @@ server for those transport behaviors.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/http-clients.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

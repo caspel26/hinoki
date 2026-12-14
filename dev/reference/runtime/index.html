@@ -3003,7 +3003,7 @@ record its duration on exit.</p>
 
 
 <a href="#hinoki.jobs.MemoryJobBackend" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">MemoryJobBackend</span><span class="p">()</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">MemoryJobBackend</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">max_completed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
@@ -3011,6 +3011,9 @@ record its duration on exit.</p>
 
 
         <p>In-memory job backend for fast unit tests.</p>
+<p>Pass <code>max_completed</code> to bound how many completed (<code>done</code>) job records
+are retained in memory; when exceeded, the oldest completed records are
+evicted.</p>
 
 
 

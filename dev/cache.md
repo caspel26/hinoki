@@ -137,6 +137,19 @@ pool. The database backend needs the `hinoki_cache` table. Apply the SQL at
 `migrations_path() / "0001-initial.sql"` through an explicit reviewed project
 migration; neither import nor lifespan creates a table.
 
+### Purging expired rows from `DatabaseCache`
+
+`DatabaseCache` checks expiration on read, so expired keys never leak stale
+values, but Hinoki does not start an automatic background cleanup task. To keep
+`hinoki_cache` bounded over time, schedule `await cache.purge_expired()` (or
+its blocking twin `cache.purge_expired()`) from a periodic cron job, a
+management script, or a recurring background job:
+
+<!-- doctest: skip reason="fragment: cache is bound to a worker Database" -->
+```python
+deleted = await cache.purge_expired()
+```
+
 ## Configure the cache from settings
 
 Declare a `cache: settings.CacheSettings` field and Hinoki installs `CacheModule` for you, like the database module. With nothing set it is a `MemoryCache`:

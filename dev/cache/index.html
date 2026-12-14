@@ -574,8 +574,8 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>15 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></span>
+            <span>16 min read</span>
           </p>
           
         </header>
@@ -719,6 +719,15 @@ requires the application's <code>DatabaseModule</code> and uses that worker's co
 pool. The database backend needs the <code>hinoki_cache</code> table. Apply the SQL at
 <code>migrations_path() / "0001-initial.sql"</code> through an explicit reviewed project
 migration; neither import nor lifespan creates a table.</p>
+<h3 id="purging-expired-rows-from-databasecache">Purging expired rows from <code>DatabaseCache</code><a class="headerlink" href="#purging-expired-rows-from-databasecache" title="Permanent link">&para;</a></h3>
+<p><code>DatabaseCache</code> checks expiration on read, so expired keys never leak stale
+values, but Hinoki does not start an automatic background cleanup task. To keep
+<code>hinoki_cache</code> bounded over time, schedule <code>await cache.purge_expired()</code> (or
+its blocking twin <code>cache.purge_expired()</code>) from a periodic cron job, a
+management script, or a recurring background job:</p>
+<!-- doctest: skip reason="fragment: cache is bound to a worker Database" -->
+<div class="language-python highlight"><pre><span></span><code><span class="n">deleted</span> <span class="o">=</span> <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">purge_expired</span><span class="p">()</span>
+</code></pre></div>
 <h2 id="configure-the-cache-from-settings">Configure the cache from settings<a class="headerlink" href="#configure-the-cache-from-settings" title="Permanent link">&para;</a></h2>
 <p>Declare a <code>cache: settings.CacheSettings</code> field and Hinoki installs <code>CacheModule</code> for you, like the database module. With nothing set it is a <code>MemoryCache</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/settings.py</span>
@@ -1015,7 +1024,9 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#per-namespace-and-per-call-value-size-bounds">Per-namespace and per-call value size bounds</a></li><li><a href="#backends-and-ownership">Backends and ownership</a></li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#update-a-value-without-losing-a-concurrent-write">Update a value without losing a concurrent write</a></li><li><a href="#publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a>
+            <ul><li><a href="#per-namespace-and-per-call-value-size-bounds">Per-namespace and per-call value size bounds</a></li><li><a href="#backends-and-ownership">Backends and ownership</a>
+            <ul><li><a href="#purging-expired-rows-from-databasecache">Purging expired rows from DatabaseCache</a></li></ul>
+          </li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#update-a-value-without-losing-a-concurrent-write">Update a value without losing a concurrent write</a></li><li><a href="#publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a>
             <ul><li><a href="#using-records">Using records</a></li></ul>
           </li><li><a href="#failures">Failures</a></li></ul>
           
@@ -1023,7 +1034,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

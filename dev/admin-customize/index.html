@@ -574,7 +574,7 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></span>
             <span>60 min read</span>
           </p>
           
@@ -747,7 +747,7 @@ purging is hidden and refused unless the model admin opts in with
         <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">row</span><span class="p">,</span> <span class="n">principal</span><span class="p">)</span>
 </code></pre></div>
 <ul>
-<li><code>queryset(principal)</code> decides which rows a caller sees; counts and pages come from it. <code>can(principal, "view", row)</code> then trims the fetched page, so a page may hold fewer rows than <code>per_page</code>.</li>
+<li><code>scope = RowScope.by(...)</code> (or <code>by_claim</code> / <code>by_caller</code>) applies a declarative <code>RowScope</code> automatically in <code>queryset(principal)</code> and enforces it in <code>can(principal, action, row)</code> (including item actions). <code>queryset(principal)</code> decides which rows a caller sees; counts and pages come from it. <code>can(principal, "view", row)</code> then trims the fetched page, so a page may hold fewer rows than <code>per_page</code>.</li>
 <li>The default save applies that queryset to the database update, including on models with save hooks. For example, a queryset filtered by <code>owner_id=principal.id</code> confines updates to rows still owned by that caller when the write runs.</li>
 <li><code>save(values, principal, row=None)</code> and <code>remove(row, principal)</code> are the only places that write; run a domain operation there instead of a raw write. <code>Refusal</code> raised in either rolls the write back and shows its message.</li>
 <li><code>stats(principal)</code> and <code>dashboard_stats(principal, request)</code> return the dashboard <code>Stat</code>s for the model (<code>dashboard_stats</code> defaults to <code>await self.stats(principal)</code> so existing <code>stats(principal)</code> overrides continue to work).</li>
@@ -2132,7 +2132,7 @@ neither counts a row the caller may not see:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

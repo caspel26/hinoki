@@ -574,8 +574,8 @@
           <h1 id="persistent-jobs-and-transactional-outbox">Persistent jobs and transactional outbox<a class="headerlink" href="#persistent-jobs-and-transactional-outbox" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>1 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></span>
+            <span>2 min read</span>
           </p>
           
         </header>
@@ -620,7 +620,8 @@ delayed <code>available_at</code> scheduling, exponential backoff retries, stale
 reclamation and a <code>"dead"</code> dead-letter state after <code>max_attempts</code>.</p>
 <h2 id="testing-with-an-in-memory-queue">Testing with an in-memory queue<a class="headerlink" href="#testing-with-an-in-memory-queue" title="Permanent link">&para;</a></h2>
 <p>Pass <code>backend=MemoryJobBackend()</code> to <code>JobsModule</code> for tests that do not need a
-database. When several requested queues have ready jobs, the backend claims the
+database, or <code>MemoryJobBackend(max_completed=N)</code> to evict the oldest completed
+records once more than <code>N</code> are retained in memory. When several requested queues have ready jobs, the backend claims the
 highest-priority job first. It breaks ties by earliest availability, then by job
 ID.</p>
 <!-- doctest: skip reason="fragment: SendInvoiceEmail is defined outside this block" -->
@@ -663,7 +664,7 @@ each job's <code>timeout</code>, and drains in-flight jobs gracefully on <code>S
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/jobs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

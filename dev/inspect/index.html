@@ -574,8 +574,8 @@
           <h1 id="inspect-an-application">Inspect an application<a class="headerlink" href="#inspect-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></span>
-            <span>15 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></span>
+            <span>16 min read</span>
           </p>
           
         </header>
@@ -625,6 +625,10 @@ example, <code>hinoki doctor --format json</code> reports an <code>ok</code> che
 of routes on the native and Python lanes, including separate counts for native
 CRUD, driven handlers, and driven handlers that start in a task. Run
 <code>hinoki routes --lanes</code> to see the decision for each route.</p>
+<p><code>application.admin_scope</code> warns when a <code>Model</code> exposed with a <code>RowScope</code> in
+<code>crud(...)</code> is also registered in <code>hinoki.admin</code> without a <code>ModelAdmin.scope</code>
+or a custom <code>queryset()</code> override, so multi-tenant row boundaries are not
+silently omitted in the admin.</p>
 <p>Database connectivity and applied migration state are intentionally separate:
 use <a href="../migrations/"><code>hinoki migrations status</code></a> for the live ledger and
 <a href="../migrations/#check-migration-drift"><code>hinoki migrations plan --check</code></a> for
@@ -1003,7 +1007,7 @@ values with no printable default (secrets, unset values). See
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/inspect.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
