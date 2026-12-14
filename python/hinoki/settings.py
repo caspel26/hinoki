@@ -1026,6 +1026,42 @@ class LoggingSettings(Settings):
             logging.config.dictConfig(custom)
 
 
+class DocsContact(Settings):
+    """``info.contact`` of the OpenAPI document."""
+
+    name: str | None = None
+    url: str | None = None
+    email: str | None = None
+
+
+class DocsLicense(Settings):
+    """``info.license``: a ``name`` and, at most, one of ``identifier`` or ``url``."""
+
+    name: str | None = None
+    identifier: str | None = None
+    url: str | None = None
+
+
+class DocsBrand(Settings):
+    """Branding of the OpenAPI document and the bundled viewers (``docs.brand.*``).
+
+    Every field is optional and a brand with none set changes nothing. ``logo``,
+    ``favicon`` and ``css`` are paths of the same site (``/static/logo.svg``),
+    never another origin. See ``docs/openapi.md``."""
+
+    title: str | None = None
+    logo: str | None = None
+    logo_background: str | None = None
+    favicon: str | None = None
+    accent_color: str | None = None
+    font_family: str | None = None
+    css: str | None = None
+    footer: str | None = None
+    description_markdown: str | None = None
+    contact: DocsContact = dataclasses.field(default_factory=DocsContact)
+    license: DocsLicense = dataclasses.field(default_factory=DocsLicense)
+
+
 class DocsSettings(Settings):
     title: str = "Hinoki API"
     version: str = "0.1.0"
@@ -1034,6 +1070,7 @@ class DocsSettings(Settings):
     redoc_url: str | None = None
     llms_url: str | None = None
     openapi_version: Literal["3.1", "3.2"] = "3.2"
+    brand: DocsBrand = dataclasses.field(default_factory=DocsBrand)
 
 
 class DatabaseEngine(StrEnum):

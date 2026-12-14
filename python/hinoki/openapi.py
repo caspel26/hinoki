@@ -15,6 +15,7 @@ from decimal import Decimal
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
 
+from hinoki.docsui.brand import apply_info as apply_brand
 from hinoki.errors import MAX_RETRY_AFTER, APIError, RegistrationError, TooManyRequests
 from hinoki.fieldtypes import NULL_MEMBERS, FieldType, is_union, python_only_fields
 from hinoki.filters import (
@@ -253,6 +254,7 @@ class OpenAPIBuilder:
             "info": {"title": self.title, "version": self.version},
             "paths": paths,
         }
+        apply_brand(document["info"], self.app.docs_brand)
         if self.app.tag_metadata:
             document["tags"] = tag_objects(
                 self.app.tag_metadata, spec_version=self.spec_version
