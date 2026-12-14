@@ -7,7 +7,7 @@ import hashlib
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime, tzinfo
 from typing import Self
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -456,7 +456,9 @@ def test_presign_all_methods_post_and_dualstack() -> None:
         response_content_disposition='attachment; filename="x.txt"',
         response_content_type="text/plain",
     )
-    assert "my-bucket.s3.dualstack.eu-west-1.amazonaws.com" in get.url
+    assert (
+        urlsplit(get.url).hostname == "my-bucket.s3.dualstack.eu-west-1.amazonaws.com"
+    )
     assert "response-content-disposition=" in get.url
     assert "response-content-type=" in get.url
 
