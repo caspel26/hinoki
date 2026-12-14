@@ -584,6 +584,7 @@
 <li><strong><code>TenantMixin</code></strong>: <code>OwnedMixin</code> over the <code>tenant</code> claim and <code>tenant_id</code> column, with <code>owner_column</code> and <code>owner_claim</code> to redeclare; the same row scope for read, write and delete.</li>
 <li><strong><code>AuditMixin</code></strong>: <code>audit(event)</code> runs inside the write's transaction and rolls it back on failure, <code>audit_after_commit(event)</code> runs after the commit; <code>hinoki doctor --action</code> shows which class supplies each.</li>
 <li><strong>Field selection</strong>: <code>crud(fields=True)</code> (or a tuple of names) lets the list and the detail take <code>?fields=id,title</code>; the allowlist is the public schema, any other name is a <code>422</code> without echoing it, and OpenAPI declares the <code>fields</code> parameter. Selecting fields runs on the Python lane.</li>
+<li><strong>Domain actions</strong>: <code>scoped_rows(principal)</code> and <code>scoped_row(item_id, principal)</code> give a handwritten action of a <code>@crud</code> class the generated detail's <code>get_queryset</code> and row scope, so the action keeps the same <code>404</code> and writes inside the boundary.</li>
 </ul>
 <h4>📦 Installation and applications</h4>
 <ul>
