@@ -22,6 +22,8 @@ description: API reference for the optional admin.
 
 ::: hinoki.admin.Tab
 
+::: hinoki.admin.Filter
+
 ::: hinoki.admin.Fieldset
 
 ::: hinoki.admin.Extra
