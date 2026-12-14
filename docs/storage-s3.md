@@ -114,6 +114,53 @@ IMDSv2 and STS require `start()` or `apresign_*`).
   dedicated background loop thread owned by the storage). Calling a blocking twin
   on a running event loop raises `RuntimeError`.
 
+### Examples
+
+A plain script, sync, with credentials from the environment and a prefix so
+every object stays under `reports/`:
+
+<!-- doctest: skip reason="needs a reachable S3 bucket" -->
+```python
+from hinoki.s3 import S3FileStorage, S3Settings
+
+settings = S3Settings(bucket="media", region="eu-west-1", prefix="reports/")
+
+with S3FileStorage(settings) as storage:
+    with open("big-export.csv", "rb") as source:
+        saved = storage.save_stream(source, content_type="text/csv")
+    print(saved.key, saved.size)
+
+    for obj in storage.list_objects(prefix="2026/"):
+        print(obj.key, obj.size)
+
+    storage.copy_object(saved.key, "archive/export.csv")
+    storage.delete_objects([saved.key])
+```
+
+The same calls exist as `async` methods inside a handler or an
+`async with S3FileStorage(...)` block:
+
+<!-- doctest: skip reason="needs a reachable S3 bucket" -->
+```python
+async with S3FileStorage(settings) as storage:
+    saved = await storage.asave_stream(chunks())  # async iterator of bytes
+    meta = await storage.ahead_object(saved.key)
+    async for obj in storage.alist_objects(delimiter="/"):
+        ...
+```
+
+Against MinIO, point `endpoint` at it and use static keys:
+
+<!-- doctest: skip reason="needs a running MinIO" -->
+```python
+settings = S3Settings(
+    bucket="media",
+    endpoint="http://127.0.0.1:9000",
+    access_key_id="minioadmin",
+    secret_access_key="minioadmin",
+)
+```
+
 ## Presigned URLs and POST
 
 `presign_get` (with optional `response_content_disposition` and `response_content_type`), `presign_put`, `presign_head`, `presign_delete` and `presign_post` (returning `PresignedPost` with a base64 policy, signature and `content-length-range` conditions) are S3-specific methods, so handlers that use them inject `storage: S3FileStorage` (which `FileStorageModule` provides alongside `FileStorage`):
@@ -137,7 +184,15 @@ def create_download_url(key: str, storage: S3FileStorage) -> dict[str, str]:
     return {"url": download.url}
 ```
 
-Both are computed locally and make no request. `expires` is in seconds, defaults
+A browser form upload uses `presign_post`:
+
+<!-- doctest: skip reason="fragment: storage is created at startup" -->
+```python
+post = storage.presign_post(content_type="image/png", max_content_length=2_000_000, expires=300)
+# post.url is the form action; send post.fields plus the file as multipart/form-data
+```
+
+Presigning is computed locally and makes no request. `expires` is in seconds, defaults
 to `presign_default_seconds` and must not exceed `presign_max_seconds`
 (`ValueError` otherwise). `presign_put` generates a key unless you pass one;
 with `content_type` (which must be a valid media type, or `ValueError` is
