@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import html as html_mod
-import multiprocessing
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -264,30 +265,36 @@ def test_limits_evict_the_oldest(tmp_path: Path) -> None:
         store.stage("alice", "run", "/admin/run", None, upload(b"x" * 11))
 
 
-def _claim_in_process(root: str, stage_id: str, queue: Any) -> None:
-    store = SharedActionStageStore(root)
-    queue.put(store.consume(**claim_args(stage_id)) is not None)
+CLAIM_SCRIPT = """
+import sys
+from hinoki.admin.staging import SharedActionStageStore
+
+root, stage_id = sys.argv[1:3]
+claimed = SharedActionStageStore(root).consume(
+    stage_id=stage_id,
+    subject="alice",
+    action_key="run",
+    concrete_path="/admin/run",
+)
+print(claimed is not None)
+"""
 
 
 def test_separate_processes_claim_a_stage_once(tmp_path: Path) -> None:
-    store = SharedActionStageStore(tmp_path / "s")
-    context = multiprocessing.get_context("spawn")
+    root = str(tmp_path / "s")
+    store = SharedActionStageStore(root)
     for _ in range(5):
         entry = store.stage("alice", "run", "/admin/run", None, upload(b"data"))
-        queue = context.Queue()
         procs = [
-            context.Process(
-                target=_claim_in_process,
-                args=(str(tmp_path / "s"), entry.stage_id, queue),
+            subprocess.Popen(
+                [sys.executable, "-c", CLAIM_SCRIPT, root, entry.stage_id],
+                stdout=subprocess.PIPE,
+                text=True,
             )
             for _ in range(4)
         ]
-        for proc in procs:
-            proc.start()
-        wins = [queue.get(timeout=30) for _ in procs]
-        for proc in procs:
-            proc.join(30)
-        assert wins.count(True) == 1
+        wins = [proc.communicate(timeout=60)[0].strip() for proc in procs]
+        assert wins.count("True") == 1
 
 
 def test_outcome_store_is_bound_to_the_account_and_expires(tmp_path: Path) -> None:
