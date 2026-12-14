@@ -65,6 +65,12 @@ class StoredFileNotFound(StorageError):
     message = "The stored file was not found."
 
 
+class StorageAccessDenied(StorageError):
+    status = 500
+    code = "storage_access_denied"
+    message = "File storage refused access."
+
+
 class StorageUnavailable(StorageError):
     status = 503
     code = "storage_unavailable"
@@ -84,6 +90,12 @@ class StoredFile:
 
 class FileStorage(Resource):
     """Backend contract for storing opaque file keys and bounded byte values."""
+
+    async def start(self) -> None:
+        """Open what the backend owns; called once per worker by the module."""
+
+    async def close(self) -> None:
+        """Release what ``start`` opened."""
 
     async def asave(
         self,
@@ -609,16 +621,14 @@ class FileStorageModule(Module):
 
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
-        if isinstance(self.storage, LocalFileStorage):
-            await self.storage.start()
+        await self.storage.start()
         try:
             ctx.provide(FileStorage, self.storage)
             if type(self.storage) is not FileStorage:
                 ctx.provide(type(self.storage), self.storage)
             yield
         finally:
-            if isinstance(self.storage, LocalFileStorage):
-                await self.storage.close()
+            await self.storage.close()
 
 
 __all__ = [
@@ -630,6 +640,7 @@ __all__ = [
     "InvalidStorageKey",
     "LocalFileStorage",
     "MemoryFileStorage",
+    "StorageAccessDenied",
     "StorageError",
     "StorageQuotaExceeded",
     "StorageUnavailable",

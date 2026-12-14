@@ -33,6 +33,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Requests and responses](endpoints.md): what an action receives (path, query, body, forms, XML, files) and how its result is checked.
 - [Idempotent requests](idempotency.md): declarative `Idempotency-Key` validation, payload fingerprinting, concurrency control and replay across database, cache and memory stores.
 - [Store uploaded files](storage.md): bounded memory or local-disk storage with opaque keys and streamed downloads.
+- [Store files in S3](storage-s3.md): the S3-compatible backend (AWS S3, MinIO) with typed settings, bounded ranged streaming and presigned URLs.
 - [Generate CRUD routes](crud.md): list, retrieve and write actions from a model, with access and ownership rules.
 - [Errors](errors.md): malformed requests, authentication failures and declared application errors.
 - [Stream a response](streaming.md): `Stream`, `EventStream` and `File` answers sent while they are produced, on Kiso and Granian.

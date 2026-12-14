@@ -85,11 +85,14 @@ writable directory, uses unique generated keys and atomically replaces a
 temporary file. Directories use mode `0700` and files use `0600`. The uploaded
 filename is metadata and is never used as a filesystem path.
 
+`S3FileStorage` is a third backend for AWS S3 and MinIO; see
+[Store files in S3](storage-s3.md).
+
 ## Errors and access control
 
 The public errors are `FileTooLarge` (413), `StorageQuotaExceeded` (507),
-`InvalidStorageKey` (400), `StoredFileNotFound` (404) and
-`StorageUnavailable` (503). A malformed key or filesystem failure does not
+`InvalidStorageKey` (400), `StoredFileNotFound` (404),
+`StorageUnavailable` (503) and, for S3, `StorageAccessDenied` (500). A malformed key or filesystem failure does not
 include a raw path in its public message. A missing `FileStorageModule` fails
 startup before a route that requests `FileStorage` becomes available.
 

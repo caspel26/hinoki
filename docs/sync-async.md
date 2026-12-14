@@ -60,7 +60,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | Atomic blocks | `async with db.atomic():`, `@db.atomic` on `async def` | `with db.atomic():`, `@db.atomic` on `def` | Sync forms raise `RuntimeError` on the loop ([transactions](transactions.md#atomic-blocks-and-functions-in-application-code)) |
 | `Schema`, `Request`, `Response`, parsers, renderers | plain code | same | No I/O |
 | Cache (`Cache`, `MemoryCache`, `DatabaseCache`) | `aget`, `aset`, `adelete`, `aget_bytes`, `aset_bytes`, `aget_schema`, `aset_schema`, `aget_or_set` | `get`, `set`, `delete`, `get_bytes`, `set_bytes` (or `run_sync(...)` for the async-only methods) | `aget_schema`, `aset_schema`, and `aget_or_set` have no blocking twin; the database backend's sync calls work where sync model calls do |
-| File storage (`MemoryFileStorage`, `LocalFileStorage`) | `asave`, `aread`, `aexists`, `adelete` | `save`, `read`, `exists`, `delete` | `open_response` is async only; `LocalFileStorage` sync calls run in the caller's thread |
+| File storage (`MemoryFileStorage`, `LocalFileStorage`, `S3FileStorage`) | `asave`, `aread`, `aexists`, `adelete` | `save`, `read`, `exists`, `delete` | `open_response` (and `S3FileStorage.astream`) are async only; `LocalFileStorage` sync calls run in the caller's thread; `S3FileStorage` sync calls work in `def` handlers, `app.blocking()` and `with S3FileStorage(...) as storage:` |
 | Rate limit (`RateLimit`) | `adecide`, `acheck` | `decide`, `check` | A custom `RateLimitPolicy.check` may be `def` or `async def` |
 | Password hashing | `await hasher.ahash/averify` | `hash`, `verify` | Async calls use their own bounded pool |
 | Error handlers (`app.error_handler`) | `async def` | `def` | Run on the loop: no blocking calls |
