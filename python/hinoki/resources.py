@@ -642,6 +642,12 @@ class OwnedMixin(API):
     owner_claim: ClassVar[str | None] = None
     owner_key: ClassVar[UserAttr | Callable[[Any], Any] | None] = None
 
+    if typing.TYPE_CHECKING:
+        # supplied by the generated CRUD class; declared for type checkers
+        async def scoped_rows(self, principal: Any = None) -> QuerySet[Any]: ...
+
+        async def scoped_row(self, item_id: Any, principal: Any = None) -> Any: ...
+
     @classmethod
     def owner_scope(cls, model: type[Model]) -> RowScope[Any, Any]:
         column = getattr(cls, "owner_column", None)
@@ -2294,6 +2300,25 @@ class CrudBase(API):
 
     async def apply_removal(self, scoped: QuerySet[Any]) -> bool:
         return bool(await scoped.adelete())
+
+    async def scoped_rows(self, principal: Any = None) -> Any:
+        """The rows a handwritten action may touch: ``get_queryset`` narrowed by
+        the row scope, like the generated detail. Pass it to
+        ``row.aupdate_within(rows, ...)`` to write inside the same boundary."""
+        return _scoped_query(
+            self,
+            await self.call_hook("get_queryset", principal),
+            principal,
+            hook="get_queryset",
+        )
+
+    async def scoped_row(self, item_id: Any, principal: Any = None) -> Any:
+        """One row of ``scoped_rows``; a missing id and another owner's row are
+        the same 404."""
+        rows = await self.scoped_rows(principal)
+        return await rows.filter(
+            **{self.resource.model.__primary_key__: item_id}
+        ).aget()
 
     async def call_hook(self, name: str, *arguments: Any) -> Any:
         """Run overrides as async, or on the bounded executor when sync."""
