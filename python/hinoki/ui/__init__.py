@@ -21,7 +21,7 @@ from hinoki.ui.page import Page, PageRenderer
 from hinoki.ui.parts import Avatar, Badge, Link, Stat, Tone
 from hinoki.ui.templates import TemplateError
 from hinoki.ui.themes import THEMES, Theme
-from hinoki.ui.uses import Use, use
+from hinoki.ui.uses import Use, check_uses, use
 
 __all__ = [
     "THEMES",
@@ -46,6 +46,7 @@ __all__ = [
     "Theme",
     "Tone",
     "Use",
+    "check_uses",
     "fields",
     "use",
 ]

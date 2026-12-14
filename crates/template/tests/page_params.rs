@@ -220,3 +220,23 @@ fn every_shadowing_loop_is_reported() {
     let codes: Vec<_> = error.problems.iter().map(|issue| issue.code).collect();
     assert_eq!(codes, [Code::ShadowedName, Code::ShadowedName]);
 }
+
+#[test]
+fn is_none_and_is_not_none_guard_non_none_branches() {
+    assert_eq!(
+        params("{% if val is none %}—{% else %}{{ val }}{% endif %}"),
+        ["val?"]
+    );
+    assert_eq!(
+        params("{% if val is not none %}{{ val }}{% else %}—{% endif %}"),
+        ["val?"]
+    );
+    assert_eq!(
+        params("{% if val is none %}{{ val }}{% else %}ok{% endif %}"),
+        ["val"]
+    );
+    assert_eq!(
+        params("{% if val is not none %}ok{% else %}{{ val }}{% endif %}"),
+        ["val"]
+    );
+}

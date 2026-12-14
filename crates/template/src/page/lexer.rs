@@ -58,9 +58,17 @@ const TAG_WORDS: [&str; 11] = [
     "endsection",
 ];
 
-/// The test of an `if` or `elif`: a path, or `not` and a path.
+/// How an `if` or `elif` tests its path: truthiness or `is none`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestKind {
+    Truthy,
+    IsNone,
+}
+
+/// The test of an `if` or `elif`: a path, `not` and a path, or `path is [not] none`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Test {
+    pub kind: TestKind,
     pub negated: bool,
     pub path: Path,
 }
@@ -191,14 +199,17 @@ pub(crate) fn read_path(text: &str, written: &str) -> Result<Path, (Code, String
 }
 
 fn parse_test(words: &[&str], written: &str) -> Result<Test, (Code, String)> {
-    let (negated, path) = match words {
-        ["not", path] => (true, *path),
-        [path] if *path != "not" => (false, *path),
+    let (kind, negated, path) = match words {
+        ["not", path] => (TestKind::Truthy, true, *path),
+        [path] if *path != "not" => (TestKind::Truthy, false, *path),
+        [path, "is", "none"] => (TestKind::IsNone, false, *path),
+        [path, "is", "not", "none"] => (TestKind::IsNone, true, *path),
         _ => {
             return Err((
                 Code::Syntax,
                 format!(
-                    "{written}: a test is a path or not and a path, such as {{% if user.name %}}; \
+                    "{written}: a test is a path, not and a path, or a path with is none / \
+                     is not none, such as {{% if user.name %}} or {{% if count is none %}}; \
                      there are no comparisons"
                 ),
             ))
@@ -211,7 +222,11 @@ fn parse_test(words: &[&str], written: &str) -> Result<Test, (Code, String)> {
             format!("{written}: loop.index is never false; test loop.first or loop.last"),
         ));
     }
-    Ok(Test { negated, path })
+    Ok(Test {
+        kind,
+        negated,
+        path,
+    })
 }
 
 fn parse_var(word: &str, written: &str) -> Result<String, (Code, String)> {

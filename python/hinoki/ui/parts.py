@@ -5,8 +5,9 @@ from __future__ import annotations
 import dataclasses
 import enum
 import re
+from collections.abc import Mapping
 
-from hinoki.ui.blocks import Block
+from hinoki.ui.blocks import EMPTY_ATTRS, Block, validate_attrs, validate_css_class
 
 
 class Tone(enum.StrEnum):
@@ -21,8 +22,10 @@ class Tone(enum.StrEnum):
 
 
 TONES = tuple(tone.value for tone in Tone)
-# A link that is rendered: a same-site path or an http(s) address.
-SAFE_HREF = re.compile(r"(?:/(?![/\\])|https?://)[^\x00-\x20\x7f]*")
+# A link that is rendered: a same-site path, http(s), mailto or tel address.
+SAFE_HREF = re.compile(
+    r"(?:(?:/(?![/\\])|https?://)[^\x00-\x20\x7f]*|(?:mailto:|tel:)[^\x00-\x20\x7f]+)"
+)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -59,8 +62,15 @@ class Stat:
 class Link(Block):
     """A link: a block of its own on a page or in a section, a table cell or a
     detail value, or an extra admin sidebar link (``icon`` is used there). An
-    address that is not a same-site path or ``http(s)`` is shown as text."""
+    address that is not a same-site path, ``http(s)``, ``mailto:`` or ``tel:``
+    is shown as text."""
 
     label: str
     href: str
     icon: str = "settings"
+    css_class: str = dataclasses.field(default="", kw_only=True)
+    attrs: Mapping[str, str] = dataclasses.field(default=EMPTY_ATTRS, kw_only=True)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "css_class", validate_css_class(self.css_class))
+        object.__setattr__(self, "attrs", validate_attrs(self.attrs))

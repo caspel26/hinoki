@@ -5,16 +5,53 @@ rendered; a block never carries HTML."""
 from __future__ import annotations
 
 import dataclasses
+import re
 import types
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 if TYPE_CHECKING:  # parts.Link is a Block: a runtime import would be circular
     from hinoki.ui.parts import Stat
 
 NOTICE_KINDS = ("info", "ok", "error")
+CSS_CLASS = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*(?:\s+[A-Za-z_][A-Za-z0-9_-]*)*")
+SAFE_ATTR = re.compile(r"(?:id|role|title|lang|dir|tabindex|(?:data|aria)-[a-z0-9-]+)")
+EMPTY_ATTRS: Mapping[str, str] = types.MappingProxyType({})
 
 type Cell = Any
+
+
+def validate_css_class(value: str) -> str:
+    """Validate a whitespace-separated CSS class list; empty is allowed."""
+    if not isinstance(value, str):
+        raise TypeError(f"css_class must be a str, not {type(value).__name__}")
+    stripped = " ".join(value.split())
+    if stripped and not CSS_CLASS.fullmatch(stripped):
+        raise ValueError(
+            f"css_class: {value!r} is not a valid CSS class list "
+            "(letters, digits, '-' and '_' separated by spaces)"
+        )
+    return stripped
+
+
+def validate_attrs(attrs: Mapping[str, str] | None) -> Mapping[str, str]:
+    """Validate safe HTML attributes (id, role, title, lang, dir, tabindex,
+    data-*, aria-*); event handlers, style and URL attributes are refused."""
+    if not attrs:
+        return EMPTY_ATTRS
+    if not isinstance(attrs, Mapping):
+        raise TypeError(f"attrs must be a mapping, not {type(attrs).__name__}")
+    clean: dict[str, str] = {}
+    for key, val in attrs.items():
+        if not isinstance(key, str) or not SAFE_ATTR.fullmatch(key):
+            raise ValueError(
+                f"attrs: {key!r} is not an allowed HTML attribute "
+                "(allowed: id, role, title, lang, dir, tabindex, data-*, aria-*)"
+            )
+        if not isinstance(val, str):
+            raise TypeError(f"attrs[{key!r}] must be a str, not {type(val).__name__}")
+        clean[key] = val
+    return types.MappingProxyType(clean)
 
 
 class Block:
@@ -37,6 +74,12 @@ class Text(Block):
     """A paragraph."""
 
     text: str
+    css_class: str = dataclasses.field(default="", kw_only=True)
+    attrs: Mapping[str, str] = dataclasses.field(default=EMPTY_ATTRS, kw_only=True)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "css_class", validate_css_class(self.css_class))
+        object.__setattr__(self, "attrs", validate_attrs(self.attrs))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -45,12 +88,16 @@ class Notice(Block):
 
     text: str
     kind: str = "info"
+    css_class: str = dataclasses.field(default="", kw_only=True)
+    attrs: Mapping[str, str] = dataclasses.field(default=EMPTY_ATTRS, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.kind not in NOTICE_KINDS:
             raise ValueError(
                 f"Notice kind must be one of {NOTICE_KINDS}, not {self.kind!r}"
             )
+        object.__setattr__(self, "css_class", validate_css_class(self.css_class))
+        object.__setattr__(self, "attrs", validate_attrs(self.attrs))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -64,6 +111,8 @@ class Table(Block):
     rows: Sequence[Sequence[Cell]]
     empty: str = "Nothing to show."
     caption: str = ""
+    css_class: str = dataclasses.field(default="", kw_only=True)
+    attrs: Mapping[str, str] = dataclasses.field(default=EMPTY_ATTRS, kw_only=True)
 
     def __post_init__(self) -> None:
         rows = tuple(tuple(row) for row in self.rows)
@@ -74,6 +123,8 @@ class Table(Block):
                 )
         object.__setattr__(self, "columns", tuple(self.columns))
         object.__setattr__(self, "rows", rows)
+        object.__setattr__(self, "css_class", validate_css_class(self.css_class))
+        object.__setattr__(self, "attrs", validate_attrs(self.attrs))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -85,6 +136,8 @@ class Details(Block):
 
     fields: Mapping[str, Cell]
     empty: str = "Nothing to show."
+    css_class: str = dataclasses.field(default="", kw_only=True)
+    attrs: Mapping[str, str] = dataclasses.field(default=EMPTY_ATTRS, kw_only=True)
 
     def __post_init__(self) -> None:
         fields = dict(self.fields)
@@ -94,28 +147,50 @@ class Details(Block):
                     f"a Details label must be text, not {type(label).__name__}"
                 )
         object.__setattr__(self, "fields", types.MappingProxyType(fields))
+        object.__setattr__(self, "css_class", validate_css_class(self.css_class))
+        object.__setattr__(self, "attrs", validate_attrs(self.attrs))
 
 
 class Stats(Block):
     """A row of stat cards."""
 
-    __slots__ = ("stats",)
+    __slots__ = ("attrs", "css_class", "stats")
 
-    def __init__(self, *stats: Stat) -> None:
+    def __init__(
+        self,
+        *stats: Stat,
+        css_class: str = "",
+        attrs: Mapping[str, str] | None = None,
+    ) -> None:
         self.stats = stats
+        self.css_class = validate_css_class(css_class)
+        self.attrs = validate_attrs(attrs)
 
 
 class Section(Block):
-    """A titled card holding other blocks; sections do not nest."""
+    """A titled card holding other blocks; sections do not nest. ``None`` and
+    ``False`` arguments are skipped for compact conditional blocks."""
 
-    __slots__ = ("blocks", "title")
+    __slots__ = ("attrs", "blocks", "css_class", "title")
 
-    def __init__(self, title: str, *blocks: Block) -> None:
+    def __init__(
+        self,
+        title: str,
+        *blocks: Block | Literal[False] | None,
+        css_class: str = "",
+        attrs: Mapping[str, str] | None = None,
+    ) -> None:
+        kept: list[Block] = []
         for block in blocks:
+            if block is None or block is False:
+                continue
             if isinstance(block, Section):
                 raise TypeError("a Section cannot contain a Section")
+            kept.append(block)
         self.title = title
-        self.blocks = blocks
+        self.blocks = tuple(kept)
+        self.css_class = validate_css_class(css_class)
+        self.attrs = validate_attrs(attrs)
 
 
 __all__ = [

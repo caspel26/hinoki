@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::Pos;
 use crate::page::error::{Code, Issue, Issues};
+use crate::page::lexer::TestKind;
 use crate::page::parser::{Attr, Body, Branch, Given, Node, Read, Slot};
 
 /// How many unguarded reads a parameter keeps for messages.
@@ -119,7 +120,11 @@ impl Walk {
                 self.read(test, guards, true, false);
                 if !test.local {
                     let name = test.path.segments[0].clone();
-                    match branch.negated {
+                    let guards_after = match branch.kind {
+                        TestKind::Truthy => branch.negated,
+                        TestKind::IsNone => !branch.negated,
+                    };
+                    match guards_after {
                         true => after_not.insert(name),
                         false => inside.insert(name),
                     };

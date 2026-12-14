@@ -391,3 +391,33 @@ fn every_code_has_a_distinct_id() {
     ids.dedup();
     assert_eq!(ids.len(), Code::ALL.len());
 }
+
+#[test]
+fn if_and_elif_accept_is_none_and_is_not_none() {
+    use hinoki_template::page::TestKind;
+
+    let template = ok("{% if a is none %}1{% elif b.c is not none %}2{% else %}3{% endif %}");
+    let [Node::If { branches, .. }] = template.nodes.as_slice() else {
+        panic!("expected one if");
+    };
+    let summary: Vec<_> = branches
+        .iter()
+        .map(|b| (b.test.as_ref().map(|t| t.path.text()), b.negated, b.kind))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (Some("a".to_owned()), false, TestKind::IsNone),
+            (Some("b.c".to_owned()), true, TestKind::IsNone),
+            (None, false, TestKind::Truthy),
+        ]
+    );
+    for bad in [
+        "{% if a is true %}{% endif %}",
+        "{% if a is not true %}{% endif %}",
+        "{% if not a is none %}{% endif %}",
+        "{% if is none %}{% endif %}",
+    ] {
+        assert_eq!(codes(bad), [Code::Syntax], "{bad}");
+    }
+}
