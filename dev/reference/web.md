@@ -12,6 +12,10 @@
 
 - `hinoki.routing.Mount(...)`: Places routes under a path prefix chosen where the application is declared. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.routing.Mount)
 
+- `hinoki.tagmeta.TagMetadata(...)`: One OpenAPI Tag Object. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.tagmeta.TagMetadata)
+
+- `hinoki.tagmeta.ExternalDocs(url: 'str', description: 'str | None' = None) -> None`: A link to more documentation (an OpenAPI External Documentation Object). [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.tagmeta.ExternalDocs)
+
 - `hinoki.routing.Route(...)`: Declared contract of one action, before it is bound to an application. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.routing.Route)
 
 - `hinoki.project.manifest_routes(start: 'Path | None' = None) -> 'list[Includable]'`: The routes ``[project] routes`` declares in ``hinoki.toml`` (or ``[]`` when omitted). [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.project.manifest_routes)

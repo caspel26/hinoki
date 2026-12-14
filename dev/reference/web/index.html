@@ -306,8 +306,8 @@
           <h1 id="core-api-application-routing-and-http">Core API: application, routing and HTTP<a class="headerlink" href="#core-api-application-routing-and-http" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></span>
-            <span>51 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></span>
+            <span>53 min read</span>
           </p>
           
         </header>
@@ -344,6 +344,7 @@
     <span class="n">redoc_url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">llms_url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">openapi_version</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"3.1"</span><span class="p">,</span> <span class="s2">"3.2"</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">TagMetadata</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">rules</span><span class="p">:</span> <span class="n">RuleSet</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">enforce_rules</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">waivers</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -389,6 +390,9 @@ must exist. Without it, <code>hinoki-rules.toml</code> at the project root is us
 none itself, in its class or group, or in a <code>Mount</code>. <code>query_coerce</code>
 (<code>Coerce.LAX</code>) reads the bare scalar query parameters of every route that
 states none itself, in its class or group, the way a lax <code>Schema</code> would.</p>
+<p><code>tags</code> lists <code>TagMetadata</code> that the OpenAPI document writes, in this
+order, as its top-level <code>tags</code>; a duplicate or invalid declaration stops
+the application at startup.</p>
 
 
 
@@ -532,6 +536,28 @@ states none itself, in its class or group, the way a lax <code>Schema</code> wou
 
 <a href="#hinoki.app.Hinoki.query_coerce" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">query_coerce</span> <span class="o">=</span> <span class="n">check_query_coerce</span><span class="p">(</span><span class="n">query_coerce</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.app.Hinoki.tag_metadata" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">tag_metadata</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.app.Hinoki.tag_metadata" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">tag_metadata</span> <span class="o">=</span> <span class="n">check_tag_metadata</span><span class="p">(</span><span class="n">tags</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1389,10 +1415,11 @@ def card_error(error: stripe.CardError) -&gt; errors.APIError:
 <p><code>class Posts(API, path='/posts')</code>. Instances hold no per-request state;
 methods declared with <code>@http.get</code>/<code>@http.post</code>/... become actions.</p>
 <p><code>access</code>, <code>atomic</code>, <code>errors</code>, <code>tags</code>, <code>cors</code>, <code>include_in_schema</code>,
-<code>head</code>, <code>input_errors</code>, <code>forbidden_query</code> and <code>query_coerce</code> are
-defaults for the actions of the class, with the meaning they have on a
-<code>RouteGroup</code>:
+<code>deprecated</code>, <code>head</code>, <code>input_errors</code>, <code>forbidden_query</code> and
+<code>query_coerce</code> are defaults for the actions of the class, with the meaning
+they have on a <code>RouteGroup</code>:
 <code>class Posts(API, path='/posts', access=staff, atomic=True)</code>.
+<code>operation_id</code> is refused, as on a <code>RouteGroup</code>.
 A subclass inherits them and a keyword it passes replaces that one default.</p>
 
 
@@ -1631,6 +1658,8 @@ defaults filled in for what the action did not state.</p>
     <span class="n">cors</span><span class="p">:</span> <span class="n">Cors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
+    <span class="n">operation_id</span><span class="p">:</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">head</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">input_errors</span><span class="p">:</span> <span class="n">InputErrors</span> <span class="o">|</span> <span class="n">InputAnswer</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -1665,7 +1694,10 @@ action says <code>atomic=False</code>, <code>errors</code> are added to each act
 <code>cors</code> is the default <code>http.Cors</code> (<code>cors=None</code> on an action keeps the
 application's policy). <code>include_in_schema=False</code> leaves every action out of
 the OpenAPI document unless it says <code>include_in_schema=True</code>, and <code>tags</code> come
-before the tags of each action. <code>head=False</code> stops every GET of the group
+before the tags of each action. <code>deprecated</code> (<code>True</code>, <code>False</code> or a
+<code>datetime.date</code>) is the default of the actions that do not state their own.
+<code>operation_id</code> is refused: one value cannot name several actions, so each
+action declares its own. <code>head=False</code> stops every GET of the group
 from answering <code>HEAD</code> unless it says <code>head=True</code>. <code>input_errors</code> (an
 <code>errors.InputErrors</code>, or a function as its <code>answer</code>) answers request
 validation failures of every action that does not state its own,
@@ -1735,6 +1767,7 @@ The result is an ordinary action: rules, OpenAPI and the MCP see no difference.<
     <span class="n">tags</span><span class="o">=</span><span class="n">tags</span><span class="p">,</span>
     <span class="n">cors</span><span class="o">=</span><span class="n">cors</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="o">=</span><span class="n">include_in_schema</span><span class="p">,</span>
+    <span class="n">deprecated</span><span class="o">=</span><span class="n">deprecated</span><span class="p">,</span>
     <span class="n">idempotent</span><span class="o">=</span><span class="n">idempotent</span><span class="p">,</span>
     <span class="n">head</span><span class="o">=</span><span class="n">UNSET</span> <span class="k">if</span> <span class="n">head</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">head</span><span class="p">,</span>
     <span class="n">input_errors</span><span class="o">=</span><span class="n">input_errors</span><span class="p">,</span>
@@ -2374,6 +2407,300 @@ that state none of their own, their class's or their group's; a nested
 
 <a href="#hinoki.routing.Mount.db_errors" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">db_errors</span><span class="p">:</span> <span class="n">DbErrors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">check_db_errors</span><span class="p">(</span><span class="n">db_errors</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.tagmeta.TagMetadata" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.tagmeta.TagMetadata</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.TagMetadata" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">TagMetadata</span><span class="p">(</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">summary</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">parent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">kind</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">external_docs</span><span class="p">:</span> <span class="n">ExternalDocs</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One OpenAPI Tag Object.</p>
+<p><code>summary</code>, <code>parent</code> (another declared tag) and <code>kind</code> exist only in
+OpenAPI 3.2; a 3.1 document keeps <code>name</code>, <code>description</code> and
+<code>externalDocs</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tagmeta.TagMetadata.name" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">name</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.TagMetadata.name" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tagmeta.TagMetadata.description" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">description</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.TagMetadata.description" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tagmeta.TagMetadata.summary" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">summary</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.TagMetadata.summary" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">summary</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tagmeta.TagMetadata.parent" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">parent</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.TagMetadata.parent" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">parent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tagmeta.TagMetadata.kind" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">kind</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.TagMetadata.kind" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">kind</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tagmeta.TagMetadata.external_docs" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">external_docs</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.TagMetadata.external_docs" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">external_docs</span><span class="p">:</span> <span class="n">ExternalDocs</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.tagmeta.ExternalDocs" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.tagmeta.ExternalDocs</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.ExternalDocs" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ExternalDocs</span><span class="p">(</span><span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A link to more documentation (an OpenAPI External Documentation Object).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tagmeta.ExternalDocs.url" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">url</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.ExternalDocs.url" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">url</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.tagmeta.ExternalDocs.description" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">description</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.tagmeta.ExternalDocs.description" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -3627,7 +3954,7 @@ the <a href="../crud/">CRUD API reference</a>.</p>
     <span class="n">cors</span><span class="p">:</span> <span class="n">Cors</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
-    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">check_host</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">security_headers</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
@@ -3688,7 +4015,7 @@ handler that writes or spends something.</p>
     <span class="n">cors</span><span class="p">:</span> <span class="n">Cors</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
-    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">input_errors</span><span class="p">:</span> <span class="n">InputErrors</span> <span class="o">|</span> <span class="n">InputAnswer</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -3738,7 +4065,7 @@ MCP tool description then show.</p>
     <span class="n">cors</span><span class="p">:</span> <span class="n">Cors</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
-    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">input_errors</span><span class="p">:</span> <span class="n">InputErrors</span> <span class="o">|</span> <span class="n">InputAnswer</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -3788,7 +4115,7 @@ MCP tool description then show.</p>
     <span class="n">cors</span><span class="p">:</span> <span class="n">Cors</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
-    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">input_errors</span><span class="p">:</span> <span class="n">InputErrors</span> <span class="o">|</span> <span class="n">InputAnswer</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -3838,7 +4165,7 @@ MCP tool description then show.</p>
     <span class="n">cors</span><span class="p">:</span> <span class="n">Cors</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
-    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">idempotent</span><span class="p">:</span> <span class="n">Idempotency</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">input_errors</span><span class="p">:</span> <span class="n">InputErrors</span> <span class="o">|</span> <span class="n">InputAnswer</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -3888,7 +4215,7 @@ MCP tool description then show.</p>
     <span class="n">cors</span><span class="p">:</span> <span class="n">Cors</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">include_in_schema</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">tags</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
-    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">deprecated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">date</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
     <span class="n">operation_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">input_errors</span><span class="p">:</span> <span class="n">InputErrors</span> <span class="o">|</span> <span class="n">InputAnswer</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">db_errors</span><span class="p">:</span> <span class="n">DbErrors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -8602,13 +8929,17 @@ first request, so routes given the same instance and the same <code>scope</code>
           
           
             <ul><li><a href="#hinoki.app.Hinoki">Hinoki</a>
-            <ul><li><a href="#hinoki.app.Hinoki.settings">settings</a></li><li><a href="#hinoki.app.Hinoki.middleware">middleware</a></li><li><a href="#hinoki.app.Hinoki.implicit_head">implicit_head</a></li><li><a href="#hinoki.app.Hinoki.input_errors">input_errors</a></li><li><a href="#hinoki.app.Hinoki.db_errors">db_errors</a></li><li><a href="#hinoki.app.Hinoki.query_coerce">query_coerce</a></li><li><a href="#hinoki.app.Hinoki.waiver_file">waiver_file</a></li><li><a href="#hinoki.app.Hinoki.routes">routes</a></li><li><a href="#hinoki.app.Hinoki.websockets">websockets</a></li><li><a href="#hinoki.app.Hinoki.startup_url">startup_url</a></li><li><a href="#hinoki.app.Hinoki.bindings">bindings</a></li><li><a href="#hinoki.app.Hinoki.modules">modules</a></li><li><a href="#hinoki.app.Hinoki.commands">commands</a></li><li><a href="#hinoki.app.Hinoki.events">events</a></li><li><a href="#hinoki.app.Hinoki.on_startup">on_startup</a></li><li><a href="#hinoki.app.Hinoki.on_shutdown">on_shutdown</a></li><li><a href="#hinoki.app.Hinoki.admin_settings">admin_settings</a></li><li><a href="#hinoki.app.Hinoki.profile_report">profile_report</a></li><li><a href="#hinoki.app.Hinoki.now">now</a></li><li><a href="#hinoki.app.Hinoki.settings_database">settings_database</a></li><li><a href="#hinoki.app.Hinoki.settings_email">settings_email</a></li><li><a href="#hinoki.app.Hinoki.settings_cache">settings_cache</a></li><li><a href="#hinoki.app.Hinoki.module_of">module_of</a></li><li><a href="#hinoki.app.Hinoki.blocking">blocking</a></li><li><a href="#hinoki.app.Hinoki.include">include</a></li><li><a href="#hinoki.app.Hinoki.lookup_websocket">lookup_websocket</a></li><li><a href="#hinoki.app.Hinoki.routes_of">routes_of</a></li><li><a href="#hinoki.app.Hinoki.inherited_parsers">inherited_parsers</a></li><li><a href="#hinoki.app.Hinoki.with_defaults">with_defaults</a></li><li><a href="#hinoki.app.Hinoki.resolved_pagination">resolved_pagination</a></li><li><a href="#hinoki.app.Hinoki.install">install</a></li><li><a href="#hinoki.app.Hinoki.lookup">lookup</a></li><li><a href="#hinoki.app.Hinoki.resolve">resolve</a></li><li><a href="#hinoki.app.Hinoki.openapi">openapi</a></li><li><a href="#hinoki.app.Hinoki.asgi">asgi</a></li><li><a href="#hinoki.app.Hinoki.prepare">prepare</a></li><li><a href="#hinoki.app.Hinoki.app_theme">app_theme</a></li><li><a href="#hinoki.app.Hinoki.app_templates">app_templates</a></li><li><a href="#hinoki.app.Hinoki.check_templates">check_templates</a></li><li><a href="#hinoki.app.Hinoki.load_components">load_components</a></li><li><a href="#hinoki.app.Hinoki.enforce">enforce</a></li><li><a href="#hinoki.app.Hinoki.error_handler">error_handler</a></li></ul>
+            <ul><li><a href="#hinoki.app.Hinoki.settings">settings</a></li><li><a href="#hinoki.app.Hinoki.middleware">middleware</a></li><li><a href="#hinoki.app.Hinoki.implicit_head">implicit_head</a></li><li><a href="#hinoki.app.Hinoki.input_errors">input_errors</a></li><li><a href="#hinoki.app.Hinoki.db_errors">db_errors</a></li><li><a href="#hinoki.app.Hinoki.query_coerce">query_coerce</a></li><li><a href="#hinoki.app.Hinoki.tag_metadata">tag_metadata</a></li><li><a href="#hinoki.app.Hinoki.waiver_file">waiver_file</a></li><li><a href="#hinoki.app.Hinoki.routes">routes</a></li><li><a href="#hinoki.app.Hinoki.websockets">websockets</a></li><li><a href="#hinoki.app.Hinoki.startup_url">startup_url</a></li><li><a href="#hinoki.app.Hinoki.bindings">bindings</a></li><li><a href="#hinoki.app.Hinoki.modules">modules</a></li><li><a href="#hinoki.app.Hinoki.commands">commands</a></li><li><a href="#hinoki.app.Hinoki.events">events</a></li><li><a href="#hinoki.app.Hinoki.on_startup">on_startup</a></li><li><a href="#hinoki.app.Hinoki.on_shutdown">on_shutdown</a></li><li><a href="#hinoki.app.Hinoki.admin_settings">admin_settings</a></li><li><a href="#hinoki.app.Hinoki.profile_report">profile_report</a></li><li><a href="#hinoki.app.Hinoki.now">now</a></li><li><a href="#hinoki.app.Hinoki.settings_database">settings_database</a></li><li><a href="#hinoki.app.Hinoki.settings_email">settings_email</a></li><li><a href="#hinoki.app.Hinoki.settings_cache">settings_cache</a></li><li><a href="#hinoki.app.Hinoki.module_of">module_of</a></li><li><a href="#hinoki.app.Hinoki.blocking">blocking</a></li><li><a href="#hinoki.app.Hinoki.include">include</a></li><li><a href="#hinoki.app.Hinoki.lookup_websocket">lookup_websocket</a></li><li><a href="#hinoki.app.Hinoki.routes_of">routes_of</a></li><li><a href="#hinoki.app.Hinoki.inherited_parsers">inherited_parsers</a></li><li><a href="#hinoki.app.Hinoki.with_defaults">with_defaults</a></li><li><a href="#hinoki.app.Hinoki.resolved_pagination">resolved_pagination</a></li><li><a href="#hinoki.app.Hinoki.install">install</a></li><li><a href="#hinoki.app.Hinoki.lookup">lookup</a></li><li><a href="#hinoki.app.Hinoki.resolve">resolve</a></li><li><a href="#hinoki.app.Hinoki.openapi">openapi</a></li><li><a href="#hinoki.app.Hinoki.asgi">asgi</a></li><li><a href="#hinoki.app.Hinoki.prepare">prepare</a></li><li><a href="#hinoki.app.Hinoki.app_theme">app_theme</a></li><li><a href="#hinoki.app.Hinoki.app_templates">app_templates</a></li><li><a href="#hinoki.app.Hinoki.check_templates">check_templates</a></li><li><a href="#hinoki.app.Hinoki.load_components">load_components</a></li><li><a href="#hinoki.app.Hinoki.enforce">enforce</a></li><li><a href="#hinoki.app.Hinoki.error_handler">error_handler</a></li></ul>
           </li><li><a href="#hinoki.api.API">API</a>
             <ul><li><a href="#hinoki.api.API.prefix">prefix</a></li><li><a href="#hinoki.api.API.routes">routes</a></li><li><a href="#hinoki.api.API.websockets">websockets</a></li><li><a href="#hinoki.api.API.member_names">member_names</a></li><li><a href="#hinoki.api.API.declared_route">declared_route</a></li><li><a href="#hinoki.api.API.mount">mount</a></li><li><a href="#hinoki.api.API.place">place</a></li><li><a href="#hinoki.api.API.mounted_path">mounted_path</a></li></ul>
           </li><li><a href="#hinoki.routing.RouteGroup">RouteGroup</a>
             <ul><li><a href="#hinoki.routing.RouteGroup.prefix">prefix</a></li><li><a href="#hinoki.routing.RouteGroup.defaults">defaults</a></li><li><a href="#hinoki.routing.RouteGroup.access">access</a></li><li><a href="#hinoki.routing.RouteGroup.atomic">atomic</a></li><li><a href="#hinoki.routing.RouteGroup.errors">errors</a></li><li><a href="#hinoki.routing.RouteGroup.cors">cors</a></li><li><a href="#hinoki.routing.RouteGroup.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.RouteGroup.tags">tags</a></li><li><a href="#hinoki.routing.RouteGroup.handlers">handlers</a></li><li><a href="#hinoki.routing.RouteGroup.websockets">websockets</a></li><li><a href="#hinoki.routing.RouteGroup.declare">declare</a></li><li><a href="#hinoki.routing.RouteGroup.get">get</a></li><li><a href="#hinoki.routing.RouteGroup.post">post</a></li><li><a href="#hinoki.routing.RouteGroup.put">put</a></li><li><a href="#hinoki.routing.RouteGroup.patch">patch</a></li><li><a href="#hinoki.routing.RouteGroup.delete">delete</a></li><li><a href="#hinoki.routing.RouteGroup.query">query</a></li><li><a href="#hinoki.routing.RouteGroup.websocket">websocket</a></li></ul>
           </li><li><a href="#hinoki.routing.Includable">Includable</a></li><li><a href="#hinoki.routing.Mount">Mount</a>
             <ul><li><a href="#hinoki.routing.Mount.prefix">prefix</a></li><li><a href="#hinoki.routing.Mount.items">items</a></li><li><a href="#hinoki.routing.Mount.implicit_head">implicit_head</a></li><li><a href="#hinoki.routing.Mount.error_formatter">error_formatter</a></li><li><a href="#hinoki.routing.Mount.excluded_security_headers">excluded_security_headers</a></li><li><a href="#hinoki.routing.Mount.input_errors">input_errors</a></li><li><a href="#hinoki.routing.Mount.db_errors">db_errors</a></li></ul>
+          </li><li><a href="#hinoki.tagmeta.TagMetadata">TagMetadata</a>
+            <ul><li><a href="#hinoki.tagmeta.TagMetadata.name">name</a></li><li><a href="#hinoki.tagmeta.TagMetadata.description">description</a></li><li><a href="#hinoki.tagmeta.TagMetadata.summary">summary</a></li><li><a href="#hinoki.tagmeta.TagMetadata.parent">parent</a></li><li><a href="#hinoki.tagmeta.TagMetadata.kind">kind</a></li><li><a href="#hinoki.tagmeta.TagMetadata.external_docs">external_docs</a></li></ul>
+          </li><li><a href="#hinoki.tagmeta.ExternalDocs">ExternalDocs</a>
+            <ul><li><a href="#hinoki.tagmeta.ExternalDocs.url">url</a></li><li><a href="#hinoki.tagmeta.ExternalDocs.description">description</a></li></ul>
           </li><li><a href="#hinoki.routing.Route">Route</a>
             <ul><li><a href="#hinoki.routing.Route.method">method</a></li><li><a href="#hinoki.routing.Route.path">path</a></li><li><a href="#hinoki.routing.Route.handler">handler</a></li><li><a href="#hinoki.routing.Route.status">status</a></li><li><a href="#hinoki.routing.Route.access">access</a></li><li><a href="#hinoki.routing.Route.atomic">atomic</a></li><li><a href="#hinoki.routing.Route.owner">owner</a></li><li><a href="#hinoki.routing.Route.pagination">pagination</a></li><li><a href="#hinoki.routing.Route.parsers">parsers</a></li><li><a href="#hinoki.routing.Route.renderers">renderers</a></li><li><a href="#hinoki.routing.Route.errors">errors</a></li><li><a href="#hinoki.routing.Route.validate_response">validate_response</a></li><li><a href="#hinoki.routing.Route.rate_limit">rate_limit</a></li><li><a href="#hinoki.routing.Route.middleware">middleware</a></li><li><a href="#hinoki.routing.Route.cors">cors</a></li><li><a href="#hinoki.routing.Route.include_in_schema">include_in_schema</a></li><li><a href="#hinoki.routing.Route.tags">tags</a></li><li><a href="#hinoki.routing.Route.deprecated">deprecated</a></li><li><a href="#hinoki.routing.Route.operation_id">operation_id</a></li><li><a href="#hinoki.routing.Route.access_explicit">access_explicit</a></li><li><a href="#hinoki.routing.Route.public_reason">public_reason</a></li><li><a href="#hinoki.routing.Route.check_host">check_host</a></li><li><a href="#hinoki.routing.Route.security_headers">security_headers</a></li><li><a href="#hinoki.routing.Route.request_id">request_id</a></li><li><a href="#hinoki.routing.Route.idempotent">idempotent</a></li><li><a href="#hinoki.routing.Route.head">head</a></li><li><a href="#hinoki.routing.Route.no_transaction_reason">no_transaction_reason</a></li><li><a href="#hinoki.routing.Route.explicit">explicit</a></li><li><a href="#hinoki.routing.Route.inherited">inherited</a></li><li><a href="#hinoki.routing.Route.overrode">overrode</a></li><li><a href="#hinoki.routing.Route.validation_mapped">validation_mapped</a></li><li><a href="#hinoki.routing.Route.excluded_security_headers">excluded_security_headers</a></li><li><a href="#hinoki.routing.Route.input_errors">input_errors</a></li><li><a href="#hinoki.routing.Route.db_errors">db_errors</a></li><li><a href="#hinoki.routing.Route.forbidden_query">forbidden_query</a></li><li><a href="#hinoki.routing.Route.query_coerce">query_coerce</a></li><li><a href="#hinoki.routing.Route.responses">responses</a></li><li><a href="#hinoki.routing.Route.on_not_acceptable">on_not_acceptable</a></li><li><a href="#hinoki.routing.Route.is_async">is_async</a></li><li><a href="#hinoki.routing.Route.name">name</a></li></ul>
           </li><li><a href="#hinoki.project.manifest_routes">manifest_routes</a></li><li><a href="#hinoki.project.manifest_events">manifest_events</a></li><li><a href="#hinoki.project.manifest_middleware">manifest_middleware</a></li><li><a href="#hinoki.project.manifest_rules">manifest_rules</a></li><li><a href="#hinoki.project.manifest_email_templates">manifest_email_templates</a></li><li><a href="#hinoki.project.manifest_commands">manifest_commands</a></li><li><a href="#hinoki.project.manifest_static">manifest_static</a>
@@ -8647,7 +8978,7 @@ first request, so routes given the same instance and the same <code>scope</code>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 17:38:09 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/web.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -558,7 +558,7 @@
           <h1 id="class-based-apis">Class-based APIs<a class="headerlink" href="#class-based-apis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:28:38 UTC">December 11, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -839,12 +839,18 @@
 <td><code>include_in_schema=True</code> puts one back</td>
 </tr>
 <tr>
+<td><code>deprecated=</code></td>
+<td><code>True</code>, <code>False</code> or a <code>datetime.date</code>: the default for every action (<a href="../openapi/#deprecate-an-action">deprecate an action</a>)</td>
+<td>Replaces it; <code>deprecated=False</code> takes one out</td>
+</tr>
+<tr>
 <td><code>head=False</code></td>
 <td>No <code>GET</code> action answers <code>HEAD</code> (<a href="../endpoints/#turn-off-head">turn off <code>HEAD</code></a>)</td>
 <td><code>head=True</code> puts one back</td>
 </tr>
 </tbody>
 </table>
+<p><code>operation_id=</code> is refused on a class (<code>ValueError</code>): one value cannot name several actions, so each action declares its own.</p>
 <p>Rules:</p>
 <ul>
 <li><strong>Nothing set, nothing changed.</strong> A class that passes none of these keywords mounts its routes exactly as written. The defaults are resolved when the class's routes are built, so <code>Invoices.routes()</code>, <code>app.routes</code>, OpenAPI, the MCP, the rules and <code>hinoki routes</code> all see the effective values. <code>Invoices.__action_defaults__</code> shows what the class states; it is a reserved name, so a class attribute called <code>defaults</code> of your own is untouched.</li>
@@ -854,9 +860,9 @@
 <li><strong><code>None</code> means inherit.</strong> On the decorators, <code>atomic=None</code>, <code>include_in_schema=None</code> and <code>head=None</code> are the same as leaving the option out: the class or group default applies. <code>access=None</code> and <code>cors=None</code> are real values (public, and the application's CORS policy).</li>
 <li><strong>No silent public.</strong> <code>access=Public(...)</code> on a class raises <code>RegistrationError</code>, and so does <code>access=None</code> on a subclass whose base states an access default: public is written on each action with <code>Public("reason")</code>.</li>
 <li><strong>WebSocket actions</strong> take only the <code>access</code> default.</li>
-<li><strong><code>@crud</code> classes.</strong> The defaults reach handwritten actions only. Generated actions keep what <code>crud(...)</code> states (<code>access=</code>, <code>tags=</code>, <code>cors=</code>, <code>include_in_schema=</code>), and a class <code>access=</code> counts as the explicit access that a handwritten action on a protected <code>@crud</code> class needs.</li>
+<li><strong><code>@crud</code> classes.</strong> The defaults reach handwritten actions only. Generated actions keep what <code>crud(...)</code> states (<code>access=</code>, <code>tags=</code>, <code>cors=</code>, <code>include_in_schema=</code>, <code>deprecated=</code>), and a class <code>access=</code> counts as the explicit access that a handwritten action on a protected <code>@crud</code> class needs.</li>
 <li><strong>Rules read the effective value.</strong> <code>HNK-TXN-001</code> and <code>HNK-ACC-001</code> pass an action that inherits <code>atomic=True</code> or an access policy, and still report <code>atomic=False</code> or <code>access=None</code> written on an action (the <code>HNK-TXN-001</code> message says <code>declares atomic=False, overriding its class/group default</code> when it overrides one) (use <code>Public("reason")</code> for a public one).</li>
-<li><strong>Not covered:</strong> <code>operation_id</code>, <code>status</code>, <code>rate_limit</code>, <code>middleware</code>, <code>deprecated</code>, <code>parsers</code>, <code>renderers</code>, <code>check_host</code>, security headers and request ids stay per action.</li>
+<li><strong>Not covered:</strong> <code>operation_id</code>, <code>status</code>, <code>rate_limit</code>, <code>middleware</code>, <code>parsers</code>, <code>renderers</code>, <code>check_host</code>, security headers and request ids stay per action.</li>
 </ul>
 <p><code>hinoki routes --format json</code> shows <code>atomic</code>, <code>tags</code> and <code>inherited</code> for each route.</p>
 <h2 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h2>
@@ -966,7 +972,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:28:38 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/class-endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

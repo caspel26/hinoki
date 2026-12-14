@@ -558,8 +558,8 @@
           <h1 id="function-based-apis">Function-based APIs<a class="headerlink" href="#function-based-apis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:28:38 UTC">December 11, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -738,6 +738,16 @@ GET     /billing/invoices/{invoice_id}  StaffTokens[billing:manage] notes.apps.b
 <td><code>cors=None</code>, <code>include_in_schema=True</code> override it</td>
 </tr>
 <tr>
+<td><code>deprecated=</code></td>
+<td><code>True</code>, <code>False</code> or a <code>datetime.date</code>, the default for every action</td>
+<td>Replaces it: <code>deprecated=False</code> takes the action out of a deprecated group (<a href="../openapi/#deprecate-an-action">deprecate an action</a>)</td>
+</tr>
+<tr>
+<td><code>operation_id=</code></td>
+<td>Refused (<code>ValueError</code>): one value cannot name several actions</td>
+<td>Names this action's operation</td>
+</tr>
+<tr>
 <td><code>head=False</code></td>
 <td>No <code>GET</code> action answers <code>HEAD</code> (<a href="../endpoints/#turn-off-head">turn off <code>HEAD</code></a>)</td>
 <td><code>head=True</code> puts one back</td>
@@ -865,7 +875,7 @@ GET     /billing/invoices/{invoice_id}  StaffTokens[billing:manage] notes.apps.b
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 01:28:38 UTC">December 11, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/function-endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -224,7 +224,10 @@ class Invoices(
 | `errors=`, `tags=` | Placed before the action's own, without repeats | Added to; there is no removal |
 | `cors=` | Default `http.Cors` | `cors=None` keeps the application's policy |
 | `include_in_schema=False` | Leaves every action out of the OpenAPI document | `include_in_schema=True` puts one back |
+| `deprecated=` | `True`, `False` or a `datetime.date`: the default for every action ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) | Replaces it; `deprecated=False` takes one out |
 | `head=False` | No `GET` action answers `HEAD` ([turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)) | `head=True` puts one back |
+
+`operation_id=` is refused on a class (`ValueError`): one value cannot name several actions, so each action declares its own.
 
 Rules:
 
@@ -235,9 +238,9 @@ Rules:
 - **`None` means inherit.** On the decorators, `atomic=None`, `include_in_schema=None` and `head=None` are the same as leaving the option out: the class or group default applies. `access=None` and `cors=None` are real values (public, and the application's CORS policy).
 - **No silent public.** `access=Public(...)` on a class raises `RegistrationError`, and so does `access=None` on a subclass whose base states an access default: public is written on each action with `Public("reason")`.
 - **WebSocket actions** take only the `access` default.
-- **`@crud` classes.** The defaults reach handwritten actions only. Generated actions keep what `crud(...)` states (`access=`, `tags=`, `cors=`, `include_in_schema=`), and a class `access=` counts as the explicit access that a handwritten action on a protected `@crud` class needs.
+- **`@crud` classes.** The defaults reach handwritten actions only. Generated actions keep what `crud(...)` states (`access=`, `tags=`, `cors=`, `include_in_schema=`, `deprecated=`), and a class `access=` counts as the explicit access that a handwritten action on a protected `@crud` class needs.
 - **Rules read the effective value.** `HNK-TXN-001` and `HNK-ACC-001` pass an action that inherits `atomic=True` or an access policy, and still report `atomic=False` or `access=None` written on an action (the `HNK-TXN-001` message says `declares atomic=False, overriding its class/group default` when it overrides one) (use `Public("reason")` for a public one).
-- **Not covered:** `operation_id`, `status`, `rate_limit`, `middleware`, `deprecated`, `parsers`, `renderers`, `check_host`, security headers and request ids stay per action.
+- **Not covered:** `operation_id`, `status`, `rate_limit`, `middleware`, `parsers`, `renderers`, `check_host`, security headers and request ids stay per action.
 
 `hinoki routes --format json` shows `atomic`, `tags` and `inherited` for each route.
 

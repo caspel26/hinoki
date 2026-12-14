@@ -558,8 +558,8 @@
           <h1 id="openapi-document">OpenAPI document<a class="headerlink" href="#openapi-document" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></span>
+            <span>14 min read</span>
           </p>
           
         </header>
@@ -604,7 +604,7 @@ hinoki<span class="w"> </span>llms<span class="w"> </span>--check<span class="w"
 <p>The page is public, like the OpenAPI document when that is served. It is built only from the document, so it leaves out what the document leaves out: <code>include_in_schema=False</code> actions and the admin's pages. Leaving an action out neither hides it nor authorizes anything. The text names security schemes, never credentials.</p>
 <p>The renderer, <a href="../reference/tools/"><code>hinoki.ai.llms.render_llms</code></a>, is Python: it reads the dictionary that the Python OpenAPI builder produces and does no I/O. The finished page is handed to Kiso as a prebuilt static answer, like the document and the viewers. <a href="../ai-workflow/#docs-for-agents">Hinoki's own documentation for agents</a> is a separate set of files.</p>
 <h2 id="the-document-version">The document version<a class="headerlink" href="#the-document-version" title="Permanent link">&para;</a></h2>
-<p>The <code>openapi</code> field is <code>3.2.0</code> by default. <code>Hinoki(openapi_version="3.1")</code> or the <code>docs.openapi_version</code> setting (<code>"3.1"</code> or <code>"3.2"</code>) writes a <code>3.1.0</code> document instead; any other value raises <code>ValueError</code>. <code>hinoki openapi</code> and the served document follow the application's choice. The version changes one thing: where a <code>QUERY</code> action is written. Every other operation, schema and component is the same in both.</p>
+<p>The <code>openapi</code> field is <code>3.2.0</code> by default. <code>Hinoki(openapi_version="3.1")</code> or the <code>docs.openapi_version</code> setting (<code>"3.1"</code> or <code>"3.2"</code>) writes a <code>3.1.0</code> document instead; any other value raises <code>ValueError</code>. <code>hinoki openapi</code> and the served document follow the application's choice. The version changes where a <code>QUERY</code> action is written and which <a href="#describe-the-tags">tag metadata</a> fields appear. Every other operation, schema and component is the same in both.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
 
 <span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">openapi_version</span><span class="o">=</span><span class="s2">"3.1"</span><span class="p">)</span>  <span class="c1"># keep a 3.1 document for a 3.1-only consumer</span>
@@ -690,9 +690,35 @@ hinoki<span class="w"> </span>llms<span class="w"> </span>--check<span class="w"
 <li><code>tags</code> lists non-empty names, in order and without repeats, written to the operation's <code>tags</code>.</li>
 <li><code>deprecated=True</code> writes <code>deprecated: true</code>. A deprecated action also tells its callers at run time: each response carries a <code>Deprecation</code> header and the call is logged as a warning, see <a href="#deprecate-an-action">deprecate an action</a>.</li>
 <li><code>operation_id</code> replaces the generated operation ID. It must be a non-empty string, and two documented actions with the same value stop <code>include</code> with a <code>RegistrationError</code>; a generated ID never takes a value that an action declared. A left-out action does not take part in that check.</li>
-<li><code>RouteGroup(prefix, include_in_schema=..., tags=...)</code> sets defaults for its actions: an action's own <code>include_in_schema</code> wins, and its <code>tags</code> follow the group's.</li>
-<li><code>crud(...)</code> takes <code>include_in_schema</code> as one flag for the whole resource or a mapping by action (<code>{"delete": False}</code>; unknown names are refused), plus <code>tags</code> and <code>deprecated</code> for every generated action. It has no <code>operation_id</code>, because one value cannot name several actions.</li>
+<li><code>RouteGroup(prefix, include_in_schema=..., tags=..., deprecated=...)</code> sets defaults for its actions: an action's own <code>include_in_schema</code> or <code>deprecated</code> wins (so <code>deprecated=False</code> on an action takes it out of a deprecated group), and its <code>tags</code> follow the group's. An <code>API</code> class takes the same keywords. <code>operation_id</code> is refused on a group or class with a <code>ValueError</code>: one value cannot name several actions, and a prefix or template would be a second way to write IDs next to the generated ones, so each action declares its own.</li>
+<li><code>crud(...)</code> takes <code>include_in_schema</code> as one flag for the whole resource or a mapping by action (<code>{"delete": False}</code>; unknown names are refused), plus <code>tags</code> and <code>deprecated</code> for every generated action. It has no <code>operation_id</code>, because one value cannot name several actions; <code>operation_ids=</code> names them one by one.</li>
 <li>An MCP tool is built from the OpenAPI document, so <code>expose_as_mcp</code> refuses an action left out with <code>include_in_schema=False</code> instead of exposing it. The admin's HTML pages are always left out of the document and are not affected by these options.</li>
+</ul>
+<h2 id="describe-the-tags">Describe the tags<a class="headerlink" href="#describe-the-tags" title="Permanent link">&para;</a></h2>
+<p>An action's <code>tags</code> only name its tags. <code>Hinoki(tags=[...])</code> describes them: each <code>TagMetadata</code> becomes one object of the document's top-level <code>tags</code>, in the order given and without repeats.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.tagmeta</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExternalDocs</span><span class="p">,</span> <span class="n">TagMetadata</span>
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span>
+    <span class="n">tags</span><span class="o">=</span><span class="p">[</span>
+        <span class="n">TagMetadata</span><span class="p">(</span><span class="s2">"tasks"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Create and track tasks"</span><span class="p">),</span>
+        <span class="n">TagMetadata</span><span class="p">(</span>
+            <span class="s2">"archive"</span><span class="p">,</span>
+            <span class="n">summary</span><span class="o">=</span><span class="s2">"Archive"</span><span class="p">,</span>
+            <span class="n">description</span><span class="o">=</span><span class="s2">"Closed tasks"</span><span class="p">,</span>
+            <span class="n">parent</span><span class="o">=</span><span class="s2">"tasks"</span><span class="p">,</span>
+            <span class="n">kind</span><span class="o">=</span><span class="s2">"nav"</span><span class="p">,</span>
+            <span class="n">external_docs</span><span class="o">=</span><span class="n">ExternalDocs</span><span class="p">(</span><span class="s2">"https://example.com/archive"</span><span class="p">,</span> <span class="s2">"Guide"</span><span class="p">),</span>
+        <span class="p">),</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>name</code> is required; <code>description</code>, <code>summary</code>, <code>parent</code>, <code>kind</code> and <code>external_docs</code> are optional non-empty strings (<code>external_docs</code> is an <code>ExternalDocs(url, description=None)</code> with an absolute URL).</li>
+<li><code>summary</code>, <code>parent</code> and <code>kind</code> are OpenAPI 3.2 fields: a 3.1 document keeps <code>name</code>, <code>description</code> and <code>externalDocs</code> (<a href="#the-document-version">the document version</a>).</li>
+<li>A tag used by an action but not described stays valid and is not added to the list. A described tag that no action uses is still written.</li>
+<li><code>Hinoki(...)</code> raises <code>RegistrationError</code> for a name that is empty or not a string, a repeated name, a <code>parent</code> that is not a described tag or whose chain returns to itself, an empty text and a relative <code>external_docs</code> URL.</li>
+<li>The tags are an application declaration, not a setting: a list of objects does not fit an environment variable, so there is no <code>docs</code> settings key.</li>
 </ul>
 <h2 id="deprecate-an-action">Deprecate an action<a class="headerlink" href="#deprecate-an-action" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">date</span>
@@ -708,7 +734,7 @@ hinoki<span class="w"> </span>llms<span class="w"> </span>--check<span class="w"
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">totals_v1</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Totals</span><span class="p">:</span>
     <span class="k">return</span> <span class="n">Totals</span><span class="p">(</span><span class="n">tasks</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 </code></pre></div>
-<p><code>deprecated</code> takes <code>True</code>, <code>False</code> or the <code>datetime.date</code> the action was deprecated on (a <code>datetime</code> is refused). It does three things:</p>
+<p><code>deprecated</code> takes <code>True</code>, <code>False</code> or the <code>datetime.date</code> the action was deprecated on (a <code>datetime</code> is refused). On a <code>RouteGroup</code> or an <code>API</code> class it is the default of the actions that do not state their own, with the same values and the same effects. It does three things:</p>
 <ul>
 <li>The document marks the operation <code>deprecated: true</code>.</li>
 <li>Every response, success or error, carries a <code>Deprecation</code> header: <code>@&lt;unix seconds&gt;</code> for a date (the form of RFC 9745, midnight UTC), <code>true</code> when no date is given.</li>
@@ -716,7 +742,7 @@ hinoki<span class="w"> </span>llms<span class="w"> </span>--check<span class="w"
 </ul>
 <p>The header and the warning are produced by the Python pipeline, so a deprecated action leaves <a href="../kiso/#what-is-native-and-what-still-runs-in-python">the native lane</a> (<code>hinoki routes --lanes</code> shows <code>lane_reason</code> <code>deprecated</code>) and, for generated CRUD, the native CRUD plan. The response and the access check do not change. There is no <code>Sunset</code> header.</p>
 <h2 id="current-limits">Current limits<a class="headerlink" href="#current-limits" title="Permanent link">&para;</a></h2>
-<p><code>operation_id</code> is per action only, and <code>deprecated</code> is per action or set for every action generated by one <code>crud(...)</code>; a <code>RouteGroup</code> sets <code>tags</code> and <code>include_in_schema</code> but has no group-wide <code>deprecated</code> or <code>operation_id</code>. There is no tag metadata (descriptions) in the document's top-level <code>tags</code>. Response bodies are generated from annotations; every action's return value is checked against its annotation at runtime, and an annotation that cannot be checked stops the app at startup (<a href="../endpoints/#the-response-is-checked-against-the-annotation">details</a>). See <a href="../status/">project status</a> for other API boundaries.</p>
+<p>Response bodies are generated from annotations; every action's return value is checked against its annotation at runtime, and an annotation that cannot be checked stops the app at startup (<a href="../endpoints/#the-response-is-checked-against-the-annotation">details</a>). See <a href="../status/">project status</a> for other API boundaries.</p>
         
         <aside class="related" aria-label="Related pages">
           <p class="related__label">Related</p>
@@ -739,13 +765,13 @@ hinoki<span class="w"> </span>llms<span class="w"> </span>--check<span class="w"
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#serve-the-document-and-viewers">Serve the document and viewers</a></li><li><a href="#llms">Describe the API for agents (llms.txt)</a></li><li><a href="#the-document-version">The document version</a></li><li><a href="#query-operations">QUERY operations</a></li><li><a href="#what-is-generated">What is generated</a></li><li><a href="#per-action-controls">Per-action controls</a></li><li><a href="#deprecate-an-action">Deprecate an action</a></li><li><a href="#current-limits">Current limits</a></li></ul>
+            <ul><li><a href="#serve-the-document-and-viewers">Serve the document and viewers</a></li><li><a href="#llms">Describe the API for agents (llms.txt)</a></li><li><a href="#the-document-version">The document version</a></li><li><a href="#query-operations">QUERY operations</a></li><li><a href="#what-is-generated">What is generated</a></li><li><a href="#per-action-controls">Per-action controls</a></li><li><a href="#describe-the-tags">Describe the tags</a></li><li><a href="#deprecate-an-action">Deprecate an action</a></li><li><a href="#current-limits">Current limits</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 02:54:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/openapi.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
