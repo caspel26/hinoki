@@ -19,7 +19,7 @@ def ping(request: http.Request) -> dict[str, str]:
 
 def brand(**fields: object) -> DocsBrand:
     base: dict[str, object] = {
-        "title": "NSS Platform API",
+        "title": "My API",
         "logo": "/static/logo.svg",
         "favicon": "/static/favicon.ico",
         "accent_color": "#0b5fff",
@@ -57,13 +57,13 @@ def test_document_info_and_logo_leave_the_rest_untouched(version: str) -> None:
     plain = app(None, openapi_version=version).openapi()
     branded = app(brand(), openapi_version=version).openapi()
     info = branded["info"]
-    assert info["title"] == "NSS Platform API"
+    assert info["title"] == "My API"
     assert info["description"] == "Intro **text**"
     assert info["contact"] == {"name": "Team", "email": "team@example.test"}
     assert info["license"] == {"name": "MIT", "identifier": "MIT"}
     assert info["x-logo"] == {
         "url": "/static/logo.svg",
-        "altText": "NSS Platform API",
+        "altText": "My API",
         "backgroundColor": "#ffffff",
     }
     assert branded["openapi"] == plain["openapi"]
@@ -87,7 +87,7 @@ async def test_viewer_pages_carry_the_brand(pool: Pool) -> None:
     client = await pool.start(app(brand()))
     for path in ("/docs", "/redoc"):
         html = await text(client, path)
-        assert "<title>NSS Platform API</title>" in html
+        assert "<title>My API</title>" in html
         assert '<link rel="icon" href="/static/favicon.ico">' in html
         assert '<img src="/static/logo.svg" alt="">' in html
         assert 'href="/static/docs.css"' in html
