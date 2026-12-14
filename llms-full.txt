@@ -7853,7 +7853,8 @@ class Invoices(OrgScoped): ...
 | `audit_after_commit(event)` | after the commit | logged; the write stays |
 
 Neither runs when the write fails or the row is outside the scope. Both do
-nothing by default; override the one you need.
+nothing by default; override the one you need. A class that overrides either runs
+its generated actions on the Python lane, because Rust cannot call the method.
 `hinoki doctor --action` shows `audit: audit from ..., audit_after_commit from ...`.
 
 ### Filterable lists need no mixin
@@ -7881,6 +7882,33 @@ class Docs(UserOwned): ...
 The projection runs after the row scope and the filters, on the Python lane. It
 does not combine with a custom pagination envelope, and it selects top-level names
 only (no `author.name`).
+
+## Domain actions and child resources
+
+A domain action (close, revoke, unredeem) is a handwritten action of the `@crud` class
+with its own `access=` and `atomic=True`. `self.scoped_rows(principal)` gives the rows
+the generated detail would show (`get_queryset` narrowed by the row scope);
+`self.scoped_row(item_id, principal)` gives one, and a missing id and another
+owner's row are the same `404`. The rule stays in a plain function that receives the
+row and writes through `row.aupdate_within(rows, ...)`, so the write cannot leave the
+boundary; an `APIError` it raises rolls the transaction back.
+
+<!-- doctest: skip reason="fragment: Ticket, TicketOut, access and close_ticket are defined outside this block" -->
+```python
+@crud(Ticket, path="/tickets", read=TicketOut, access=access)
+class Tickets(TenantMixin):
+    @http.post("/{item_id}/close", access=access, atomic=True)
+    async def close(self, item_id: UUID, caller: Caller[object]) -> TicketOut:
+        rows = await self.scoped_rows(caller)
+        ticket = await rows.filter(id=item_id).aget()
+        return await close_ticket(ticket, rows)
+```
+
+A child resource (a membership, a comment) needs no new declaration: a mixin's
+`owner_column` takes a forward relation path (`owner_column = "team__tenant_id"`),
+so reads and deletes go through the parent, and a create or update whose parent is
+outside the scope answers `422 unknown_reference` and writes nothing (see
+[scoping through forward relations](https://hinoki.caspel.dev/dev/crud.md#scoping-through-forward-relations)).
 
 ## Mandatory row scope
 
