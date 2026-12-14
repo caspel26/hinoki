@@ -11,12 +11,16 @@ import pytest
 
 from hinoki import Caller, Field, Hinoki, Schema, crud, http
 from hinoki.auth import Access, BearerAuth
+from hinoki.cli.lanesnapshot import decisions_of
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import RegistrationError
+from hinoki.errors import APIError, InputErrors, RegistrationError, ValidationError
 from hinoki.filters import Eq, FilterSet, Search
 from hinoki.orm import Model, field, use_database
 from hinoki.orm.migrations import EMPTY, diff, models_of, render, state_of, statements
 from hinoki.pagination import (
+    CursorPage,
+    CursorPagination,
+    CursorParams,
     ItemsPage,
     LimitOffsetPagination,
     OffsetPage,
@@ -394,6 +398,9 @@ async def test_openapi_and_collision_diagnostics(tmp_path: Any) -> None:
         manual_op = spec["paths"]["/manual-offset"]["get"]
         param_names = [p["name"] for p in manual_op["parameters"]]
         assert {"status", "search", "limit", "offset"} <= set(param_names)
+        for p in manual_op["parameters"]:
+            if p["name"] in {"limit", "offset"}:
+                assert "maximum" not in p["schema"]
     finally:
         db.close()
 
@@ -414,3 +421,126 @@ async def test_openapi_and_collision_diagnostics(tmp_path: Any) -> None:
 
     with pytest.raises(RegistrationError, match=r"CollidingAliasFilters.*page_size"):
         Hinoki(include=[bad_alias])
+
+
+class CollidingCursorFilters(Schema):
+    cursor: str | None = None
+
+
+class BadQuery(APIError):
+    status = 400
+    code = "bad_query"
+    message = "Invalid query."
+
+
+def test_lax_and_integral_decimal_edge_cases() -> None:
+    lax_offset = LimitOffsetPagination(coerce=Coerce.LAX, integral_decimal=True)
+    assert lax_offset.parse({"offset": ["-0"]}).offset == 0
+    assert lax_offset.parse({"offset": ["-0.0"]}).offset == 0
+    assert lax_offset.parse({"limit": ["0" * 19 + "1"]}).limit == 1
+
+    with pytest.raises(ValidationError) as bad_plus_minus:
+        lax_offset.parse({"limit": ["+-1"]})
+    assert bad_plus_minus.value.details[0].code == "type"
+
+    with pytest.raises(ValidationError) as neg_zero_page:
+        PageNumberPagination(coerce=Coerce.LAX).parse({"page": ["-0"]})
+    assert neg_zero_page.value.details[0].code == "ge"
+
+
+def test_direct_itemspage_dump_and_concrete_envelope_route() -> None:
+    note = PagedNoteOut(
+        id="n1", title="Alfa", status="open", created_at="2026-01-01T10:00:00Z"
+    )
+    assert Page([note], 1, 10, 1, ItemsPage).dump() == {
+        "items": [note.dump()],
+        "count": 1,
+    }
+    assert OffsetPage([note], 10, 0, 1, ItemsPage).dump() == {
+        "items": [note.dump()],
+        "count": 1,
+    }
+
+    @http.get(
+        "/concrete-env",
+        pagination=PageNumberPagination(envelope=ItemsPage[PagedNoteOut]),
+    )
+    async def concrete_env(page: PageParams) -> Page[PagedNoteOut]:
+        return Page([note], 1, page.page_size, 1)
+
+    app = Hinoki(include=[concrete_env])
+    assert "422" in app.openapi()["paths"]["/concrete-env"]["get"]["responses"]
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_forbid_extra_query_and_cursor_composition(
+    tmp_path: Any, lane: str
+) -> None:
+    app, db = await make_paged_app(tmp_path)
+    try:
+        # Unknown query key still triggers extra_forbidden after stripping page keys.
+        status, body = await send_get(
+            app,
+            lane,
+            "/manual-offset?status=open&limit=2&extra=1",
+            caller_name="alice",
+        )
+        assert status == 422
+        assert body["details"][0]["code"] == "extra_forbidden"
+    finally:
+        db.close()
+
+    secret = "s" * 32
+
+    @http.get(
+        "/cursor-filtered",
+        pagination=CursorPagination(page_size=2, max_page_size=5, secret=secret),
+        input_errors=InputErrors(query=BadQuery),
+    )
+    async def cursor_filtered(
+        filters: http.Query[ManualFilters], page: CursorParams
+    ) -> CursorPage[PagedNoteOut]:
+        return CursorPage([], None, None, page.limit)
+
+    cursor_app = Hinoki(include=[cursor_filtered])
+    status, ok_body = await send_get(
+        cursor_app, lane, "/cursor-filtered?status=open&limit=2"
+    )
+    assert (status, ok_body["page_size"]) == (200, 2)
+
+    status, err_body = await send_get(cursor_app, lane, "/cursor-filtered?limit=abc")
+    assert (status, err_body["error"]) == (400, "bad_query")
+
+    @http.get("/bad-cursor", pagination=CursorPagination(secret=secret))
+    async def bad_cursor(
+        filters: http.Query[CollidingCursorFilters], page: CursorParams
+    ) -> CursorPage[PagedNoteOut]:
+        raise AssertionError
+
+    with pytest.raises(RegistrationError, match=r"CollidingCursorFilters.*cursor"):
+        Hinoki(include=[bad_cursor])
+
+
+def test_crud_plan_eligibility_for_custom_page_policies(tmp_path: Any) -> None:
+    db_url = f"sqlite://{tmp_path / 'plan.sqlite3'}"
+    for pag in (
+        PageNumberPagination(stable=False),
+        PageNumberPagination(repeated="last"),
+        PageNumberPagination(integral_decimal=True),
+        PageNumberPagination(coerce=Coerce.LAX),
+    ):
+        res = crud(
+            PagedNote,
+            path="/items",
+            read=PagedNoteOut,
+            omit=("create", "update", "delete"),
+            public_writes=True,
+            pagination=pag,
+        )
+        app = Hinoki(include=[res], modules=[DatabaseModule(db_url)])
+        decisions = decisions_of(app)
+        list_route = next(r for r in app.routes if r.path == "/items")
+        get_route = next(r for r in app.routes if r.path == "/items/{item_id}")
+        assert decisions[id(list_route)].mode != "crud"
+        if pag.stable:
+            assert decisions[id(get_route)].mode == "crud"
