@@ -570,8 +570,8 @@
           <h1 id="pagination">Pagination<a class="headerlink" href="#pagination" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:50:21 UTC">December 14, 2026</span></span>
-            <span>13 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -795,7 +795,7 @@
 </tbody>
 </table>
 <h3 id="built-in-itemspage-envelope-and-queryfilters-composition">Built-in <code>ItemsPage</code> envelope and <code>Query[Filters]</code> composition<a class="headerlink" href="#built-in-itemspage-envelope-and-queryfilters-composition" title="Permanent link">&para;</a></h3>
-<p>Pass <code>envelope=ItemsPage</code> on <code>PageNumberPagination(...)</code> or <code>LimitOffsetPagination(...)</code> when a list returns <code>{"items": [...], "count": N}</code> without writing a per-resource wrapper function; Hinoki specializes <code>ItemsPage[T]</code> from the route's <code>Page[T]</code> or <code>OffsetPage[T]</code> return annotation for both runtime narrowing and OpenAPI.</p>
+<p>Pass <code>envelope=ItemsPage</code> on <code>PageNumberPagination(...)</code> or <code>LimitOffsetPagination(...)</code> when a list returns <code>{"items": [...], "count": N}</code> without writing a per-resource wrapper function; Hinoki specializes <code>ItemsPage[T]</code> from the route's <code>Page[T]</code> or <code>OffsetPage[T]</code> return annotation for both runtime narrowing and OpenAPI. When every item is exactly the declared schema, the envelope is built from the items as they are and its own compiled check accepts them; an item that needs narrowing is still narrowed to the declared fields, and an item of another type is refused as an invalid response. A dictionary callback and <code>ItemsPage</code> answer the same bytes; <code>ItemsPage</code> adds one schema construction per page, which <code>benchmarks/envelopebench.py</code> measures against a callback.</p>
 <p>Manual <code>@http.get</code> actions can also combine <code>Query[Filters]</code> with <code>page: OffsetParams</code> (or <code>PageParams</code>) as long as the schema's field names and wire aliases are disjoint from the strategy's pagination parameters (otherwise route binding raises <code>RegistrationError</code> naming the conflicting keys):</p>
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
@@ -827,6 +827,53 @@
         <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">archived</span><span class="o">=</span><span class="n">filters</span><span class="o">.</span><span class="n">archived</span><span class="p">)</span>
     <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">qs</span><span class="o">.</span><span class="n">apaginate_offset</span><span class="p">(</span><span class="n">page</span><span class="p">))</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">NoteOut</span><span class="o">.</span><span class="n">from_model</span><span class="p">)</span>
 </code></pre></div>
+<h3 id="adopting-a-legacy-input-policy">Adopting a legacy input policy<a class="headerlink" href="#adopting-a-legacy-input-policy" title="Permanent link">&para;</a></h3>
+<p>A service that already answers a fixed set of query shapes (<code>limit=2.0</code>, repeated keys, values beyond <code>1e9</code>) keeps them by declaring one policy and reusing it on every route, rather than hand-parsing <code>limit</code> and <code>offset</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="n">ItemsPage</span><span class="p">,</span> <span class="n">LimitOffsetPagination</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Coerce</span>
+
+<span class="n">LEGACY</span> <span class="o">=</span> <span class="n">LimitOffsetPagination</span><span class="p">(</span>
+    <span class="n">coerce</span><span class="o">=</span><span class="n">Coerce</span><span class="o">.</span><span class="n">LAX</span><span class="p">,</span>
+    <span class="n">integral_decimal</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">repeated</span><span class="o">=</span><span class="s2">"last"</span><span class="p">,</span>
+    <span class="n">on_overflow</span><span class="o">=</span><span class="s2">"clamp"</span><span class="p">,</span>
+    <span class="n">stable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">envelope</span><span class="o">=</span><span class="n">ItemsPage</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Default</th>
+<th><code>LEGACY</code> above</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>limit=2.0</code></td>
+<td><code>422</code></td>
+<td><code>200</code>, limit 2</td>
+</tr>
+<tr>
+<td><code>limit=1&amp;limit=2</code></td>
+<td><code>422</code> <code>duplicate</code></td>
+<td><code>200</code>, limit 2</td>
+</tr>
+<tr>
+<td><code>offset=1000000001</code></td>
+<td><code>422</code></td>
+<td><code>200</code>, empty page, real <code>count</code></td>
+</tr>
+<tr>
+<td><code>offset</code> beyond <code>2**63 - 1</code></td>
+<td><code>422</code></td>
+<td><code>200</code>, empty page, no giant <code>OFFSET</code> sent to the database</td>
+</tr>
+</tbody>
+</table>
+<p>Input acceptance is independent of the envelope: the policy decides which values parse, <code>ItemsPage</code> decides the response shape. A route whose item fields are chosen at run time returns <code>OffsetPage[JsonObject]</code> and maps or <code>dataclasses.replace</code>s the items, keeping the page metadata.</p>
+<p>Forms Hinoki does not accept even with the policy, because they are quirks of other validation libraries rather than part of Hinoki's contract: digit-group underscores (<code>2_0</code> read as 20). Beyond-SQL-range values answer an empty <code>200</code> instead of a server error.</p>
         
       </article>
 
@@ -847,14 +894,14 @@
             <ul><li><a href="#defaults-for-the-whole-application">Defaults for the whole application</a>
             <ul><li><a href="#concurrent-count-and-rows">Concurrent count and rows</a></li><li><a href="#direct-schema-projection">Direct schema projection</a></li></ul>
           </li><li><a href="#cursor-keyset-pagination">Cursor (keyset) pagination</a></li><li><a href="#limitoffset-pagination-capping-and-custom-envelopes">Limit/offset pagination, capping and custom envelopes</a>
-            <ul><li><a href="#ordering-modes-example">Ordering modes example</a></li><li><a href="#parameter-bounds-duplicates-envelopes-and-ordering">Parameter bounds, duplicates, envelopes and ordering</a></li><li><a href="#built-in-itemspage-envelope-and-queryfilters-composition">Built-in ItemsPage envelope and Query[Filters] composition</a></li></ul>
+            <ul><li><a href="#ordering-modes-example">Ordering modes example</a></li><li><a href="#parameter-bounds-duplicates-envelopes-and-ordering">Parameter bounds, duplicates, envelopes and ordering</a></li><li><a href="#built-in-itemspage-envelope-and-queryfilters-composition">Built-in ItemsPage envelope and Query[Filters] composition</a></li><li><a href="#adopting-a-legacy-input-policy">Adopting a legacy input policy</a></li></ul>
           </li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:50:21 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/pagination.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

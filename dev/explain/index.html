@@ -570,8 +570,8 @@
           <h1 id="explain-an-error-or-replay-a-request">Explain an error or replay a request<a class="headerlink" href="#explain-an-error-or-replay-a-request" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>5 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -639,11 +639,11 @@ request is also appended as one JSON line to a file that rotates at about 1 MiB
 </tr>
 <tr>
 <td><code>events</code></td>
-<td>In order, with milliseconds since the request began: <code>sql</code> (the statement text with quoted literals masked, the number of parameters and whether it is a write) and <code>tx</code> (<code>begin</code>, <code>savepoint</code>, <code>release</code>, <code>rollback_to</code>, <code>commit</code>, <code>rollback</code>, with the exception class that rolled back).</td>
+<td>In order, with milliseconds since the request began: <code>sql</code> (the statement text with quoted literals masked, the number of parameters and whether it is a write), <code>tx</code> (<code>begin</code>, <code>savepoint</code>, <code>release</code>, <code>rollback_to</code>, <code>commit</code>, <code>rollback</code>, with the exception class that rolled back), <code>guard</code> and <code>effect</code> (see below).</td>
 </tr>
 <tr>
-<td><code>sql_statements</code>, <code>writes</code>, <code>transaction</code></td>
-<td>Counts, and <code>committed</code>, <code>rolled_back</code> or <code>none</code> for the last outermost transaction.</td>
+<td><code>sql_statements</code>, <code>writes</code>, <code>transaction</code>, <code>effects</code>, <code>failed_effects</code></td>
+<td>Counts, <code>committed</code>, <code>rolled_back</code> or <code>none</code> for the last outermost transaction, and the number of external calls and how many failed.</td>
 </tr>
 <tr>
 <td><code>request</code></td>
@@ -651,6 +651,42 @@ request is also appended as one JSON line to a file that rotates at about 1 MiB
 </tr>
 </tbody>
 </table>
+<h3 id="guards-and-external-calls">Guards and external calls<a class="headerlink" href="#guards-and-external-calls" title="Permanent link">&para;</a></h3>
+<p>Two more event kinds answer "why this status" and "what happened outside the
+database":</p>
+<ul>
+<li><code>guard</code> is the verdict of each check in the order it ran: <code>policy</code> (allowed
+  host, CORS, HTTPS), <code>session</code>, <code>authentication</code>, <code>rate_limit</code>, <code>negotiation</code>,
+  <code>binding</code> (the 422) and <code>handler</code>. A refusal carries the status and error
+  code, such as <code>refused 401 unauthorized</code>; the guards before it are <code>passed</code>.</li>
+<li><code>effect</code> is one call to Redis, with the operation (<code>set</code>, <code>publish</code>, ...), the
+  key or channel, <code>ok</code>, and for a failure the error class and <code>cause</code>. A <code>set</code>
+  also has <code>bytes</code> and <code>ttl_ms</code>. Keys and channels are masked: a segment that
+  looks like an identifier, a long number or a token becomes <code>*</code>. Values are
+  never stored.</li>
+</ul>
+<p>The events share one clock, so the order shows what committed before what
+failed. A request that saves a row, writes Redis and fails to publish reads:</p>
+<div class="language-text highlight"><pre><span></span><code>guard authentication: passed
+guard negotiation: passed
+guard binding: passed
+sql write INSERT INTO certificates (session, pem) VALUES (?, ?)  [2 params]
+tx commit
+redis set certs:user-*:* bytes=21 ttl_ms=120000 ok
+redis publish notify:user-*:* bytes=2 FAILED CacheUnavailable
+guard handler: refused (503 storage_unavailable)
+</code></pre></div>
+<p>The row and the key stay and no notification was sent, so the 503 does not
+mean nothing happened. For a call to another service, record it from your own
+code:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">journal</span>
+
+<span class="n">journal</span><span class="o">.</span><span class="n">note_effect</span><span class="p">(</span>
+    <span class="s2">"billing"</span><span class="p">,</span> <span class="s2">"charge"</span><span class="p">,</span> <span class="s2">"/v1/charges"</span><span class="p">,</span> <span class="n">error</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="p">{</span><span class="s2">"bytes"</span><span class="p">:</span> <span class="mi">120</span><span class="p">}</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>Authentication headers named <code>*-key</code>, <code>*-auth</code>, <code>*-session</code> or <code>*-sid</code> are
+redacted like <code>authorization</code>.</p>
 <h3 id="what-is-sanitized">What is sanitized<a class="headerlink" href="#what-is-sanitized" title="Permanent link">&para;</a></h3>
 <p>Secrets never reach the journal. A header whose name or value is sensitive
 (<code>authorization</code>, cookies, tokens, API keys) keeps only its name. Body and query
@@ -676,6 +712,14 @@ method, path, query, sanitized headers and body with <code>SyncClient</code>, an
 the recorded status and error code. <code>--output</code> names the file (default
 <code>tests/test_replay_&lt;id&gt;.py</code>); the command refuses to overwrite an existing file,
 and warns when the project's pytest <code>python_files</code> would not collect the name.</p>
+<p>The journal keeps the <code>Host</code> header, the names of the cookies (their values are
+redacted) and every header that is not a secret, so a tenant header such as
+<code>x-tenant</code> reaches the replay. The case sends <code>host</code>, <code>cookie</code> as
+<code>session=synthetic-session</code> and the tenant header as recorded, which is what a
+host-based tenant or an <code>allowed_hosts</code> check needs to reproduce the answer.</p>
+<p><code>--check module:function</code> adds a call <code>function(reply)</code> at the end of the case.
+Put the project's own assertions there: rows in the database, the key and TTL in
+Redis, the calls your fake HTTP service recorded.</p>
 <p>Redacted values are replaced by synthetic ones (<code>Bearer synthetic-token</code>,
 <code>synthetic-&lt;header&gt;</code>). When the journal has no body (<code>too_large</code>, <code>not_json</code>),
 the case sends a minimal valid body derived from the operation's OpenAPI schema
@@ -693,7 +737,9 @@ not reproduce a recorded <code>422</code>.</p>
   fetches, <code>db.atomic</code> scopes). SQL that Rust runs without Python, as the
   native CRUD lanes do, is not seen; neither are the statements of the
   transaction commands themselves.</li>
-<li>Cache and Redis calls are not recorded: the cache has no single entry point.</li>
+<li>Redis calls are recorded (see below) only for <code>RedisCache</code>; the memory and
+  database caches, and calls your own code makes to other services, appear only
+  when it calls <code>hinoki.journal.note_effect</code> itself.</li>
 <li>Statement timings are not recorded, only the offset at which each started.</li>
 <li>Streamed responses (<code>client.stream</code>) and requests that fail before an answer
   exists are not journaled.</li>
@@ -724,14 +770,14 @@ not reproduce a recorded <code>422</code>.</p>
           
           
             <ul><li><a href="#an-error-code">An error code</a></li><li><a href="#the-journal">The journal</a>
-            <ul><li><a href="#what-is-sanitized">What is sanitized</a></li></ul>
+            <ul><li><a href="#guards-and-external-calls">Guards and external calls</a></li><li><a href="#what-is-sanitized">What is sanitized</a></li></ul>
           </li><li><a href="#a-request">A request</a></li><li><a href="#replay-as-a-test">Replay as a test</a></li><li><a href="#limits">Limits</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/explain.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

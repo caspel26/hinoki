@@ -570,7 +570,7 @@
           <h1 id="diff-two-contracts-with-hinoki-diff-contract">Diff two contracts with <code>hinoki diff-contract</code><a class="headerlink" href="#diff-two-contracts-with-hinoki-diff-contract" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></span>
             <span>2 min read</span>
           </p>
           
@@ -625,7 +625,7 @@ hinoki<span class="w"> </span>diff-contract<span class="w"> </span>openapi-old.j
 </code></pre></div>
 <p>Every entry needs <code>id</code> and <code>reason</code>; unknown keys and duplicate ids are errors (exit 2). An entry that approves no difference is listed as unused and fails the run, so a fixed difference gets removed; <code>--allow-unused</code> keeps the run green.</p>
 <h2 id="output-and-exit-codes">Output and exit codes<a class="headerlink" href="#output-and-exit-codes" title="Permanent link">&para;</a></h2>
-<p>A table goes to standard output and <code>--report FILE</code> writes the JSON report (<code>differences</code> with status <code>different</code> or <code>approved</code>, <code>unused_allowlist</code>, <code>incomplete</code>, <code>totals</code>). Live values go through the parity redaction (<code>--redact-header</code> and <code>--redact-query</code> add names), and the report states URLs without credentials.</p>
+<p>A table goes to standard output and <code>--report FILE</code> writes the JSON report (<code>differences</code> with status <code>different</code> or <code>approved</code>, <code>unused_allowlist</code>, <code>incomplete</code>, <code>totals</code>). <code>--header NAME=VALUE</code> (repeatable) sends the header to both apps with every live sample: <code>Host</code> for a host-based tenant, <code>Cookie</code>, a tenant header. Live values go through the parity redaction (<code>--redact-header</code> and <code>--redact-query</code> add names), and the report states URLs without credentials.</p>
 <p>Exit <code>0</code> no unapproved difference, <code>1</code> differences or unused entries, <code>2</code> usage error, <code>3</code> a live sample failed or timed out (<code>--deadline</code> and <code>--concurrency</code> work as in parity).</p>
         
         <aside class="related" aria-label="Related pages">
@@ -655,7 +655,7 @@ hinoki<span class="w"> </span>diff-contract<span class="w"> </span>openapi-old.j
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/diff-contract.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

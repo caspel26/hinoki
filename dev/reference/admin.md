@@ -42,7 +42,7 @@
 
 - `hinoki.admin.Download(content: 'bytes | str', filename: 'str', media_type: 'str' = 'text/csv; charset=utf-8') -> None`: A safe file download returned by an admin page handler. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Download)
 
-- `hinoki.admin.Redirect(notice: 'str | None' = None, query: 'Mapping[str, str] | None' = None, to: 'str | None' = None, tone: 'Tone | None' = None) -> None`: Answer ``303`` back to the current page (or to ``to=`` inside the admin), optionally with a notice declared in ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
+- `hinoki.admin.Redirect(...)`: Answer ``303`` back to the current page (or to ``to=`` inside the admin), optionally with a notice declared in ``notices=`` and extra query parameters. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Redirect)
 
 `Block` is the base class of every page block (`Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Chart`, `Link`, `Form`, `ActionButton` and any [`ui.Component`](https://hinoki.caspel.dev/dev/reference/ui.md#hinoki.ui.Component)); annotate a block function that returns several blocks as `tuple[Block, ...]`. It is the class `hinoki.ui.Block`, and the read-only blocks are the classes of [`hinoki.ui`](https://hinoki.caspel.dev/dev/reference/ui.md).
 

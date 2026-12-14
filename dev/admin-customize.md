@@ -405,7 +405,7 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `Form(submit="Save", initial=None, cancel="")` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows, and `cancel` sets a safe admin path for the cancel link (empty keeps the form's URL). At most one per page. |
 | `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="", confirm="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
-`Redirect(notice=None, query=None, to=None, tone=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own. The notice is green; `tone=Tone.WARN` (or any other `Tone`) colours it differently.
+`Redirect(notice=None, query=None, to=None, tone=None, outcome=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own. The notice is green; `tone=Tone.WARN` (or any other `Tone`) colours it differently.
 
 ### Charts
 
@@ -1027,6 +1027,32 @@ async def import_vouchers(
 ```
 
 The preview callback runs inside a rolled-back savepoint so it cannot persist domain writes or audit entries; confirming consumes the single-use `_stage` + `_confirmed` token and deletes temporary upload files whether the action succeeds, fails, or is cancelled.
+
+### Preview on one worker, confirm on another
+
+By default the staged form and files live in the memory and the private temporary directory of the worker that served the preview, so the confirmation must reach the same worker. `Admin(stage_dir="/var/lib/app/admin-stage")` stages in a directory every worker can read and write instead (a volume shared by the workers of one host or pod; the directory is created with mode `0700`, never serve it). The `admin.stage_dir`, `admin.stage_max_entries` and `admin.stage_max_bytes` settings (`APP_ADMIN__STAGE_DIR` and so on) do the same for an `Admin` that gives no `stage_dir=`, so a deployment chooses it without code. `stage_max_entries` (default `128`) and `stage_max_bytes` (default 32 MiB) bound it; when a new staging would exceed them the oldest entries are removed, and the limits are soft across processes by what is being staged at that moment.
+
+* The claim is one atomic `rename`, so of two concurrent submits (or the same token on two workers) exactly one runs the action and the other answers `409`.
+* The entry stores the posted form text, not the instance: the confirming worker validates it again and checks the loaded selects against what the signed-in account may choose now. The account, the action and the concrete path are bound to the entry, the token is signed for them, and the confirming request passes the same permission and CSRF checks as any other.
+* An entry lives for the confirmation token's ten minutes. Expired entries, **Cancel**, a confirmed or failed run and leftovers of a crashed worker (after an hour) are all deleted with their files.
+
+### Show what an action did after the redirect
+
+`Redirect(outcome=admin.ActionOutcome(summary, counts, issues))` keeps a typed result for the page the redirect lands on and sends only an opaque `?done=outcome:<id>`:
+
+<!-- doctest: skip reason="fragment: action is the handler's ActionRequest" -->
+```python
+return admin.Redirect(
+    to=action.return_to(action.admin_url("vouchers")),
+    outcome=admin.ActionOutcome(
+        "Imported 2 vouchers for Autumn.",
+        {"Imported": 2, "Duplicates": 1, "Invalid": 2},
+        (admin.RowIssue(5, "VCH-BAD-01: Discount must be positive"),),
+    ),
+)
+```
+
+The destination page (the list with its `status=` and `page=` kept in `to`) shows the summary, the counts and a table of the row problems, in the warning colour when there are problems. Only the account that ran the action sees it, for an hour, on any worker when `stage_dir` is set; the result is held in memory per worker otherwise. At most 200 issues are kept and `omitted` counts the rest; texts are escaped. `outcome` and `notice` are exclusive, and a page `Redirect` accepts it too. The runnable example is `examples/admin_vouchers_import.py`.
 
 ## Export files (`Download`)
 

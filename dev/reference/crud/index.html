@@ -307,7 +307,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 04:24:15 UTC">December 4, 2026</span></span>
-            <span>13 min read</span>
+            <span>14 min read</span>
           </p>
           
         </header>
@@ -354,9 +354,12 @@ ownership, schema requirements and omitting generated actions.</p>
     <span class="p">]</span>
     <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">item_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"item_id"</span><span class="p">,</span>
+    <span class="n">update_method</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"PATCH"</span><span class="p">,</span> <span class="s2">"PUT"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"PATCH"</span><span class="p">,</span>
     <span class="n">operation_ids</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">stable_order</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">errors</span><span class="p">:</span> <span class="n">CrudErrors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">input_errors</span><span class="p">:</span> <span class="n">InputErrors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CrudDeclaration</span>
 </code></pre></div>
 
@@ -386,7 +389,15 @@ a <code>QuerySet</code> of the target. Every ids field needs an entry.
 order, so an unordered query reaches the database unordered (<code>CursorPagination</code>
 needs an order and refuses it); pages are then not stable under writes.
 <code>errors=CrudErrors(...)</code> gives this resource its own answers to duplicate,
-validation, not-found and foreign-key failures.</p>
+validation, not-found and foreign-key failures.
+<code>input_errors=InputErrors(...)</code> answers invalid input of the generated
+create and update like the route decorators do. With <code>defer=</code> the update
+checks those constraints after the access policy and the row lookup, so a
+missing user, a foreign row or an unknown id answers before them.
+<code>fields=True</code> lets the list and the detail take <code>?fields=id,title</code> and answer
+only those fields of the public schema; <code>fields=("id", "title")</code> narrows the
+allowlist. Names outside it are a 422, so a request never shows a field the
+schema leaves out. Not combined with a custom pagination envelope.</p>
 
 
     </div>
@@ -1408,6 +1419,28 @@ declared by a <code>T | None</code> type argument.</p>
 
 
 
+<h3 id="hinoki.filters.FilterSet.select" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">select</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+  </span>
+
+<a href="#hinoki.filters.FilterSet.select" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">select</span><span class="p">:</span> <span class="n">Select</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h3 id="hinoki.filters.FilterSet.extra" class="doc doc-heading">
             <span class="doc doc-object-name doc-attribute-name">extra</span>
 
@@ -1597,6 +1630,28 @@ declared by a <code>T | None</code> type argument.</p>
 
 <a href="#hinoki.filters.FilterSet.nulls" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">nulls</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.filters.FilterSet.selected" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">selected</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.filters.FilterSet.selected" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">selected</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1829,6 +1884,31 @@ names, plus <code>search</code> and <code>ordering</code> when declared.</p>
         <p>The filters of a parsed query string; names in <code>reserved</code> (the
 pagination parameters) are left alone. A parameter that is not
 declared, is repeated or has a wrong value raises <code>ValidationError</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.filters.FilterSet.parse_fields" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">parse_fields</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+  </span>
+
+<a href="#hinoki.filters.FilterSet.parse_fields" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">parse_fields</span><span class="p">(</span><span class="n">values</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The names of <code>?fields=a,b</code>; an empty value selects nothing in
+particular, a repeated parameter or too many names is a 422.</p>
 
 
     </div>
@@ -2627,7 +2707,7 @@ unique <code>column</code> equals <code>Caller.id</code> (or the verified claim 
           </li><li><a href="#hinoki.resources.CrudDeclaration">CrudDeclaration</a>
             <ul><li><a href="#hinoki.resources.CrudDeclaration.config">config</a></li><li><a href="#hinoki.resources.CrudDeclaration.path">path</a></li><li><a href="#hinoki.resources.CrudDeclaration.module">module</a></li><li><a href="#hinoki.resources.CrudDeclaration.name">name</a></li><li><a href="#hinoki.resources.CrudDeclaration.named">named</a></li><li><a href="#hinoki.resources.CrudDeclaration.generated">generated</a></li><li><a href="#hinoki.resources.CrudDeclaration.built">built</a></li><li><a href="#hinoki.resources.CrudDeclaration.bases">bases</a></li><li><a href="#hinoki.resources.CrudDeclaration.api">api</a></li><li><a href="#hinoki.resources.CrudDeclaration.build">build</a></li></ul>
           </li><li><a href="#hinoki.resources.Crud">Crud</a></li><li><a href="#filters">Filters</a></li><li><a href="#hinoki.filters.FilterSet">FilterSet</a>
-            <ul><li><a href="#hinoki.filters.FilterSet.search">search</a></li><li><a href="#hinoki.filters.FilterSet.ordering">ordering</a></li><li><a href="#hinoki.filters.FilterSet.extra">extra</a></li><li><a href="#hinoki.filters.FilterSet.fields">fields</a></li><li><a href="#hinoki.filters.FilterSet.plan">plan</a></li><li><a href="#hinoki.filters.FilterSet.conditions">conditions</a></li><li><a href="#hinoki.filters.FilterSet.order">order</a></li><li><a href="#hinoki.filters.FilterSet.search_term">search_term</a></li><li><a href="#hinoki.filters.FilterSet.scope">scope</a></li><li><a href="#hinoki.filters.FilterSet.arranged">arranged</a></li><li><a href="#hinoki.filters.FilterSet.nulls">nulls</a></li><li><a href="#hinoki.filters.FilterSet.collect">collect</a></li><li><a href="#hinoki.filters.FilterSet.build">build</a></li><li><a href="#hinoki.filters.FilterSet.check">check</a></li><li><a href="#hinoki.filters.FilterSet.produced_names">produced_names</a></li><li><a href="#hinoki.filters.FilterSet.check_reserved">check_reserved</a></li><li><a href="#hinoki.filters.FilterSet.check_column">check_column</a></li><li><a href="#hinoki.filters.FilterSet.check_orderable">check_orderable</a></li><li><a href="#hinoki.filters.FilterSet.check_cursor_key">check_cursor_key</a></li><li><a href="#hinoki.filters.FilterSet.parse">parse</a></li><li><a href="#hinoki.filters.FilterSet.assign">assign</a></li><li><a href="#hinoki.filters.FilterSet.is_null">is_null</a></li><li><a href="#hinoki.filters.FilterSet.apply">apply</a></li><li><a href="#hinoki.filters.FilterSet.arrange">arrange</a></li></ul>
+            <ul><li><a href="#hinoki.filters.FilterSet.search">search</a></li><li><a href="#hinoki.filters.FilterSet.ordering">ordering</a></li><li><a href="#hinoki.filters.FilterSet.select">select</a></li><li><a href="#hinoki.filters.FilterSet.extra">extra</a></li><li><a href="#hinoki.filters.FilterSet.fields">fields</a></li><li><a href="#hinoki.filters.FilterSet.plan">plan</a></li><li><a href="#hinoki.filters.FilterSet.conditions">conditions</a></li><li><a href="#hinoki.filters.FilterSet.order">order</a></li><li><a href="#hinoki.filters.FilterSet.search_term">search_term</a></li><li><a href="#hinoki.filters.FilterSet.scope">scope</a></li><li><a href="#hinoki.filters.FilterSet.arranged">arranged</a></li><li><a href="#hinoki.filters.FilterSet.nulls">nulls</a></li><li><a href="#hinoki.filters.FilterSet.selected">selected</a></li><li><a href="#hinoki.filters.FilterSet.collect">collect</a></li><li><a href="#hinoki.filters.FilterSet.build">build</a></li><li><a href="#hinoki.filters.FilterSet.check">check</a></li><li><a href="#hinoki.filters.FilterSet.produced_names">produced_names</a></li><li><a href="#hinoki.filters.FilterSet.check_reserved">check_reserved</a></li><li><a href="#hinoki.filters.FilterSet.check_column">check_column</a></li><li><a href="#hinoki.filters.FilterSet.check_orderable">check_orderable</a></li><li><a href="#hinoki.filters.FilterSet.check_cursor_key">check_cursor_key</a></li><li><a href="#hinoki.filters.FilterSet.parse">parse</a></li><li><a href="#hinoki.filters.FilterSet.parse_fields">parse_fields</a></li><li><a href="#hinoki.filters.FilterSet.assign">assign</a></li><li><a href="#hinoki.filters.FilterSet.is_null">is_null</a></li><li><a href="#hinoki.filters.FilterSet.apply">apply</a></li><li><a href="#hinoki.filters.FilterSet.arrange">arrange</a></li></ul>
           </li><li><a href="#hinoki.filters.Search">Search</a>
             <ul><li><a href="#hinoki.filters.Search.columns">columns</a></li></ul>
           </li><li><a href="#hinoki.filters.Bounds">Bounds</a>

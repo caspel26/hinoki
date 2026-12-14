@@ -38,6 +38,6 @@ Every entry needs `id` and `reason`; unknown keys and duplicate ids are errors (
 
 ## Output and exit codes
 
-A table goes to standard output and `--report FILE` writes the JSON report (`differences` with status `different` or `approved`, `unused_allowlist`, `incomplete`, `totals`). Live values go through the parity redaction (`--redact-header` and `--redact-query` add names), and the report states URLs without credentials.
+A table goes to standard output and `--report FILE` writes the JSON report (`differences` with status `different` or `approved`, `unused_allowlist`, `incomplete`, `totals`). `--header NAME=VALUE` (repeatable) sends the header to both apps with every live sample: `Host` for a host-based tenant, `Cookie`, a tenant header. Live values go through the parity redaction (`--redact-header` and `--redact-query` add names), and the report states URLs without credentials.
 
 Exit `0` no unapproved difference, `1` differences or unused entries, `2` usage error, `3` a live sample failed or timed out (`--deadline` and `--concurrency` work as in parity).

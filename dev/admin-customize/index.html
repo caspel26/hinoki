@@ -570,8 +570,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 11:34:36 UTC">December 14, 2026</span></span>
-            <span>58 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></span>
+            <span>60 min read</span>
           </p>
           
         </header>
@@ -1054,7 +1054,7 @@ purging is hidden and refused unless the model admin opts in with
 </tr>
 </tbody>
 </table>
-<p><code>Redirect(notice=None, query=None, to=None, tone=None)</code> answers <code>303</code> back to the same page (or to <code>to=</code>, which must be a safe relative path inside the admin), with <code>?done=...</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own. The notice is green; <code>tone=Tone.WARN</code> (or any other <code>Tone</code>) colours it differently.</p>
+<p><code>Redirect(notice=None, query=None, to=None, tone=None, outcome=None)</code> answers <code>303</code> back to the same page (or to <code>to=</code>, which must be a safe relative path inside the admin), with <code>?done=...</code>; the notice text is looked up in <code>notices</code>, so a URL can never carry text of its own. The notice is green; <code>tone=Tone.WARN</code> (or any other <code>Tone</code>) colours it differently.</p>
 <h3 id="charts">Charts<a class="headerlink" href="#charts" title="Permanent link">&para;</a></h3>
 <!-- doctest: skip reason="fragment: site is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/ratings-per-day"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Ratings per day"</span><span class="p">,</span> <span class="n">permission</span><span class="o">=</span><span class="s2">"ratings:view"</span><span class="p">)</span>
@@ -1669,6 +1669,26 @@ neither counts a row the caller may not see:</p>
     <span class="p">)</span>
 </code></pre></div>
 <p>The preview callback runs inside a rolled-back savepoint so it cannot persist domain writes or audit entries; confirming consumes the single-use <code>_stage</code> + <code>_confirmed</code> token and deletes temporary upload files whether the action succeeds, fails, or is cancelled.</p>
+<h3 id="preview-on-one-worker-confirm-on-another">Preview on one worker, confirm on another<a class="headerlink" href="#preview-on-one-worker-confirm-on-another" title="Permanent link">&para;</a></h3>
+<p>By default the staged form and files live in the memory and the private temporary directory of the worker that served the preview, so the confirmation must reach the same worker. <code>Admin(stage_dir="/var/lib/app/admin-stage")</code> stages in a directory every worker can read and write instead (a volume shared by the workers of one host or pod; the directory is created with mode <code>0700</code>, never serve it). The <code>admin.stage_dir</code>, <code>admin.stage_max_entries</code> and <code>admin.stage_max_bytes</code> settings (<code>APP_ADMIN__STAGE_DIR</code> and so on) do the same for an <code>Admin</code> that gives no <code>stage_dir=</code>, so a deployment chooses it without code. <code>stage_max_entries</code> (default <code>128</code>) and <code>stage_max_bytes</code> (default 32 MiB) bound it; when a new staging would exceed them the oldest entries are removed, and the limits are soft across processes by what is being staged at that moment.</p>
+<ul>
+<li>The claim is one atomic <code>rename</code>, so of two concurrent submits (or the same token on two workers) exactly one runs the action and the other answers <code>409</code>.</li>
+<li>The entry stores the posted form text, not the instance: the confirming worker validates it again and checks the loaded selects against what the signed-in account may choose now. The account, the action and the concrete path are bound to the entry, the token is signed for them, and the confirming request passes the same permission and CSRF checks as any other.</li>
+<li>An entry lives for the confirmation token's ten minutes. Expired entries, <strong>Cancel</strong>, a confirmed or failed run and leftovers of a crashed worker (after an hour) are all deleted with their files.</li>
+</ul>
+<h3 id="show-what-an-action-did-after-the-redirect">Show what an action did after the redirect<a class="headerlink" href="#show-what-an-action-did-after-the-redirect" title="Permanent link">&para;</a></h3>
+<p><code>Redirect(outcome=admin.ActionOutcome(summary, counts, issues))</code> keeps a typed result for the page the redirect lands on and sends only an opaque <code>?done=outcome:&lt;id&gt;</code>:</p>
+<!-- doctest: skip reason="fragment: action is the handler's ActionRequest" -->
+<div class="language-python highlight"><pre><span></span><code><span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span>
+    <span class="n">to</span><span class="o">=</span><span class="n">action</span><span class="o">.</span><span class="n">return_to</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"vouchers"</span><span class="p">)),</span>
+    <span class="n">outcome</span><span class="o">=</span><span class="n">admin</span><span class="o">.</span><span class="n">ActionOutcome</span><span class="p">(</span>
+        <span class="s2">"Imported 2 vouchers for Autumn."</span><span class="p">,</span>
+        <span class="p">{</span><span class="s2">"Imported"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"Duplicates"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"Invalid"</span><span class="p">:</span> <span class="mi">2</span><span class="p">},</span>
+        <span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">RowIssue</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s2">"VCH-BAD-01: Discount must be positive"</span><span class="p">),),</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>The destination page (the list with its <code>status=</code> and <code>page=</code> kept in <code>to</code>) shows the summary, the counts and a table of the row problems, in the warning colour when there are problems. Only the account that ran the action sees it, for an hour, on any worker when <code>stage_dir</code> is set; the result is held in memory per worker otherwise. At most 200 issues are kept and <code>omitted</code> counts the rest; texts are escaped. <code>outcome</code> and <code>notice</code> are exclusive, and a page <code>Redirect</code> accepts it too. The runnable example is <code>examples/admin_vouchers_import.py</code>.</p>
 <h2 id="export-files-download">Export files (<code>Download</code>)<a class="headerlink" href="#export-files-download" title="Permanent link">&para;</a></h2>
 <p>A <code>GET</code> (or <code>POST</code>) page can return <code>Download(content, filename, media_type="text/csv; charset=utf-8")</code> to serve an attachment behind the same admin session, multi-permission checks, and security headers:</p>
 <!-- doctest: skip reason="fragment: site is defined outside this block" -->
@@ -2099,7 +2119,7 @@ neither counts a row the caller may not see:</p>
           </li><li><a href="#show-a-rows-history">Show a row's history</a></li><li><a href="#several-forms-on-one-page">Several forms on one page</a>
             <ul><li><a href="#choices-from-a-loader">Choices from a loader</a></li></ul>
           </li><li><a href="#upload-a-file">Upload a file</a>
-            <ul><li><a href="#preview-and-confirm-an-upload">Preview and confirm an upload</a></li></ul>
+            <ul><li><a href="#preview-and-confirm-an-upload">Preview and confirm an upload</a></li><li><a href="#preview-on-one-worker-confirm-on-another">Preview on one worker, confirm on another</a></li><li><a href="#show-what-an-action-did-after-the-redirect">Show what an action did after the redirect</a></li></ul>
           </li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a>
             <ul><li><a href="#style-components-in-the-admin">Style components in the admin</a></li></ul>
           </li><li><a href="#choose-or-build-a-theme">Choose or build a theme</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
@@ -2108,7 +2128,7 @@ neither counts a row the caller may not see:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 11:34:36 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -570,8 +570,8 @@
           <h1 id="configure-an-application-with-settings">Configure an application with settings<a class="headerlink" href="#configure-an-application-with-settings" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>16 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></span>
+            <span>17 min read</span>
           </p>
           
         </header>
@@ -1064,6 +1064,24 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 </tr>
 <tr>
 <td><code>admin</code></td>
+<td><code>stage_dir</code></td>
+<td>none</td>
+<td>a directory every worker can read and write, used for staged confirmations and action outcomes by an <code>Admin</code> that names no <code>stage_dir=</code>; without it they stay per worker</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td><code>stage_max_entries</code></td>
+<td><code>128</code></td>
+<td><code>1</code> to <code>100000</code>; staged entries kept before the oldest are removed</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td><code>stage_max_bytes</code></td>
+<td><code>33554432</code></td>
+<td><code>1</code> to <code>17179869184</code>; bytes of staged files kept before the oldest are removed</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
 <td><code>min_password_length</code></td>
 <td><code>12</code></td>
 <td><code>8</code> to <code>128</code>; the shortest password the admin's own users may have</td>
@@ -1364,7 +1382,7 @@ NOTES_STRIPE_KEY               file         ***
 NOTES_THEME                    .env         dark
 </code></pre></div>
 <p>The second column is where each value came from: <code>override</code>, <code>environment</code>,
-<code>.env</code>, <code>toml</code>, <code>file</code> or <code>default</code>. The command reads the prefix, <code>.env</code> and
+<code>.env</code>, <code>toml</code>, <code>file</code>, <code>section default</code> or <code>default</code>. The command reads the prefix, <code>.env</code> and
 TOML file the class declares; <code>--prefix</code>, <code>--dotenv</code> and <code>--toml</code> override them.
 <code>--format json</code> prints the same for tools, and <code>--example</code> writes a ready
 <code>.env.example</code>: every variable with its default and type, required values blank
@@ -1408,6 +1426,21 @@ database, not a repeatable reset:</p>
 uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>blog.apps.blog.seed
 </code></pre></div>
 <p>Use a disposable database for the example. The seed command is not a production migration mechanism and is not run at app startup.</p>
+<h2 id="defaults-for-a-group-of-your-own">Defaults for a group of your own<a class="headerlink" href="#defaults-for-a-group-of-your-own" title="Permanent link">&para;</a></h2>
+<p>A field typed as a <code>settings.Settings</code> subclass may declare its own default for the group. A child variable replaces one field of it and every other field keeps the default your class declared; only the fields nothing configures fall back to the group class's own defaults.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">settings</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Mail</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">Settings</span><span class="p">):</span>
+    <span class="n">host</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"smtp.internal.test"</span>
+    <span class="n">port</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">587</span>
+    <span class="n">password</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">Secret</span> <span class="o">=</span> <span class="n">settings</span><span class="o">.</span><span class="n">Secret</span><span class="p">(</span><span class="s2">"replace-me"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ProjectSettings</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">Settings</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"APP_"</span><span class="p">):</span>
+    <span class="n">mail</span><span class="p">:</span> <span class="n">Mail</span> <span class="o">=</span> <span class="n">Mail</span><span class="p">(</span><span class="n">host</span><span class="o">=</span><span class="s2">"smtp.corp.test"</span><span class="p">)</span>
+</code></pre></div>
+<p>With <code>APP_MAIL__PORT=2525</code>, <code>hinoki settings</code> shows <code>APP_MAIL__HOST</code> as <code>section default</code> (<code>smtp.corp.test</code>), <code>APP_MAIL__PORT</code> as <code>environment</code> (<code>2525</code>) and <code>APP_MAIL__PASSWORD</code> as <code>default</code> with the value hidden. A <code>section default</code> row is a value that differs from the group class's own default, so you can see which default your class replaced and which survived. The merge is per field; there is no policy to switch it.</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Setting both <code>NOTES_STRIPE_KEY</code> and <code>NOTES_STRIPE_KEY_FILE</code> is an error; only a regular file up to 64 KiB is read.</li>
@@ -1442,13 +1475,13 @@ uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </sp
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#declare-fields">Declare fields</a></li><li><a href="#built-in-fields-and-defaults">Built-in fields and defaults</a></li><li><a href="#where-values-come-from">Where values come from</a></li><li><a href="#variable-names">Variable names</a></li><li><a href="#mistakes-fail-at-startup-all-at-once">Mistakes fail at startup, all at once</a></li><li><a href="#keep-secrets-secret">Keep secrets secret</a></li><li><a href="#see-what-is-in-effect">See what is in effect</a></li><li><a href="#your-own-loggers">Logging and your own loggers</a></li><li><a href="#8-database-connection-ownership">Database connection ownership</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#declare-fields">Declare fields</a></li><li><a href="#built-in-fields-and-defaults">Built-in fields and defaults</a></li><li><a href="#where-values-come-from">Where values come from</a></li><li><a href="#variable-names">Variable names</a></li><li><a href="#mistakes-fail-at-startup-all-at-once">Mistakes fail at startup, all at once</a></li><li><a href="#keep-secrets-secret">Keep secrets secret</a></li><li><a href="#see-what-is-in-effect">See what is in effect</a></li><li><a href="#your-own-loggers">Logging and your own loggers</a></li><li><a href="#8-database-connection-ownership">Database connection ownership</a></li><li><a href="#defaults-for-a-group-of-your-own">Defaults for a group of your own</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 16:02:44 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/settings.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
