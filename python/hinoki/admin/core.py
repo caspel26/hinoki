@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import re
 import types
@@ -9,6 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, tzinfo
 from pathlib import Path
 from typing import Any, overload
+from urllib.parse import quote, urlencode
 
 from hinoki.access import Access
 from hinoki.admin.actions import (
@@ -55,18 +57,67 @@ from hinoki.api import API
 from hinoki.auth import Caller
 from hinoki.errors import RegistrationError
 from hinoki.fields import SecretInput
+from hinoki.http.request import Request
+from hinoki.http.response import Response
 from hinoki.orm import Model
 from hinoki.orm.naming import table_names_conflict
 from hinoki.parsers import FormParser, MultiPartParser, Parser
 from hinoki.renderers import HTMLRenderer
-from hinoki.routing import THEME_ASSETS_ATTR, Options, RouteDeclaration, check_flag
+from hinoki.routing import (
+    KEEP_TRAILING_SLASH_ATTR,
+    THEME_ASSETS_ATTR,
+    Options,
+    RouteDeclaration,
+    check_flag,
+)
 from hinoki.schema import Schema
 from hinoki.settings import MAX_BODY_LIMIT, AdminSettings
 from hinoki.ui.theme_sources import ThemeChoice, ThemeRequest, choose
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
+PARAM_NAME = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 RESERVED = frozenset({"static", "search", "login", "logout", "password"})
 MAX_DASHBOARD_STATS = 24
+
+
+def slash_redirect_view(
+    param_names: tuple[str, ...],
+) -> Callable[..., Awaitable[Response]]:
+    """Redirect a slashless admin GET path to its trailing-slash canonical URL."""
+
+    async def redirect(
+        self: API,
+        request: Request,
+        **_params: str,
+    ) -> Response:
+        _ = self
+        path = request.path.rstrip("/") + "/"
+        target = "/" + quote(path, safe="/:@!$&'()*+,;=-._~").lstrip("/\\")
+        pairs = [
+            (key, value) for key in request.GET for value in request.GET.getlist(key)
+        ]
+        if pairs:
+            target = f"{target}?{urlencode(pairs)}"
+        return Response(308, headers=[("location", target)])
+
+    params = [
+        inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        inspect.Parameter("request", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+        *(
+            inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, annotation=str)
+            for name in param_names
+        ),
+    ]
+    redirect.__dict__["__signature__"] = inspect.Signature(
+        params, return_annotation=Response
+    )
+    redirect.__annotations__ = {
+        "self": API,
+        "request": Request,
+        **dict.fromkeys(param_names, str),
+        "return": Response,
+    }
+    return redirect
 
 
 def _validate_audit(audit: AuditSink | None, audit_models: bool) -> bool:
@@ -661,7 +712,16 @@ class Admin:
             view = clone(VIEWS[name], name)
             if name == "theme_asset":
                 setattr(view, THEME_ASSETS_ATTR, True)  # its tail names a theme asset
+            if self.trailing_slash and path == "/" and not self.prefix:
+                setattr(view, KEEP_TRAILING_SLASH_ATTR, True)
             namespace[name] = declare(view)
+            if self.trailing_slash and method == "GET" and name not in ASSETS:
+                self.declare_slash_redirect(
+                    namespace,
+                    f"{name}_slash",
+                    path,
+                    tuple(PARAM_NAME.findall(path)),
+                )
         self.declare_pages(namespace)
         self.declare_actions(namespace)
         namespace["bind_mount"] = staticmethod(self.bind_mount)
@@ -728,6 +788,23 @@ class Admin:
                     self.pages,
                 )
 
+    def declare_slash_redirect(
+        self,
+        namespace: dict[str, Any],
+        name: str,
+        path: str,
+        param_names: tuple[str, ...],
+    ) -> None:
+        """Register a 308 redirect from the slashless GET path to its trailing-slash
+        canonical URL (skipped for the root ``/`` of an unmounted prefixless admin)."""
+        if path == "/" and not self.base:
+            return
+        bare = self.bare_route_path(path)
+        options = Options(access=None, atomic=False, renderers=None)
+        namespace[name] = RouteDeclaration("GET", bare, options)(
+            clone(slash_redirect_view(param_names), name)
+        )
+
     def declare_pages(self, namespace: dict[str, Any]) -> None:
         """One GET route per page, and a POST twin for a page with a form."""
         for index, spec in enumerate(self.pages.values()):
@@ -738,6 +815,10 @@ class Admin:
             namespace[name] = RouteDeclaration("GET", path, reading)(
                 clone(page_view(spec.key, spec.params, submit=False), name)
             )
+            if self.trailing_slash:
+                self.declare_slash_redirect(
+                    namespace, f"{name}_slash", spec.path, spec.params
+                )
             if spec.form is not None:
                 writing = Options(
                     access=self.access,
@@ -796,6 +877,12 @@ class Admin:
             return self.prefix + path
         return self.prefix + path.rstrip("/") + "/"
 
+    def bare_route_path(self, path: str) -> str:
+        """The slashless twin of an admin route when ``trailing_slash=True``."""
+        if path == "/":
+            return self.prefix or "/"
+        return self.prefix + path.rstrip("/")
+
     @property
     def base(self) -> str:
         """The path the admin is reachable at: its own prefix under any ``Mount``."""
@@ -812,12 +899,6 @@ class Admin:
     def bind_mount(self, mount: str) -> None:
         """Called by ``Hinoki.include`` with the prefix of the ``Mount`` around the
         admin, so generated links, assets and the CSRF cookie path match the routes."""
-        if self.trailing_slash and mount and not self.prefix:
-            raise RegistrationError(
-                "admin: trailing_slash=True cannot serve the overview at "
-                f"{mount + '/'!r} under a Mount without an admin prefix; give the "
-                "admin a prefix such as Admin(prefix='/admin')"
-            )
         self.mount = mount
 
 

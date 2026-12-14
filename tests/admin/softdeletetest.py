@@ -50,8 +50,11 @@ def fake_site(state: ListState, principal: Caller[Any]) -> Site:
     return cast(
         Site,
         SimpleNamespace(
-            admin=SimpleNamespace(templates=Templates(), models={}, csrf=csrf),
+            admin=SimpleNamespace(
+                templates=Templates(), models={}, csrf=csrf, base="/admin"
+            ),
             principal=principal,
+            request=SimpleNamespace(POST={}),
             state=state,
             token=token,
             parts=Components(Templates()),

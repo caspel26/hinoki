@@ -945,3 +945,145 @@ def test_a_confirmation_text_is_bounded() -> None:
         admin.Confirmation("Title", "x" * 2001)
     with pytest.raises(ValueError, match="title"):
         admin.Confirmation(" ", "Body")
+
+
+async def test_bulk_return_to_preserves_safe_redirect_and_rejects_unsafe(
+    dynamic_db: str,
+) -> None:
+    calls: list[tuple[str, int]] = []
+    async with ASGIClient(dynamic_app(dynamic_db, calls)) as client:
+        csrf, hdrs = await _csrf_session(client, "/admin/confirm-items")
+        safe_dest = "/admin/confirm-items?q=alpha"
+        asked = await _post_form(
+            client,
+            BULK,
+            [
+                ("csrf", csrf),
+                ("action", "mark-done"),
+                ("ids", "1"),
+                ("ids", "2"),
+                ("return_to", safe_dest),
+            ],
+            hdrs,
+        )
+        html = asked.raw.decode()
+        assert asked.status == 200, html
+        assert cancel_href(html) == safe_dest
+        hidden = fields(html, BULK)
+        assert hidden["return_to"] == safe_dest
+        token = hidden["_confirmed"]
+
+        done = await _post_form(
+            client,
+            BULK,
+            [
+                ("csrf", csrf),
+                ("action", "mark-done"),
+                ("ids", "1"),
+                ("ids", "2"),
+                ("_confirmed", token),
+                ("return_to", safe_dest),
+            ],
+            hdrs,
+        )
+        assert done.status == 303, done.raw
+        location = dict(done.headers)["location"]
+        assert location.startswith("/admin/confirm-items?q=alpha&done=")
+        assert calls == [("mark", 1), ("mark", 2)]
+
+        # Unsafe return_to is ignored on both confirm page and redirect
+        offsite = await _post_form(
+            client,
+            BULK,
+            [
+                ("csrf", csrf),
+                ("action", "mark-done"),
+                ("ids", "1"),
+                ("return_to", "https://evil.example/steal"),
+            ],
+            hdrs,
+        )
+        offsite_html = offsite.raw.decode()
+        assert offsite.status == 200
+        assert "evil.example" not in offsite_html
+        assert cancel_href(offsite_html) == "/admin/confirm-items"
+        token2 = fields(offsite_html, BULK)["_confirmed"]
+        done2 = await _post_form(
+            client,
+            BULK,
+            [
+                ("csrf", csrf),
+                ("action", "mark-done"),
+                ("ids", "1"),
+                ("_confirmed", token2),
+                ("return_to", "https://evil.example/steal"),
+            ],
+            hdrs,
+        )
+        assert done2.status == 303
+        assert dict(done2.headers)["location"].startswith("/admin/confirm-items?done=")
+
+
+async def test_action_dynamic_confirm_with_return_to_flow(dynamic_db: str) -> None:
+    calls: list[tuple[str, int]] = []
+    site = admin.Admin(access=Access(auth=HeaderAuth(), permissions=[]), secret=SECRET)
+    site.register(ConfirmItem)
+
+    @site.page("/dashboard", title="Dashboard")
+    async def dashboard(page: admin.PageRequest[None]) -> admin.Page:
+        return admin.Page(
+            page.button(
+                "Purge alpha",
+                purge,
+                key=1,
+                tone=Tone.DANGER,
+                return_to=page.admin_url("dashboard", tab="done"),
+            )
+        )
+
+    async def confirm_purge(
+        context: admin.ConfirmContext[ConfirmItem],
+    ) -> admin.Confirmation:
+        row = await context.row(ConfirmItem, context.params["key"])
+        return admin.Confirmation(f"Purge {row.name}", f"Permanently purge {row.name}?")
+
+    @site.action(
+        "/items/{key}/purge",
+        confirm=confirm_purge,
+        notices={"purged": "Item purged."},
+    )
+    async def purge(action: admin.ActionRequest[None], key: int) -> admin.Redirect:
+        calls.append(("purge", key))
+        dest = action.return_to(action.admin_url("dashboard"))
+        return admin.Redirect(to=dest, notice="purged")
+
+    app = Hinoki(include=[site], modules=[DatabaseModule(dynamic_db)])
+    async with ASGIClient(app) as client:
+        csrf, hdrs = await _csrf_session(client, "/admin/dashboard")
+        asked = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [("csrf", csrf), ("return_to", "/admin/dashboard?tab=done")],
+            hdrs,
+        )
+        html = asked.raw.decode()
+        assert asked.status == 200, html
+        assert "Permanently purge alpha?" in html
+        assert cancel_href(html) == "/admin/dashboard?tab=done"
+        hidden = fields(html, "/admin/items/1/purge")
+        assert hidden["return_to"] == "/admin/dashboard?tab=done"
+
+        done = await _post_form(
+            client,
+            "/admin/items/1/purge",
+            [
+                ("csrf", csrf),
+                ("_confirmed", hidden["_confirmed"]),
+                ("return_to", hidden["return_to"]),
+            ],
+            hdrs,
+        )
+        assert done.status == 303
+        location = dict(done.headers)["location"]
+        assert location.startswith("/admin/dashboard?tab=done&done=")
+        assert calls == [("purge", 1)]

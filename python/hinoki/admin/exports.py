@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import unicodedata
 from collections.abc import AsyncIterable, AsyncIterator
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,7 @@ _FORMULA_PREFIXES = (
     "@",
     "\t",
     "\r",
+    "\n",
     "\uff1d",
     "\uff0b",
     "\uff0d",
@@ -29,13 +31,24 @@ _FORMULA_PREFIXES = (
 )
 
 
+def _is_leading_ignorable(char: str) -> bool:
+    return char.isspace() or unicodedata.category(char).startswith("C")
+
+
 def spreadsheet_text(value: object) -> str:
     """Return ``value`` as text escaped against spreadsheet formula injection.
 
-    Values starting with ``=``, ``+``, ``-``, ``@``, tab, carriage return, or
-    their full-width Unicode forms are prefixed with a leading single quote."""
+    Values starting with ``=``, ``+``, ``-``, ``@``, tab, newline, carriage
+    return, or their full-width Unicode forms—including after leading
+    whitespace or control characters—are prefixed with a leading single quote."""
     text = "" if value is None else str(value)
     if text.startswith(_FORMULA_PREFIXES):
+        return f"'{text}"
+    start = next(
+        (i for i, ch in enumerate(text) if not _is_leading_ignorable(ch)),
+        len(text),
+    )
+    if text[start:].startswith(_FORMULA_PREFIXES):
         return f"'{text}"
     return text
 

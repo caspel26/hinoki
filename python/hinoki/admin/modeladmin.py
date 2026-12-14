@@ -46,15 +46,22 @@ class BulkAction[M: Model]:
     notices: Mapping[str, str] = dataclass_field(default_factory=dict)
 
 
+MAX_INLINE_LIMIT = 50
+
+
 @dataclass(frozen=True, slots=True)
 class Inline:
-    """Child rows edited on their parent's page: ``fields`` of ``model``, whose
-    foreign key ``fk`` points at the parent. ``fk`` is needed only when ``model``
-    has several such keys."""
+    """Child rows edited or viewed on their parent's page: ``fields`` of
+    ``model``, whose foreign key ``fk`` points at the parent. ``fk`` is needed
+    only when ``model`` has several such keys. Set ``readonly=True`` to show
+    child rows without edit inputs, blank add rows or delete checkboxes, and
+    ``limit`` (1 to 50) to cap how many rows are shown."""
 
     model: type[Model]
     fields: tuple[str, ...]
     fk: str = ""
+    readonly: bool = False
+    limit: int = MAX_INLINE_LIMIT
 
 
 def parent_keys(parent: type[Model], child: type[Model]) -> list[str]:
@@ -74,12 +81,21 @@ def inline_problem(parent: type[Model], inline: Inline) -> str:
     """Why ``inline`` cannot be edited under ``parent``, or ``""``."""
     name = inline.model.__name__
     found = parent_keys(parent, inline.model)
+    problem = ""
     if inline.fk and inline.fk not in found:
-        return f"{name}.{inline.fk} is not a foreign key to {parent.__name__}"
-    if not inline.fk and len(found) != 1:
-        return f"{name} needs exactly one foreign key to {parent.__name__}, or fk="
-    if not inline.fields:
-        return f"{name} names no fields"
+        problem = f"{name}.{inline.fk} is not a foreign key to {parent.__name__}"
+    elif not inline.fk and len(found) != 1:
+        problem = f"{name} needs exactly one foreign key to {parent.__name__}, or fk="
+    elif not inline.fields:
+        problem = f"{name} names no fields"
+    elif (
+        not isinstance(inline.limit, int)
+        or isinstance(inline.limit, bool)
+        or not 1 <= inline.limit <= MAX_INLINE_LIMIT
+    ):
+        problem = f"{name} limit must be 1 to {MAX_INLINE_LIMIT}"
+    if problem:
+        return problem
     fixed = {inline_key(parent, inline), inline.model.__primary_key__}
     wrong = sorted(set(inline.fields) - (set(inline.model.__columns__) - fixed))
     return f"{name} cannot edit {wrong}" if wrong else ""
