@@ -310,6 +310,10 @@
               
             
               
+                <li><a class="side__link" href="../storage-s3/"><span>Store files in S3</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud/"><span>Generate CRUD routes</span></a></li>
               
             
@@ -566,7 +570,7 @@
           <h1 id="store-uploaded-files">Store uploaded files<a class="headerlink" href="#store-uploaded-files" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:39:19 UTC">December 1, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 03:46:13 UTC">December 14, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -658,10 +662,12 @@ in the application's origin. An unknown disposition raises <code>ValueError</cod
 writable directory, uses unique generated keys and atomically replaces a
 temporary file. Directories use mode <code>0700</code> and files use <code>0600</code>. The uploaded
 filename is metadata and is never used as a filesystem path.</p>
+<p><code>S3FileStorage</code> is a third backend for AWS S3 and MinIO; see
+<a href="../storage-s3/">Store files in S3</a>.</p>
 <h2 id="errors-and-access-control">Errors and access control<a class="headerlink" href="#errors-and-access-control" title="Permanent link">&para;</a></h2>
 <p>The public errors are <code>FileTooLarge</code> (413), <code>StorageQuotaExceeded</code> (507),
-<code>InvalidStorageKey</code> (400), <code>StoredFileNotFound</code> (404) and
-<code>StorageUnavailable</code> (503). A malformed key or filesystem failure does not
+<code>InvalidStorageKey</code> (400), <code>StoredFileNotFound</code> (404),
+<code>StorageUnavailable</code> (503) and, for S3, <code>StorageAccessDenied</code> (500). A malformed key or filesystem failure does not
 include a raw path in its public message. A missing <code>FileStorageModule</code> fails
 startup before a route that requests <code>FileStorage</code> becomes available.</p>
 <p>Storage checks whether a key is valid; it does not decide who owns that key.
@@ -676,7 +682,7 @@ values; storage does not stream request uploads directly to disk.</p>
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../idempotency/"><small>Previous</small><span>Idempotent requests</span></a>
-        <a class="pager__link pager__link--next" href="../crud/"><small>Next</small><span>Generate CRUD routes</span></a>
+        <a class="pager__link pager__link--next" href="../storage-s3/"><small>Next</small><span>Store files in S3</span></a>
       </nav>
     </main>
 
@@ -694,7 +700,7 @@ values; storage does not stream request uploads directly to disk.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 21:39:19 UTC">December 1, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 03:46:13 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/storage.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

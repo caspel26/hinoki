@@ -88,6 +88,7 @@ assert "/greeting" in app.openapi()["paths"]
 - [Requests and responses](https://hinoki.caspel.dev/dev/endpoints.md): what an action receives (path, query, body, forms, XML, files) and how its result is checked.
 - [Idempotent requests](https://hinoki.caspel.dev/dev/idempotency.md): declarative `Idempotency-Key` validation, payload fingerprinting, concurrency control and replay across database, cache and memory stores.
 - [Store uploaded files](https://hinoki.caspel.dev/dev/storage.md): bounded memory or local-disk storage with opaque keys and streamed downloads.
+- [Store files in S3](https://hinoki.caspel.dev/dev/storage-s3.md): the S3-compatible backend (AWS S3, MinIO) with typed settings, bounded ranged streaming and presigned URLs.
 - [Generate CRUD routes](https://hinoki.caspel.dev/dev/crud.md): list, retrieve and write actions from a model, with access and ownership rules.
 - [Errors](https://hinoki.caspel.dev/dev/errors.md): malformed requests, authentication failures and declared application errors.
 - [Stream a response](https://hinoki.caspel.dev/dev/streaming.md): `Stream`, `EventStream` and `File` answers sent while they are produced, on Kiso and Granian.

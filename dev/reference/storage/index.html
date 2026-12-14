@@ -306,13 +306,13 @@
           <h1 id="file-storage">File storage<a class="headerlink" href="#file-storage" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></span>
-            <span>4 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 06:03:26 UTC">December 14, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
         
-<p><code>from hinoki.storage import FileStorage, FileStorageModule, LocalFileStorage</code>. The <a href="../../storage/">storage guide</a> explains keys, limits and downloads.</p>
+<p><code>from hinoki.storage import FileStorage, FileStorageModule, LocalFileStorage</code>. The <a href="../../storage/">storage guide</a> explains keys, limits and downloads; the <a href="../../storage-s3/">S3 guide</a> covers <code>hinoki.s3</code>.</p>
 
 
 <div class="doc doc-object doc-class">
@@ -354,6 +354,54 @@
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.storage.FileStorage.start" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">start</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.storage.FileStorage.start" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">start</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Open what the backend owns; called once per worker by the module.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.storage.FileStorage.close" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">close</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.storage.FileStorage.close" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">close</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Release what <code>start</code> opened.</p>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -1153,6 +1201,66 @@
 
 
 
+<h2 id="hinoki.storage.StorageAccessDenied" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.storage.StorageAccessDenied</span>
+
+
+<a href="#hinoki.storage.StorageAccessDenied" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">StorageAccessDenied</span><span class="p">(</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">details</span><span class="p">:</span> <span class="n">Schema</span>
+    <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span>
+    <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>
+    <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">commit</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.storage.StorageError" href="#hinoki.storage.StorageError">StorageError</a></code></p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
 <h2 id="hinoki.storage.StorageUnavailable" class="doc doc-heading">
             <span class="doc doc-object-name doc-class-name">hinoki.storage.StorageUnavailable</span>
 
@@ -1208,6 +1316,1602 @@
     </div>
 
 </div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.S3FileStorage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.S3FileStorage</span>
+
+
+<a href="#hinoki.s3.S3FileStorage" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">S3FileStorage</span><span class="p">(</span>
+    <span class="n">settings</span><span class="p">:</span> <span class="n">S3Settings</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">client</span><span class="p">:</span> <span class="n">HTTPClient</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">clock</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">datetime</span><span class="p">,</span>
+    <span class="n">credential_provider</span><span class="p">:</span> <span class="n">CredentialProvider</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.storage.FileStorage" href="#hinoki.storage.FileStorage">FileStorage</a></code></p>
+
+
+
+        <p><code>FileStorage</code> over an S3-compatible bucket with SigV4, multipart and admin.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.S3Settings" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.S3Settings</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.S3Settings" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">S3Settings</span><span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.settings.Settings
+
+
+  
+      dataclass
+  " href="../settings/#hinoki.settings.Settings">Settings</a></code></p>
+
+
+
+        <p>Where and how to reach an S3-compatible bucket.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.PresignedURL" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.PresignedURL</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.PresignedURL" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PresignedURL</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">method</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"GET"</span><span class="p">,</span> <span class="s2">"PUT"</span><span class="p">,</span> <span class="s2">"HEAD"</span><span class="p">,</span> <span class="s2">"DELETE"</span><span class="p">],</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">expires_at</span><span class="p">:</span> <span class="n">datetime</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(),</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A time-limited URL for one object; hidden from <code>repr</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.PresignedPost" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.PresignedPost</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.PresignedPost" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PresignedPost</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">expires_at</span><span class="p">:</span> <span class="n">datetime</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A time-limited presigned POST form target and signed policy fields.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.ObjectMetadata" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.ObjectMetadata</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.ObjectMetadata" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ObjectMetadata</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">content_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">etag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">last_modified</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">metadata</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">version_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">storage_class</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">sse</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cache_control</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">content_disposition</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Metadata returned by <code>ahead_object</code> / <code>head_object</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.ObjectSummary" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.ObjectSummary</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.ObjectSummary" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ObjectSummary</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">etag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">last_modified</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">storage_class</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One object entry from <code>alist_objects</code> / <code>list_objects</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.ListObjectsPage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.ListObjectsPage</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.ListObjectsPage" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ListObjectsPage</span><span class="p">(</span>
+    <span class="n">contents</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">ObjectSummary</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">common_prefixes</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">is_truncated</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="n">next_continuation_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One page of <code>ListObjectsV2</code> results.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.ObjectVersion" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.ObjectVersion</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.ObjectVersion" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ObjectVersion</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">version_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">is_latest</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="n">size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">etag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">last_modified</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">is_delete_marker</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One object version or delete marker from <code>alist_object_versions</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.ListVersionsPage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.ListVersionsPage</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.ListVersionsPage" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ListVersionsPage</span><span class="p">(</span>
+    <span class="n">versions</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">ObjectVersion</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">common_prefixes</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">is_truncated</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="n">next_key_marker</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">next_version_id_marker</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One page of <code>ListObjectVersions</code> results.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.MultipartUpload" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.MultipartUpload</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.MultipartUpload" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">MultipartUpload</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">upload_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Handle for an in-progress multipart upload.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.CompletedPart" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.CompletedPart</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.CompletedPart" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CompletedPart</span><span class="p">(</span>
+    <span class="n">part_number</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">etag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">checksum_sha256</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Uploaded part identifier needed to complete a multipart upload.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.PartInfo" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.PartInfo</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.PartInfo" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PartInfo</span><span class="p">(</span>
+    <span class="n">part_number</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">etag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">last_modified</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Part summary returned by <code>alist_parts</code> / <code>list_parts</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.ListPartsPage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.ListPartsPage</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.ListPartsPage" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ListPartsPage</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">upload_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">parts</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">PartInfo</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">is_truncated</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="n">next_part_number_marker</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One page of <code>ListParts</code> results.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.CompletedMultipartUpload" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.CompletedMultipartUpload</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.CompletedMultipartUpload" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CompletedMultipartUpload</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">etag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">version_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">checksum_sha256</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Result returned by <code>acomplete_multipart_upload</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.CopyResult" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.CopyResult</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.CopyResult" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">CopyResult</span><span class="p">(</span>
+    <span class="n">etag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">last_modified</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">version_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Result returned by <code>acopy_object</code> / <code>copy_object</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.DeletedObject" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.DeletedObject</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.DeletedObject" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">DeletedObject</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">version_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">delete_marker</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One successfully deleted entry in <code>DeleteResult</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.DeleteError" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.DeleteError</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.DeleteError" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">DeleteError</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">version_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One failed entry in <code>DeleteResult</code> (no secrets or messages).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.DeleteResult" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.DeleteResult</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.DeleteResult" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">DeleteResult</span><span class="p">(</span>
+    <span class="n">deleted</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">DeletedObject</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">errors</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">DeleteError</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Aggregated outcome of <code>adelete_objects</code> / <code>delete_objects</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.BucketInfo" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.BucketInfo</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.BucketInfo" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">BucketInfo</span><span class="p">(</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">creation_date</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One bucket returned by <code>alist_buckets</code> / <code>list_buckets</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.Credentials" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.Credentials</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.s3.Credentials" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Credentials</span><span class="p">(</span>
+    <span class="n">access_key_id</span><span class="p">:</span> <span class="n">Secret</span><span class="p">,</span>
+    <span class="n">secret_access_key</span><span class="p">:</span> <span class="n">Secret</span><span class="p">,</span>
+    <span class="n">session_token</span><span class="p">:</span> <span class="n">Secret</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">expires_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>AWS credentials with redacted secrets and optional expiration.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.CredentialProvider" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.CredentialProvider</span>
+
+
+<a href="#hinoki.s3.CredentialProvider" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Base class for lazy, refreshable credential providers.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.StaticCredentialProvider" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.StaticCredentialProvider</span>
+
+
+<a href="#hinoki.s3.StaticCredentialProvider" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">StaticCredentialProvider</span><span class="p">(</span>
+    <span class="n">access_key_id</span><span class="p">:</span> <span class="n">Secret</span><span class="p">,</span>
+    <span class="n">secret_access_key</span><span class="p">:</span> <span class="n">Secret</span><span class="p">,</span>
+    <span class="n">session_token</span><span class="p">:</span> <span class="n">Secret</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.s3.CredentialProvider (hinoki.s3_credentials.CredentialProvider)" href="#hinoki.s3.CredentialProvider">CredentialProvider</a></code></p>
+
+
+
+        <p>Fixed credentials wrapped in <code>Secret</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.EnvCredentialProvider" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.EnvCredentialProvider</span>
+
+
+<a href="#hinoki.s3.EnvCredentialProvider" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">EnvCredentialProvider</span><span class="p">(</span><span class="n">env</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.s3.CredentialProvider (hinoki.s3_credentials.CredentialProvider)" href="#hinoki.s3.CredentialProvider">CredentialProvider</a></code></p>
+
+
+
+        <p>Reads <code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>, <code>AWS_SESSION_TOKEN</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.ProfileCredentialProvider" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.ProfileCredentialProvider</span>
+
+
+<a href="#hinoki.s3.ProfileCredentialProvider" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ProfileCredentialProvider</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">profile</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">credentials_file</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">config_file</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">env</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">sts_endpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">clock</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">datetime</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.s3.CredentialProvider (hinoki.s3_credentials.CredentialProvider)" href="#hinoki.s3.CredentialProvider">CredentialProvider</a></code></p>
+
+
+
+        <p>Reads AWS shared credentials/config profile files lazily.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.ContainerCredentialProvider" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.ContainerCredentialProvider</span>
+
+
+<a href="#hinoki.s3.ContainerCredentialProvider" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ContainerCredentialProvider</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">env</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">allow_insecure</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">clock</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">datetime</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="hinoki.s3_credentials._CachedProvider">_CachedProvider</span></code></p>
+
+
+
+        <p>ECS task role credentials via relative or full container URI.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.IMDSv2CredentialProvider" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.IMDSv2CredentialProvider</span>
+
+
+<a href="#hinoki.s3.IMDSv2CredentialProvider" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">IMDSv2CredentialProvider</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">endpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">IMDS_DEFAULT_ENDPOINT</span><span class="p">,</span>
+    <span class="n">env</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">clock</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">datetime</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="hinoki.s3_credentials._CachedProvider">_CachedProvider</span></code></p>
+
+
+
+        <p>EC2 Instance Metadata Service v2 (session token + IAM role credentials).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.WebIdentityCredentialProvider" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.WebIdentityCredentialProvider</span>
+
+
+<a href="#hinoki.s3.WebIdentityCredentialProvider" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">WebIdentityCredentialProvider</span><span class="p">(</span>
+    <span class="n">role_arn</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">token_file</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">role_session_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"hinoki-s3"</span><span class="p">,</span>
+    <span class="n">region</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"us-east-1"</span><span class="p">,</span>
+    <span class="n">sts_endpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">clock</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">datetime</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="hinoki.s3_credentials._CachedProvider">_CachedProvider</span></code></p>
+
+
+
+        <p>Exchanges an OIDC web identity token file via STS.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.AssumeRoleCredentialProvider" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.AssumeRoleCredentialProvider</span>
+
+
+<a href="#hinoki.s3.AssumeRoleCredentialProvider" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">AssumeRoleCredentialProvider</span><span class="p">(</span>
+    <span class="n">source</span><span class="p">:</span> <span class="n">CredentialProvider</span><span class="p">,</span>
+    <span class="n">role_arn</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">role_session_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"hinoki-s3"</span><span class="p">,</span>
+    <span class="n">external_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">region</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"us-east-1"</span><span class="p">,</span>
+    <span class="n">sts_endpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">clock</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">datetime</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="hinoki.s3_credentials._CachedProvider">_CachedProvider</span></code></p>
+
+
+
+        <p>Assumes an IAM role via STS <code>AssumeRole</code> using a source provider.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.s3.DefaultCredentialChain" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.s3.DefaultCredentialChain</span>
+
+
+<a href="#hinoki.s3.DefaultCredentialChain" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">DefaultCredentialChain</span><span class="p">(</span><span class="o">**</span><span class="n">options</span><span class="p">:</span> <span class="n">Unpack</span><span class="p">[</span><span class="n">ChainOptions</span><span class="p">])</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.s3.CredentialProvider (hinoki.s3_credentials.CredentialProvider)" href="#hinoki.s3.CredentialProvider">CredentialProvider</a></code></p>
+
+
+
+        <p>Ordered AWS credential chain (static, env, OIDC, profile, ECS, IMDSv2).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
         
       </article>
 
@@ -1226,16 +2930,16 @@
           
           
             <ul><li><a href="#hinoki.storage.FileStorage">FileStorage</a>
-            <ul><li><a href="#hinoki.storage.FileStorage.asave">asave</a></li><li><a href="#hinoki.storage.FileStorage.save">save</a></li><li><a href="#hinoki.storage.FileStorage.aread">aread</a></li><li><a href="#hinoki.storage.FileStorage.read">read</a></li><li><a href="#hinoki.storage.FileStorage.aexists">aexists</a></li><li><a href="#hinoki.storage.FileStorage.exists">exists</a></li><li><a href="#hinoki.storage.FileStorage.adelete">adelete</a></li><li><a href="#hinoki.storage.FileStorage.delete">delete</a></li><li><a href="#hinoki.storage.FileStorage.open_response">open_response</a></li></ul>
+            <ul><li><a href="#hinoki.storage.FileStorage.start">start</a></li><li><a href="#hinoki.storage.FileStorage.close">close</a></li><li><a href="#hinoki.storage.FileStorage.asave">asave</a></li><li><a href="#hinoki.storage.FileStorage.save">save</a></li><li><a href="#hinoki.storage.FileStorage.aread">aread</a></li><li><a href="#hinoki.storage.FileStorage.read">read</a></li><li><a href="#hinoki.storage.FileStorage.aexists">aexists</a></li><li><a href="#hinoki.storage.FileStorage.exists">exists</a></li><li><a href="#hinoki.storage.FileStorage.adelete">adelete</a></li><li><a href="#hinoki.storage.FileStorage.delete">delete</a></li><li><a href="#hinoki.storage.FileStorage.open_response">open_response</a></li></ul>
           </li><li><a href="#hinoki.storage.FileStorageModule">FileStorageModule</a>
             <ul><li><a href="#hinoki.storage.FileStorageModule.name">name</a></li><li><a href="#hinoki.storage.FileStorageModule.storage">storage</a></li><li><a href="#hinoki.storage.FileStorageModule.lifespan">lifespan</a></li></ul>
-          </li><li><a href="#hinoki.storage.LocalFileStorage">LocalFileStorage</a></li><li><a href="#hinoki.storage.MemoryFileStorage">MemoryFileStorage</a></li><li><a href="#hinoki.storage.StoredFile">StoredFile</a></li><li><a href="#hinoki.storage.StorageError">StorageError</a></li><li><a href="#hinoki.storage.FileTooLarge">FileTooLarge</a></li><li><a href="#hinoki.storage.StorageQuotaExceeded">StorageQuotaExceeded</a></li><li><a href="#hinoki.storage.InvalidStorageKey">InvalidStorageKey</a></li><li><a href="#hinoki.storage.StoredFileNotFound">StoredFileNotFound</a></li><li><a href="#hinoki.storage.StorageUnavailable">StorageUnavailable</a></li></ul>
+          </li><li><a href="#hinoki.storage.LocalFileStorage">LocalFileStorage</a></li><li><a href="#hinoki.storage.MemoryFileStorage">MemoryFileStorage</a></li><li><a href="#hinoki.storage.StoredFile">StoredFile</a></li><li><a href="#hinoki.storage.StorageError">StorageError</a></li><li><a href="#hinoki.storage.FileTooLarge">FileTooLarge</a></li><li><a href="#hinoki.storage.StorageQuotaExceeded">StorageQuotaExceeded</a></li><li><a href="#hinoki.storage.InvalidStorageKey">InvalidStorageKey</a></li><li><a href="#hinoki.storage.StoredFileNotFound">StoredFileNotFound</a></li><li><a href="#hinoki.storage.StorageAccessDenied">StorageAccessDenied</a></li><li><a href="#hinoki.storage.StorageUnavailable">StorageUnavailable</a></li><li><a href="#hinoki.s3.S3FileStorage">S3FileStorage</a></li><li><a href="#hinoki.s3.S3Settings">S3Settings</a></li><li><a href="#hinoki.s3.PresignedURL">PresignedURL</a></li><li><a href="#hinoki.s3.PresignedPost">PresignedPost</a></li><li><a href="#hinoki.s3.ObjectMetadata">ObjectMetadata</a></li><li><a href="#hinoki.s3.ObjectSummary">ObjectSummary</a></li><li><a href="#hinoki.s3.ListObjectsPage">ListObjectsPage</a></li><li><a href="#hinoki.s3.ObjectVersion">ObjectVersion</a></li><li><a href="#hinoki.s3.ListVersionsPage">ListVersionsPage</a></li><li><a href="#hinoki.s3.MultipartUpload">MultipartUpload</a></li><li><a href="#hinoki.s3.CompletedPart">CompletedPart</a></li><li><a href="#hinoki.s3.PartInfo">PartInfo</a></li><li><a href="#hinoki.s3.ListPartsPage">ListPartsPage</a></li><li><a href="#hinoki.s3.CompletedMultipartUpload">CompletedMultipartUpload</a></li><li><a href="#hinoki.s3.CopyResult">CopyResult</a></li><li><a href="#hinoki.s3.DeletedObject">DeletedObject</a></li><li><a href="#hinoki.s3.DeleteError">DeleteError</a></li><li><a href="#hinoki.s3.DeleteResult">DeleteResult</a></li><li><a href="#hinoki.s3.BucketInfo">BucketInfo</a></li><li><a href="#hinoki.s3.Credentials">Credentials</a></li><li><a href="#hinoki.s3.CredentialProvider">CredentialProvider</a></li><li><a href="#hinoki.s3.StaticCredentialProvider">StaticCredentialProvider</a></li><li><a href="#hinoki.s3.EnvCredentialProvider">EnvCredentialProvider</a></li><li><a href="#hinoki.s3.ProfileCredentialProvider">ProfileCredentialProvider</a></li><li><a href="#hinoki.s3.ContainerCredentialProvider">ContainerCredentialProvider</a></li><li><a href="#hinoki.s3.IMDSv2CredentialProvider">IMDSv2CredentialProvider</a></li><li><a href="#hinoki.s3.WebIdentityCredentialProvider">WebIdentityCredentialProvider</a></li><li><a href="#hinoki.s3.AssumeRoleCredentialProvider">AssumeRoleCredentialProvider</a></li><li><a href="#hinoki.s3.DefaultCredentialChain">DefaultCredentialChain</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 06:03:26 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/storage.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
