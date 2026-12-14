@@ -104,6 +104,8 @@ def test_tools_are_listed_as_read_only(server: Server) -> None:
         "check_project",
         "propose_model",
         "recent_requests",
+        "run_check",
+        "run_doctor",
     }
     assert all(t["annotations"]["readOnlyHint"] for t in tools.values())
     assert tools["explain_action"]["inputSchema"]["required"] == ["action"]
