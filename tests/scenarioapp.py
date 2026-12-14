@@ -16,7 +16,7 @@ from hinoki.settings import AppSettings
 
 HOST = "tenant-a.example.test"
 TOKENS = {"token-alice": "alice", "token-bob": "bob"}
-CLIENT = HTTPClient()
+CLIENT = HTTPClient(allow_private_addresses=True)
 
 
 class UserKey(HeaderAuth[str]):

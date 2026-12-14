@@ -967,7 +967,7 @@ async def test_the_real_client_fetches_on_the_native_lane(
 ) -> None:
     document = core.encode_json({"keys": [A.public_jwk()]})
     server, url, requests = await serve_document("200 OK", document)
-    client = HTTPClient()
+    client = HTTPClient(allow_private_addresses=True)
     monkeypatch.setattr(
         Idp, "jwks", JWKSSource(url, client=client, algorithms=["EdDSA"])
     )
@@ -992,7 +992,7 @@ async def test_the_real_client_follows_no_redirect_and_bounds_the_body(
     )
     server, url, requests = await serve_document(status, body, extra)
     # A client configured to follow redirects and read large bodies.
-    client = HTTPClient(follow_redirects=True)
+    client = HTTPClient(follow_redirects=True, allow_private_addresses=True)
     source = JWKSSource(url, client=client, algorithms=["EdDSA"], max_bytes=1024)
     async with target, server, client:
         with pytest.raises(KeysUnavailable):

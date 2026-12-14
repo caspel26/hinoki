@@ -1693,7 +1693,7 @@ async def test_kiso_serves_nested_page_audited_action_and_download(
     port = await worker.start()
     try:
         base_url = f"http://127.0.0.1:{port}"
-        async with HTTPClient() as http_client:
+        async with HTTPClient(allow_private_addresses=True) as http_client:
             jar: dict[str, str] = {}
             auth_cookie = await _kiso_login(http_client, base_url, jar)
 

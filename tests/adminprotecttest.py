@@ -15,6 +15,7 @@ from hinoki.admin import Admin, ModelAdmin
 from hinoki.auth import BaseAuth, Credentials
 from hinoki.db import Database, DatabaseModule
 from hinoki.orm import Model, OnDelete, QuerySet, field, foreign_key, use_database
+from hinoki.resources import RowScope
 from hinoki.testing import ASGIClient
 from tests.adminpagestest import SECRET
 
@@ -219,3 +220,33 @@ async def test_unreferenced_row_deletes_normally(database: str) -> None:
         )
         assert done.status == 303
         assert await Account.filter(id=2).aexists() is False
+
+
+async def test_model_admin_scope_filters_queryset_and_enforces_can(
+    database: str,
+) -> None:
+    _ = database
+    site = Admin(
+        access=Access(auth=HeaderAuth(), permissions=[]),
+        secret=SECRET,
+    )
+
+    @site.admin(Invoice)
+    class ScopedInvoiceAdmin(ModelAdmin[Invoice]):
+        slug = "invoices"
+        scope = RowScope.by_caller(Invoice, "tenant")
+
+    site.prepare()
+    caller = Caller(id="ours", user=None)
+    other = Caller(id="theirs", user=None)
+    entry = site.models["invoices"]
+
+    rows = await entry.queryset(caller).order_by("id")
+    assert [r.code for r in rows] == ["INV-100"]
+    ours_row = rows[0]
+    theirs_row = Invoice(id=99, account_id=1, code="INV-999", tenant="theirs")
+    assert entry.can(caller, "view", ours_row) is True
+    assert entry.can(caller, "change", ours_row) is True
+    assert entry.can(caller, "view", theirs_row) is False
+    assert entry.can(other, "view", ours_row) is False
+    assert entry.can(Caller(id="", user=None), "view") is False

@@ -304,3 +304,39 @@ def test_worker_cli_parser_and_postgres_skip_locked() -> None:
     assert parsed.target == "app:app"
     assert parsed.queues == "mail,billing"
     assert parsed.concurrency == 4
+
+
+async def test_memory_job_backend_evicts_oldest_completed_when_bounded() -> None:
+    with pytest.raises(ValueError, match="max_completed"):
+        MemoryJobBackend(max_completed=-1)
+
+    backend = MemoryJobBackend(max_completed=2)
+    now = int(time.time())
+    for idx in range(4):
+        rec = JobRecord(
+            id=f"j-{idx}",
+            queue="default",
+            job_name="demo.job",
+            status="pending",
+            priority=0,
+            payload_json="{}",
+            idempotency_key=None,
+            traceparent=None,
+            attempt=0,
+            max_attempts=1,
+            available_at=now,
+            locked_until=None,
+            worker_id=None,
+            last_error=None,
+            created_at=now,
+            updated_at=now,
+        )
+        await backend.enqueue(rec)
+        claimed = await backend.claim(("default",), "w1", 30)
+        assert claimed is not None
+        await backend.ack(claimed.id, "w1")
+
+    assert backend.get("j-0") is None
+    assert backend.get("j-1") is None
+    assert backend.get("j-2") is not None
+    assert backend.get("j-3") is not None

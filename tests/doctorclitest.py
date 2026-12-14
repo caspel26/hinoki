@@ -10,7 +10,19 @@ from uuid import UUID
 
 import pytest
 
-from hinoki import API, Access, Hinoki, Schema, __main__, crud, db, errors, http
+from hinoki import (
+    API,
+    Access,
+    Hinoki,
+    Mount,
+    Schema,
+    __main__,
+    admin,
+    crud,
+    db,
+    errors,
+    http,
+)
 from hinoki.ai.mcp import DevProject, tool_explain_action
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.errors import RegistrationError
@@ -517,3 +529,38 @@ def test_doctor_action_reports_extended_policy_fields_and_mcp_picks_them_up(
     assert explained["cors"]["origins"] == ["https://app.example.com"]
     assert explained["idempotent"]["required"] is True
     assert explained["rate_limit"]["limit"] == 5
+
+
+def test_doctor_warns_when_crud_row_scope_model_is_unscoped_in_admin(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class ScopedDoc(Model, table="doc_scoped_items"):
+        id: int = field(primary_key=True)
+        owner_id: str
+        title: str
+
+    class DocOut(Schema):
+        id: int
+        title: str
+
+    class DocAuth(ClaimsJWTAuth):
+        keys = (JWTKey("k1", "HS256", b"0123456789abcdef0123456789abcdef"),)
+
+    api_resource = crud(
+        ScopedDoc,
+        path="/scoped-docs",
+        read=DocOut,
+        access=Access(auth=DocAuth()),
+        scope=RowScope.by_caller(ScopedDoc, "owner_id"),
+    )
+    site = admin.Admin(secret="s" * 32)
+    site.register(ScopedDoc)
+    app = Hinoki(include=[api_resource, Mount("/admin", site)])
+    monkeypatch.setattr("hinoki.cli.doctor.build_app", lambda _target: app)
+
+    assert __main__.main(["doctor", "app:app", "--format", "json"]) == 0
+    checks = {
+        item["id"]: item for item in json.loads(capsys.readouterr().out)["checks"]
+    }
+    assert checks["application.admin_scope"]["status"] == "warning"
+    assert "ScopedDoc" in checks["application.admin_scope"]["message"]

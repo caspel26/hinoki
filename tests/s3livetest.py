@@ -80,7 +80,7 @@ async def make_bucket(endpoint: str) -> None:
     signed = storage._signer.sign_headers(
         "PUT", storage._target, "", {}, b"", datetime.now(UTC)
     )
-    async with HTTPClient() as client:
+    async with HTTPClient(allow_private_addresses=True) as client:
         deadline = time.monotonic() + 60
         while True:
             try:
@@ -131,7 +131,7 @@ async def test_live_minio_roundtrip_presign_and_errors(endpoint: str) -> None:
         assert "empty.png" in str(empty_resp.headers)
         assert await storage.adelete(empty.key)
 
-        async with HTTPClient() as plain:
+        async with HTTPClient(allow_private_addresses=True) as plain:
             got = await plain.aget(storage.presign_get(saved.key, expires=60).url)
             assert got.body == payload
             put = storage.presign_put(content_type="text/plain", expires=60)
@@ -264,7 +264,7 @@ async def test_live_minio_objects_and_presign(endpoint: str) -> None:
         await storage.adelete_object_tagging("admin/a.txt")
         assert await storage.aget_object_tagging("admin/a.txt") == {}
 
-        async with HTTPClient() as plain:
+        async with HTTPClient(allow_private_addresses=True) as plain:
             get_override = storage.presign_get(
                 "admin/a.txt",
                 expires=60,
