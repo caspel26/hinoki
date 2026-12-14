@@ -7748,7 +7748,7 @@ With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `s
 
 ### Share helpers through a base class
 
-The decorated class may derive from `API` subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order, so hooks are declared on the decorated class itself. A base that is itself a `crud(...)` resource, or that declares `list`, `retrieve`, `create`, `update` or `delete` while `crud(...)` generates it, raises `RegistrationError`. Routes of the base are mounted under the CRUD path.
+The decorated class may derive from `API` subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order. A base may supply a hook (a `get_queryset` that builds the owner-scoped query, say), and the decorated class overrides it by declaring it. Two unrelated bases that declare the same hook are a `RegistrationError` naming both, because the method resolution order would pick one silently: declare the hook on the decorated class and call `super()` or the base you want. [`hinoki doctor --action`](https://hinoki.caspel.dev/dev/crud.md#inspect-the-generated-routes) names the class that supplied each hook. A base that is itself a `crud(...)` resource, or that declares `list`, `retrieve`, `create`, `update` or `delete` while `crud(...)` generates it, raises `RegistrationError`. Routes of the base are mounted under the CRUD path.
 
 <!-- doctest: skip reason="fragment: API is defined outside this block" -->
 ```python
@@ -7766,6 +7766,121 @@ class Devices(UserOwned):
     async def get_queryset(self, principal: Any) -> Any:
         return Device.filter(label=self.owner_label())
 ```
+
+### Rows owned by a base class: `OwnedMixin`
+
+Use a mixin when several resources of one project share the same owner
+criterion; use `scope=owned_by(...)` when one resource needs it. `OwnedMixin`
+is plain Python inheritance: it declares `owner_column`, optionally
+`owner_claim` and `owner_key`, and builds the same `owned_by(...)` row scope,
+so lookups, updates and deletes follow the single scope implementation. It adds
+no hook, so it composes with a base that supplies `get_queryset`.
+
+<!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
+```python
+from hinoki.resources import OwnedMixin, from_user
+
+
+class UserOwned(OwnedMixin):  # application mixin: one project convention
+    owner_column = "user_id"
+    owner_key = from_user("id")
+
+
+@crud(Note, path="/notes", read=NoteOut, delete=True, access=signed_in)
+class Notes(UserOwned): ...
+```
+
+Redeclaring an owner attribute on the decorated class is the override. Passing
+`crud(scope=...)` next to the mixin, or two unrelated bases supplying the same
+owner attribute, is a `RegistrationError` naming both declarations. The
+function form of `crud(...)` does not take mixins. `hinoki doctor --action`
+and its JSON show `scope from:` with the class that supplied each attribute.
+
+Naming: a *mixin* is Python inheritance, a *scope* or *policy* is behaviour
+Hinoki composes from a declaration, and a *hook* is one visible phase of a
+route. ### Soft delete and restore: `SoftDeleteMixin`
+
+For a `@db.soft_delete()` model the list, retrieve and update already hide
+deleted rows and the generated `delete` marks them. `SoftDeleteMixin` shares
+the one remaining part, `POST /{item_id}/restore`, across resources: it reads
+`Model.only_deleted()` narrowed by the row scope (another owner's deleted row
+is a 404, a live row is a 404), calls `arestore()` in the route's transaction
+and answers the `read` schema through `to_schema`. Restoring needs the
+`update` access. Declare your own `restore` to replace it; a model that is not
+a soft-delete model is a `RegistrationError`.
+
+<!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
+```python
+@crud(Note, path="/notes", read=NoteOut, delete=True, access=signed_in)
+class Notes(UserOwned, SoftDeleteMixin): ...
+```
+
+The handwritten equivalent is a `@http.post("/{item_id}/restore", access=...,
+atomic=True, errors=(NotFound,))` method of about nine lines plus its imports,
+repeated per resource. A value held by a soft-deleted row stays reserved for a
+unique column. `hinoki doctor --action` shows `restore: ...SoftDeleteMixin`.
+
+### Tenant scope: `TenantMixin`
+
+`TenantMixin` is `OwnedMixin` whose owner is the verified `tenant` claim
+compared with `tenant_id`. It is the same row scope, so another tenant's row is
+a 404 on read, update, delete and restore. Redeclare `owner_column` or
+`owner_claim` to name other ones; the second resource below keeps the mixin and
+changes only the column.
+
+<!-- doctest: skip reason="fragment: models and schemas are defined outside this block" -->
+```python
+@crud(Doc, path="/docs", read=DocOut, access=signed_in)
+class Docs(TenantMixin): ...
+
+
+class OrgScoped(TenantMixin):
+    owner_column = "org_id"
+
+
+@crud(Invoice, path="/invoices", read=InvoiceOut, access=signed_in)
+class Invoices(OrgScoped): ...
+```
+
+### Mutation audit: `AuditMixin`
+
+`AuditMixin` calls one of two methods per generated `create`, `update`,
+`delete` (and `restore`) with an `AuditEvent(action, model, key, actor, phase)`:
+
+| Method | Runs | If it raises |
+| --- | --- | --- |
+| `audit(event)` | inside the write's transaction | the write rolls back |
+| `audit_after_commit(event)` | after the commit | logged; the write stays |
+
+Neither runs when the write fails or the row is outside the scope. Both do
+nothing by default; override the one you need.
+`hinoki doctor --action` shows `audit: audit from ..., audit_after_commit from ...`.
+
+### Filterable lists need no mixin
+
+`crud(filters=..., pagination=...)` with a `FilterSet` already composes
+filters, allowed orderings, pagination and the typed envelope declaratively
+(see [Filter, order and search the list](https://hinoki.caspel.dev/dev/crud.md#filter-order-and-search-the-list)),
+and mixins combine with it: `class Notes(UserOwned, SoftDeleteMixin)` plus
+`filters=NoteFilters` narrows only what the scope returned.
+
+## Field selection: `fields=`
+
+`crud(fields=True)` lets the list and the detail take `?fields=id,title` and answer
+only those fields. The allowlist is the public `read` schema (the detail schema for
+the detail); `fields=("id", "title")` narrows it. A name outside the allowlist, a
+repeated `fields` or more than 64 names is a `422`, so a request can never show a
+field the schema leaves out. Without `?fields=` the answer is unchanged.
+
+<!-- doctest: skip reason="fragment: Doc, DocOut and access are defined outside this block" -->
+```python
+@crud(Doc, path="/docs", read=DocOut, access=access, fields=True)
+class Docs(UserOwned): ...
+```
+
+The projection runs after the row scope and the filters, on the Python lane. It
+does not combine with a custom pagination envelope, and it selects top-level names
+only (no `author.name`).
 
 ## Mandatory row scope
 
@@ -8141,6 +8256,52 @@ invoice_errors = CrudErrors(duplicate=duplicate, declares=(ReferenceTaken,))
 * **Formatters.** An [`error_formatter`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) receives the mapped `status`, `code` and `message`, `event.exc` is the original exception and `event.problems` holds the validation problems. Branch on `event.problems`, not on `event.status == 422`.
 * **Lanes.** Mapping `duplicate`, `not_found` or `reference` leaves the action on the [native lane](https://hinoki.caspel.dev/dev/kiso.md#generated-crud): a failure that comes back from Rust is translated in Python. Mapping `validation` moves `create` and `update` to the Python lane (reason `crud_validation_errors`, shown by `hinoki routes --lanes`), because Rust renders its `422` from a fixed template; `list`, `retrieve` and `delete` stay native.
 
+### Check the body after the lookup
+
+`input_errors=errors.InputErrors(...)` answers invalid input of the generated `create` and `update` like it does on a handwritten route. With `defer=`, the generated `update` checks those constraints after the access policy and the row lookup, so a missing user, a foreign row or an unknown id answers before them, while a wrong type or a value over the schema's own limit still answers `422` first. The `change` hook then receives the checked values, which is where a domain rule and field encryption live:
+
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+```python
+# notes/apps/archives/api.py
+from typing import Any
+
+from hinoki import API, crud, errors
+from hinoki.orm import QuerySet
+from hinoki.resources import from_user, owned_by
+
+from notes.security import domain_user_access
+
+from .models import Archive
+from .schemas import ArchiveOut, ArchivePatch
+from .services import apply_archive_rules
+
+
+@crud(
+    Archive,
+    path="/archives",
+    read=ArchiveOut,
+    update=ArchivePatch,
+    access=domain_user_access,
+    scope=owned_by(Archive, "user_id", key=from_user("id")),
+    input_errors=errors.InputErrors(
+        defer=(errors.ValidationType.MIN_LENGTH,), deferred=BadPayload
+    ),
+)
+class Archives(API):
+    async def change(
+        self,
+        item: Archive,
+        scoped: QuerySet[Archive],
+        values: dict[str, Any],
+        principal: Any,
+    ) -> Archive:
+        return await super().change(
+            item, scoped, await apply_archive_rules(values), principal
+        )
+```
+
+The default keeps the eager `422`. A semantic limit that shares a constraint family with a structural one (`max_length=10000` in the schema and 255 in the domain) stays in the hook: `defer=` takes a constraint type, not a threshold. `input_errors=` together with `errors=CrudErrors(validation=...)` is a `RegistrationError`, because both would answer invalid input. A resource with `input_errors=` runs `create` and `update` on the Python lane (reason `input_errors`).
+
 ## Model hooks and Kiso
 
 Generated create and PATCH update write through the model, so its [lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md) run: create calls `acreate`, and update saves the item with the scoped query's conditions in its UPDATE, so a row that left the caller's scope since it was read is refused (`403`/`404`). A model that defines any of `before_save`, `before_create`, `after_create` or `after_save` is not eligible for the native create and update routes; they use the Python lane, while its list, retrieve and delete routes stay native. Deleting does not run hooks. A handler registered for the model's `Created`, `Updated` or `Deleted` [event](https://hinoki.caspel.dev/dev/events.md#model-events) likewise moves only the matching action (`create`, `update`, `delete`) to the Python lane, where the event is emitted; update then saves the instance with the scoped UPDATE, as it does for hooks.
@@ -8167,6 +8328,7 @@ Generated routes appear in the OpenAPI document with their schemas, access polic
 
 * `detail=DetailSchema` gives `retrieve` its own output schema while `read=` stays on `list`, `create` and `update`.
 * `item_name="id"` renames the `{item_id}` path parameter on `retrieve`, `update` and `delete`.
+* `update_method="PUT"` serves the generated `update` on `PUT` instead of the default `PATCH`; the body stays a partial update, so choose it only to keep an existing wire contract.
 * `operation_ids={"list": "list_items", ...}` sets explicit OpenAPI `operationId` values per action.
 * On `FilterSet`, set `extra = "ignore"` to ignore undeclared query keys instead of returning `422`, and use `Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]` to expose query parameter names that differ from the model column.
 * `errors=CrudErrors(...)` chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see [Choose the error answers](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers).
@@ -11939,7 +12101,7 @@ async def list_notes_raw(page: OffsetParams) -> OffsetPage[NoteOut]:
 
 ### Built-in `ItemsPage` envelope and `Query[Filters]` composition
 
-Pass `envelope=ItemsPage` on `PageNumberPagination(...)` or `LimitOffsetPagination(...)` when a list returns `{"items": [...], "count": N}` without writing a per-resource wrapper function; Hinoki specializes `ItemsPage[T]` from the route's `Page[T]` or `OffsetPage[T]` return annotation for both runtime narrowing and OpenAPI.
+Pass `envelope=ItemsPage` on `PageNumberPagination(...)` or `LimitOffsetPagination(...)` when a list returns `{"items": [...], "count": N}` without writing a per-resource wrapper function; Hinoki specializes `ItemsPage[T]` from the route's `Page[T]` or `OffsetPage[T]` return annotation for both runtime narrowing and OpenAPI. When every item is exactly the declared schema, the envelope is built from the items as they are and its own compiled check accepts them; an item that needs narrowing is still narrowed to the declared fields, and an item of another type is refused as an invalid response. A dictionary callback and `ItemsPage` answer the same bytes; `ItemsPage` adds one schema construction per page, which `benchmarks/envelopebench.py` measures against a callback.
 
 Manual `@http.get` actions can also combine `Query[Filters]` with `page: OffsetParams` (or `PageParams`) as long as the schema's field names and wire aliases are disjoint from the strategy's pagination parameters (otherwise route binding raises `RegistrationError` naming the conflicting keys):
 
@@ -11974,6 +12136,35 @@ async def list_notes_filtered(
         qs = qs.filter(archived=filters.archived)
     return (await qs.apaginate_offset(page)).map(NoteOut.from_model)
 ```
+
+### Adopting a legacy input policy
+
+A service that already answers a fixed set of query shapes (`limit=2.0`, repeated keys, values beyond `1e9`) keeps them by declaring one policy and reusing it on every route, rather than hand-parsing `limit` and `offset`:
+
+```python
+from hinoki.pagination import ItemsPage, LimitOffsetPagination
+from hinoki.schema import Coerce
+
+LEGACY = LimitOffsetPagination(
+    coerce=Coerce.LAX,
+    integral_decimal=True,
+    repeated="last",
+    on_overflow="clamp",
+    stable=False,
+    envelope=ItemsPage,
+)
+```
+
+| Input | Default | `LEGACY` above |
+|---|---|---|
+| `limit=2.0` | `422` | `200`, limit 2 |
+| `limit=1&limit=2` | `422` `duplicate` | `200`, limit 2 |
+| `offset=1000000001` | `422` | `200`, empty page, real `count` |
+| `offset` beyond `2**63 - 1` | `422` | `200`, empty page, no giant `OFFSET` sent to the database |
+
+Input acceptance is independent of the envelope: the policy decides which values parse, `ItemsPage` decides the response shape. A route whose item fields are chosen at run time returns `OffsetPage[JsonObject]` and maps or `dataclasses.replace`s the items, keeping the page metadata.
+
+Forms Hinoki does not accept even with the policy, because they are quirks of other validation libraries rather than part of Hinoki's contract: digit-group underscores (`2_0` read as 20). Beyond-SQL-range values answer an empty `200` instead of a server error.
 
 # Parsers and renderers
 
@@ -12917,7 +13108,7 @@ Every entry needs `id` and `reason`; unknown keys and duplicate ids are errors (
 
 ## Output and exit codes
 
-A table goes to standard output and `--report FILE` writes the JSON report (`differences` with status `different` or `approved`, `unused_allowlist`, `incomplete`, `totals`). Live values go through the parity redaction (`--redact-header` and `--redact-query` add names), and the report states URLs without credentials.
+A table goes to standard output and `--report FILE` writes the JSON report (`differences` with status `different` or `approved`, `unused_allowlist`, `incomplete`, `totals`). `--header NAME=VALUE` (repeatable) sends the header to both apps with every live sample: `Host` for a host-based tenant, `Cookie`, a tenant header. Live values go through the parity redaction (`--redact-header` and `--redact-query` add names), and the report states URLs without credentials.
 
 Exit `0` no unapproved difference, `1` differences or unused entries, `2` usage error, `3` a live sample failed or timed out (`--deadline` and `--concurrency` work as in parity).
 
@@ -12983,9 +13174,53 @@ Per request an entry holds:
 | `request_id`, `method`, `path`, `query`, `route`, `status`, `duration_ms` | The request line, the matched route (path and handler name) and the answer. The id is the one in the response header. |
 | `error` | The error `code` and message of an error answer. |
 | `validation` | For a `422`, each problem as `source` (`body`, `query`, `path`, `header`), `loc` and `kind` (the validation code, such as `type` or `required`). The source of a field is taken from the OpenAPI document and is best effort: an unknown one is reported as `body`. |
-| `events` | In order, with milliseconds since the request began: `sql` (the statement text with quoted literals masked, the number of parameters and whether it is a write) and `tx` (`begin`, `savepoint`, `release`, `rollback_to`, `commit`, `rollback`, with the exception class that rolled back). |
-| `sql_statements`, `writes`, `transaction` | Counts, and `committed`, `rolled_back` or `none` for the last outermost transaction. |
+| `events` | In order, with milliseconds since the request began: `sql` (the statement text with quoted literals masked, the number of parameters and whether it is a write), `tx` (`begin`, `savepoint`, `release`, `rollback_to`, `commit`, `rollback`, with the exception class that rolled back), `guard` and `effect` (see below). |
+| `sql_statements`, `writes`, `transaction`, `effects`, `failed_effects` | Counts, `committed`, `rolled_back` or `none` for the last outermost transaction, and the number of external calls and how many failed. |
 | `request` | The sanitized headers and JSON body, and `body_state`: `captured`, `none`, `too_large` (over 16 KiB), `not_json`. |
+
+### Guards and external calls
+
+Two more event kinds answer "why this status" and "what happened outside the
+database":
+
+* `guard` is the verdict of each check in the order it ran: `policy` (allowed
+  host, CORS, HTTPS), `session`, `authentication`, `rate_limit`, `negotiation`,
+  `binding` (the 422) and `handler`. A refusal carries the status and error
+  code, such as `refused 401 unauthorized`; the guards before it are `passed`.
+* `effect` is one call to Redis, with the operation (`set`, `publish`, ...), the
+  key or channel, `ok`, and for a failure the error class and `cause`. A `set`
+  also has `bytes` and `ttl_ms`. Keys and channels are masked: a segment that
+  looks like an identifier, a long number or a token becomes `*`. Values are
+  never stored.
+
+The events share one clock, so the order shows what committed before what
+failed. A request that saves a row, writes Redis and fails to publish reads:
+
+```text
+guard authentication: passed
+guard negotiation: passed
+guard binding: passed
+sql write INSERT INTO certificates (session, pem) VALUES (?, ?)  [2 params]
+tx commit
+redis set certs:user-*:* bytes=21 ttl_ms=120000 ok
+redis publish notify:user-*:* bytes=2 FAILED CacheUnavailable
+guard handler: refused (503 storage_unavailable)
+```
+
+The row and the key stay and no notification was sent, so the 503 does not
+mean nothing happened. For a call to another service, record it from your own
+code:
+
+```python
+from hinoki import journal
+
+journal.note_effect(
+    "billing", "charge", "/v1/charges", error=None, detail={"bytes": 120}
+)
+```
+
+Authentication headers named `*-key`, `*-auth`, `*-session` or `*-sid` are
+redacted like `authorization`.
 
 ### What is sanitized
 
@@ -13019,6 +13254,16 @@ the recorded status and error code. `--output` names the file (default
 `tests/test_replay_<id>.py`); the command refuses to overwrite an existing file,
 and warns when the project's pytest `python_files` would not collect the name.
 
+The journal keeps the `Host` header, the names of the cookies (their values are
+redacted) and every header that is not a secret, so a tenant header such as
+`x-tenant` reaches the replay. The case sends `host`, `cookie` as
+`session=synthetic-session` and the tenant header as recorded, which is what a
+host-based tenant or an `allowed_hosts` check needs to reproduce the answer.
+
+`--check module:function` adds a call `function(reply)` at the end of the case.
+Put the project's own assertions there: rows in the database, the key and TTL in
+Redis, the calls your fake HTTP service recorded.
+
 Redacted values are replaced by synthetic ones (`Bearer synthetic-token`,
 `synthetic-<header>`). When the journal has no body (`too_large`, `not_json`),
 the case sends a minimal valid body derived from the operation's OpenAPI schema
@@ -13038,7 +13283,9 @@ not reproduce a recorded `422`.
   fetches, `db.atomic` scopes). SQL that Rust runs without Python, as the
   native CRUD lanes do, is not seen; neither are the statements of the
   transaction commands themselves.
-* Cache and Redis calls are not recorded: the cache has no single entry point.
+* Redis calls are recorded (see below) only for `RedisCache`; the memory and
+  database caches, and calls your own code makes to other services, appear only
+  when it calls `hinoki.journal.note_effect` itself.
 * Statement timings are not recorded, only the offset at which each started.
 * Streamed responses (`client.stream`) and requests that fail before an answer
   exists are not journaled.
@@ -16508,6 +16755,9 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `admin` | `secret` | unset | The server secret (32+ bytes, from the environment or `*_FILE`) that keys the admin's CSRF tokens; an admin without its own `secret=` needs it |
 | `admin` | `session_hours` | `12` | `1` to `720`; a signed-in admin session ends this long after sign-in, whatever else happens |
 | `admin` | `idle_minutes` | `120` | `1` to `session_hours * 60`; ... or this long after its last request |
+| `admin` | `stage_dir` | none | a directory every worker can read and write, used for staged confirmations and action outcomes by an `Admin` that names no `stage_dir=`; without it they stay per worker |
+| `admin` | `stage_max_entries` | `128` | `1` to `100000`; staged entries kept before the oldest are removed |
+| `admin` | `stage_max_bytes` | `33554432` | `1` to `17179869184`; bytes of staged files kept before the oldest are removed |
 | `admin` | `min_password_length` | `12` | `8` to `128`; the shortest password the admin's own users may have |
 | `admin` | `theme` | unset | The theme of an `Admin` without its own `theme=`: a built-in name (`studio`, `console`, `paper`, `bento`), an [installed theme](https://hinoki.caspel.dev/dev/themes.md#installed-themes) or the path of a [theme directory](https://hinoki.caspel.dev/dev/themes.md); an unknown name is refused when the settings load, a path is read when the application starts |
 | `response` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](https://hinoki.caspel.dev/dev/cookies.md#header-form)) |
@@ -16637,7 +16887,7 @@ NOTES_THEME                    .env         dark
 ```
 
 The second column is where each value came from: `override`, `environment`,
-`.env`, `toml`, `file` or `default`. The command reads the prefix, `.env` and
+`.env`, `toml`, `file`, `section default` or `default`. The command reads the prefix, `.env` and
 TOML file the class declares; `--prefix`, `--dotenv` and `--toml` override them.
 `--format json` prints the same for tools, and `--example` writes a ready
 `.env.example`: every variable with its default and type, required values blank
@@ -16697,6 +16947,26 @@ uv run python -m blog.apps.blog.seed
 ```
 
 Use a disposable database for the example. The seed command is not a production migration mechanism and is not run at app startup.
+
+## Defaults for a group of your own
+
+A field typed as a `settings.Settings` subclass may declare its own default for the group. A child variable replaces one field of it and every other field keeps the default your class declared; only the fields nothing configures fall back to the group class's own defaults.
+
+```python
+from hinoki import settings
+
+
+class Mail(settings.Settings):
+    host: str = "smtp.internal.test"
+    port: int = 587
+    password: settings.Secret = settings.Secret("replace-me")
+
+
+class ProjectSettings(settings.Settings, prefix="APP_"):
+    mail: Mail = Mail(host="smtp.corp.test")
+```
+
+With `APP_MAIL__PORT=2525`, `hinoki settings` shows `APP_MAIL__HOST` as `section default` (`smtp.corp.test`), `APP_MAIL__PORT` as `environment` (`2525`) and `APP_MAIL__PASSWORD` as `default` with the value hidden. A `section default` row is a value that differs from the group class's own default, so you can see which default your class replaced and which survived. The merge is per field; there is no policy to switch it.
 
 ## Errors and edge cases
 
@@ -19630,7 +19900,7 @@ The handler takes a `PageRequest` (followed by any typed path parameters declare
 | `Form(submit="Save", initial=None, cancel="")` | The `form=` schema as a form; `initial` maps field names to the values a `GET` shows, and `cancel` sets a safe admin path for the cancel link (empty keeps the form's URL). At most one per page. |
 | `ActionButton(label, action, tone=Tone.NEUTRAL, return_to="", confirm="")` | A CSRF-protected POST button targeting an `@site.action` path inside the admin (unsafe paths render as plain text). |
 
-`Redirect(notice=None, query=None, to=None, tone=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own. The notice is green; `tone=Tone.WARN` (or any other `Tone`) colours it differently.
+`Redirect(notice=None, query=None, to=None, tone=None, outcome=None)` answers `303` back to the same page (or to `to=`, which must be a safe relative path inside the admin), with `?done=...`; the notice text is looked up in `notices`, so a URL can never carry text of its own. The notice is green; `tone=Tone.WARN` (or any other `Tone`) colours it differently.
 
 ### Charts
 
@@ -20252,6 +20522,32 @@ async def import_vouchers(
 ```
 
 The preview callback runs inside a rolled-back savepoint so it cannot persist domain writes or audit entries; confirming consumes the single-use `_stage` + `_confirmed` token and deletes temporary upload files whether the action succeeds, fails, or is cancelled.
+
+### Preview on one worker, confirm on another
+
+By default the staged form and files live in the memory and the private temporary directory of the worker that served the preview, so the confirmation must reach the same worker. `Admin(stage_dir="/var/lib/app/admin-stage")` stages in a directory every worker can read and write instead (a volume shared by the workers of one host or pod; the directory is created with mode `0700`, never serve it). The `admin.stage_dir`, `admin.stage_max_entries` and `admin.stage_max_bytes` settings (`APP_ADMIN__STAGE_DIR` and so on) do the same for an `Admin` that gives no `stage_dir=`, so a deployment chooses it without code. `stage_max_entries` (default `128`) and `stage_max_bytes` (default 32 MiB) bound it; when a new staging would exceed them the oldest entries are removed, and the limits are soft across processes by what is being staged at that moment.
+
+* The claim is one atomic `rename`, so of two concurrent submits (or the same token on two workers) exactly one runs the action and the other answers `409`.
+* The entry stores the posted form text, not the instance: the confirming worker validates it again and checks the loaded selects against what the signed-in account may choose now. The account, the action and the concrete path are bound to the entry, the token is signed for them, and the confirming request passes the same permission and CSRF checks as any other.
+* An entry lives for the confirmation token's ten minutes. Expired entries, **Cancel**, a confirmed or failed run and leftovers of a crashed worker (after an hour) are all deleted with their files.
+
+### Show what an action did after the redirect
+
+`Redirect(outcome=admin.ActionOutcome(summary, counts, issues))` keeps a typed result for the page the redirect lands on and sends only an opaque `?done=outcome:<id>`:
+
+<!-- doctest: skip reason="fragment: action is the handler's ActionRequest" -->
+```python
+return admin.Redirect(
+    to=action.return_to(action.admin_url("vouchers")),
+    outcome=admin.ActionOutcome(
+        "Imported 2 vouchers for Autumn.",
+        {"Imported": 2, "Duplicates": 1, "Invalid": 2},
+        (admin.RowIssue(5, "VCH-BAD-01: Discount must be positive"),),
+    ),
+)
+```
+
+The destination page (the list with its `status=` and `page=` kept in `to`) shows the summary, the counts and a table of the row problems, in the warning colour when there are problems. Only the account that ran the action sees it, for an hour, on any worker when `stage_dir` is set; the result is held in memory per worker otherwise. At most 200 issues are kept and `omitted` counts the rest; texts are escaped. `outcome` and `notice` are exclusive, and a page `Redirect` accepts it too. The runnable example is `examples/admin_vouchers_import.py`.
 
 ## Export files (`Download`)
 
