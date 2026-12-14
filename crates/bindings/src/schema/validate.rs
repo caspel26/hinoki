@@ -307,15 +307,15 @@ impl<'a, V: View> Run<'a, V> {
         } else {
             text
         };
-        let size = self.view.char_count(&text).map_err(Abort::View)?;
-        if !self.length(node, size, path, "character")? {
-            return Ok(None);
-        }
         let Ok(matched) = self.view.text(&text) else {
             return self.fail(path, "type", "must be valid Unicode text".to_owned());
         };
         if matched.contains('\0') {
             return self.fail(path, "nul", "must not contain NUL characters".to_owned());
+        }
+        let size = self.view.char_count(&text).map_err(Abort::View)?;
+        if !self.length(node, size, path, "character")? {
+            return Ok(None);
         }
         if !self.pattern(node, Some(matched), path)? {
             return Ok(None);
