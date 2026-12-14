@@ -85,3 +85,11 @@ description: API reference for the optional admin.
 ::: hinoki.admin.users.limits.DatabaseLoginWindow
     options:
       show_if_no_docstring: true
+
+::: hinoki.admin.users.mfa.AdminMfaService
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.mfakeys.KeyRing
+    options:
+      show_if_no_docstring: true
