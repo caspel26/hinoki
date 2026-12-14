@@ -9,7 +9,7 @@ import typing
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
-from hinoki.admin.actions import build_redirect_location, safe_admin_path
+from hinoki.admin.actions import build_redirect_location
 from hinoki.admin.authviews import AUTH_VIEW_FUNCTIONS
 from hinoki.admin.components import icon_name
 from hinoki.admin.confirm import (
@@ -84,6 +84,7 @@ from hinoki.admin.site import (
     guarded,
     parse_key,
     row_lock,
+    safe_admin_path,
 )
 from hinoki.admin.templates import Raw, escape
 from hinoki.api import API

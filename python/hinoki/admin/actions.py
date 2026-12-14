@@ -12,7 +12,7 @@ import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 from hinoki.admin.confirm import (
@@ -36,7 +36,14 @@ from hinoki.admin.csrf import (
 from hinoki.admin.forms import TEXT_KINDS, FormField, label_of
 from hinoki.admin.modeladmin import OutOfScope
 from hinoki.admin.parts import Tone
-from hinoki.admin.site import INT_MAX, INT_MIN, REFUSALS, Site, refusal_message
+from hinoki.admin.site import (
+    INT_MAX,
+    INT_MIN,
+    REFUSALS,
+    Site,
+    refusal_message,
+    safe_admin_path,
+)
 from hinoki.admin.templates import Raw, escape
 from hinoki.admin.uploads import FileParam, file_params, read_uploads
 from hinoki.admin.users.service import ACTIONS
@@ -510,41 +517,6 @@ def render_concrete_path(
 
 
 # -- open-redirect protection ------------------------------------------------
-
-
-def _has_unsafe_segment(path: str) -> bool:
-    for seg in path.split("/"):
-        decoded = unquote(seg)
-        if decoded in {".", ".."} or "/" in decoded or "\\" in decoded:
-            return True
-    return False
-
-
-_MIN_SAFE_ORD = 0x21
-_DEL_ORD = 0x7F
-
-
-def safe_admin_path(base: str, target: str) -> str | None:
-    """Return ``target`` if it is a safe relative admin path, else ``None``."""
-    invalid_raw = (
-        not isinstance(target, str)
-        or not target
-        or any(ord(ch) < _MIN_SAFE_ORD or ord(ch) >= _DEL_ORD for ch in target)
-        or "\\" in target
-        or target.startswith("//")
-    )
-    if invalid_raw:
-        return None
-    split = urlsplit(target)
-    path = split.path
-    bad_split = (
-        bool(split.scheme or split.netloc or split.fragment)
-        or not path.startswith("/")
-        or _has_unsafe_segment(path)
-    )
-    if bad_split or (base and path != base and not path.startswith(base + "/")):
-        return None
-    return urlunsplit(("", "", path, split.query, ""))
 
 
 def build_redirect_location(
