@@ -33,7 +33,11 @@ from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.pages import PageSpec, build_spec, check_permission, page_view
 from hinoki.admin.parts import Event, Link
 from hinoki.admin.site import DASHBOARD_STATS, SECURITY_HEADERS, find_registration
-from hinoki.admin.staging import ActionStageStore
+from hinoki.admin.staging import (
+    DEFAULT_MAX_BYTES,
+    DEFAULT_MAX_ENTRIES,
+    open_stores,
+)
 from hinoki.admin.templates import Templates, TemplatesDirectory, placeholders
 from hinoki.admin.themes import Theme
 from hinoki.admin.users.auth import (
@@ -218,6 +222,9 @@ class Admin:
         logo: str = "",
         implicit_head: bool | None = None,
         trailing_slash: bool = False,
+        stage_dir: str | os.PathLike[str] | None = None,
+        stage_max_entries: int = DEFAULT_MAX_ENTRIES,
+        stage_max_bytes: int = DEFAULT_MAX_BYTES,
     ) -> None:
         check_per_page(per_page, "Admin", ValueError)
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
@@ -265,7 +272,10 @@ class Admin:
         self.models: dict[str, ModelAdmin[Any]] = {}
         self.pages: dict[str, PageSpec] = {}
         self.actions: dict[str, ActionSpec] = {}
-        self.staging = ActionStageStore()
+        self._stage_given = stage_dir is not None
+        self.staging, self.outcomes = open_stores(
+            stage_dir, stage_max_entries, stage_max_bytes
+        )
         self._custom_shapes: set[tuple[str, tuple[str, ...]]] = set()
         self._param_names: dict[tuple[str, ...], str] = {}
         self.manage_users = manage_users
@@ -357,13 +367,20 @@ class Admin:
         self, settings: AdminSettings | None, env_prefix: str = ""
     ) -> None:
         """Use the app's ``admin`` settings: the secret (unless the admin was given
-        its own), the theme (unless it was given one) and the session and
-        password rules of its own users."""
+        its own), the theme (unless it was given one), the staging directory
+        (unless it was given one) and the session and password rules of its own
+        users."""
         if self.users is not None and settings is not None:
             self.users.bind(settings)
         if settings is not None and settings.theme and not self._theme_given:
             self.use_theme(settings.theme, "the admin.theme setting")
             self._theme_from_settings = True
+        if settings is not None and settings.stage_dir and not self._stage_given:
+            self.staging, self.outcomes = open_stores(
+                settings.stage_dir,
+                settings.stage_max_entries,
+                settings.stage_max_bytes,
+            )
         if self._csrf is not None:
             return
         if settings is None or settings.secret is None:

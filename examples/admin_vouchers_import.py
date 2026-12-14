@@ -328,10 +328,6 @@ def _register_import_flow(site: admin.Admin) -> None:
         permission="vouchers:add",
         form=ImportVouchersForm,
         confirm=preview_voucher_import,
-        notices={
-            "imported": "Vouchers imported.",
-            "partial": "Vouchers imported; duplicates or invalid rows were skipped.",
-        },
         audit="vouchers.import",
     )
     async def import_vouchers(
@@ -352,7 +348,6 @@ def _register_import_flow(site: admin.Admin) -> None:
                 status="active",
                 note=note,
             )
-        partial = bool(plan.duplicates or plan.invalid)
         action.audit(
             target_type="voucher-batch",
             target_id=action.data.campaign,
@@ -371,8 +366,18 @@ def _register_import_flow(site: admin.Admin) -> None:
         dest = action.return_to(action.admin_url("vouchers"))
         return admin.Redirect(
             to=dest,
-            notice="partial" if partial else "imported",
-            tone=admin.Tone.WARN if partial else None,
+            outcome=admin.ActionOutcome(
+                f"Imported {len(plan.valid)} vouchers for {action.data.campaign}.",
+                {
+                    "Imported": len(plan.valid),
+                    "Duplicates": len(plan.duplicates),
+                    "Invalid": len(plan.invalid),
+                },
+                tuple(
+                    admin.RowIssue(row, f"{code}: {reason}")
+                    for row, code, reason in plan.invalid
+                ),
+            ),
         )
 
 
@@ -381,8 +386,12 @@ def build_voucher_import_app(
     *,
     secret: str = DEFAULT_SECRET,
     seed_on_startup: bool = False,
+    stage_dir: str | None = None,
+    allowed_hosts: tuple[str, ...] | None = None,
 ) -> Hinoki:
     """Build the Hinoki application with the voucher admin."""
+    if seed_on_startup and allowed_hosts is None:
+        allowed_hosts = ("127.0.0.1", "localhost")
 
     async def write_audit(entry: admin.AuditEntry) -> None:
         await VoucherAudit.acreate(
@@ -401,6 +410,7 @@ def build_voucher_import_app(
         site="Voucher Admin",
         per_page=5,
         audit=write_audit,
+        stage_dir=stage_dir,
     )
 
     @site.admin(Voucher)
@@ -447,9 +457,7 @@ def build_voucher_import_app(
     return Hinoki(
         include=[site],
         modules=[DatabaseModule(db_url)],
-        settings=AppSettings(allowed_hosts=("127.0.0.1", "localhost"))
-        if seed_on_startup
-        else None,
+        settings=AppSettings(allowed_hosts=allowed_hosts) if allowed_hosts else None,
         on_startup=[_seed_startup] if seed_on_startup else (),
     )
 

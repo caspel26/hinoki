@@ -19,6 +19,7 @@ from hinoki.admin.core import Admin
 from hinoki.admin.detail import DetailPage
 from hinoki.admin.exports import StreamDownload, spreadsheet_text
 from hinoki.admin.modeladmin import BulkAction, Inline, ModelAdmin, action
+from hinoki.admin.outcomes import ActionOutcome, RowIssue
 from hinoki.admin.pages import (
     ActionButton,
     ActionForm,
@@ -52,6 +53,7 @@ __all__ = [
     "THEMES",
     "ActionButton",
     "ActionForm",
+    "ActionOutcome",
     "ActionRequest",
     "Admin",
     "AuditEntry",
@@ -81,6 +83,7 @@ __all__ = [
     "PageRequest",
     "Redirect",
     "Refusal",
+    "RowIssue",
     "Section",
     "Stat",
     "Stats",

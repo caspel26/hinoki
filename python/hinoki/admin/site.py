@@ -11,6 +11,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 from hinoki.admin.components import initials
 from hinoki.admin.csrf import cookie_header
 from hinoki.admin.modeladmin import ModelAdmin, OutOfScope
+from hinoki.admin.outcomes import OUTCOME_PREFIX, render_outcome
 from hinoki.admin.parts import TONES, Refusal, Tone
 from hinoki.admin.templates import Raw
 from hinoki.admin.users.auth import EVERYTHING
@@ -480,6 +481,8 @@ class Site:
         return self.admin.csrf.valid(self.request, self.principal.id)
 
     def done_notice(self) -> Raw:
+        if self.state.done.startswith(OUTCOME_PREFIX):
+            return self.outcome_notice(self.state.done[len(OUTCOME_PREFIX) :])
         code, tone = split_tone(self.state.done)
         text = (
             NOTICES.get(self.state.done)
@@ -488,6 +491,14 @@ class Site:
             or self.custom_action_done_notice(code)
         )
         return self.parts.toned_notice(tone, text) if text else Raw("")
+
+    def outcome_notice(self, outcome_id: str) -> Raw:
+        """The outcome an action left for this account; nothing once it expired
+        or when it belongs to another account."""
+        found = self.admin.outcomes.get(outcome_id, self.principal.id)
+        if found is None:
+            return Raw("")
+        return self.parts.toned_notice(found.tone, render_outcome(found))
 
     def page_done_notice(self, done: str) -> str:
         """The text of ``?done=page:<key>:<code>``, only when the page exists, the

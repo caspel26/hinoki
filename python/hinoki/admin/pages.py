@@ -50,6 +50,7 @@ from hinoki.admin.actions import (
     is_async,
     load_choices,
     normalize_permissions,
+    outcome_done,
     read_checked_form,
     render_concrete_path,
     schema_defaults,
@@ -754,6 +755,8 @@ def redirect(
     site: Site, spec: PageSpec, target: Redirect, concrete_path: str
 ) -> Response:
     done = ""
+    if target.outcome is not None:
+        done = outcome_done(site, target.outcome)
     if target.notice is not None:
         if target.notice not in spec.notices:
             raise ValueError(
