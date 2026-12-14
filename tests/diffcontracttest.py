@@ -13,7 +13,7 @@ import pytest
 
 from hinoki.__main__ import main
 
-SECRET = "tok-diff-SECRET-VALUE"  # noqa: S105 - a synthetic secret the tests hunt for
+CANARY = "tok-diff-CANARY-VALUE"  # a synthetic value the tests hunt for
 
 
 def document(
@@ -173,8 +173,8 @@ def test_live_apps_are_compared_and_secrets_are_masked(
         assert report["totals"]["sampled"] == 1
         live = [d for d in report["differences"] if d["origin"] == "live"]
         assert [d["operation"] for d in live] == ["GET /pets"]
-        assert main(["diff-contract", f"{ref}?token={SECRET}", cand]) == 2
-        assert SECRET not in capsys.readouterr().err
+        assert main(["diff-contract", f"{ref}?token={CANARY}", cand]) == 2
+        assert CANARY not in capsys.readouterr().err
     finally:
         for generator in (ref_gen, cand_gen):
             generator.close()
