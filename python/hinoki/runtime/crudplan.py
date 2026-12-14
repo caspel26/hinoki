@@ -829,6 +829,8 @@ def owner_is_plain(owner: type[CrudBase]) -> bool:
         ("__getattr__", None),
         ("__setattr__", object.__setattr__),
         ("get_queryset", CrudBase.get_queryset),
+        ("audit", None),
+        ("audit_after_commit", None),
         *tuple(
             (name, original)
             for name, original in zip(
