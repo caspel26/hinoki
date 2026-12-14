@@ -13,7 +13,7 @@ from urllib.parse import quote, urlsplit
 
 from hinoki import core
 from hinoki.fields import Secret
-from hinoki.s3_types import _check_bucket
+from hinoki.s3_types import _check_bucket, _normalize_endpoint_path
 
 SERVICE = "s3"
 ALGORITHM = "AWS4-HMAC-SHA256"
@@ -83,15 +83,17 @@ def _build_target(
         parts = urlsplit(endpoint)
         scheme = parts.scheme
         host = _endpoint_host(scheme, parts.hostname or "", parts.port)
+        prefix = _normalize_endpoint_path(parts.path)
     else:
         scheme = "https"
         infix = ".dualstack" if dualstack else ""
         host = f"s3{infix}.{region}.amazonaws.com"
+        prefix = ""
         if "." in bucket:
             use_path_style = True
     if use_path_style:
-        return _Target(scheme, host, f"/{bucket}/")
-    return _Target(scheme, f"{bucket}.{host}", "/")
+        return _Target(scheme, host, f"{prefix}/{bucket}/")
+    return _Target(scheme, f"{bucket}.{host}", f"{prefix}/")
 
 
 def _service_target(
@@ -104,7 +106,8 @@ def _service_target(
         parts = urlsplit(endpoint)
         scheme = parts.scheme
         host = _endpoint_host(scheme, parts.hostname or "", parts.port)
-        return _Target(scheme, host, "/")
+        prefix = _normalize_endpoint_path(parts.path)
+        return _Target(scheme, host, f"{prefix}/")
     infix = ".dualstack" if dualstack else ""
     return _Target("https", f"s3{infix}.{region}.amazonaws.com", "/")
 
