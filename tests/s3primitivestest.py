@@ -210,12 +210,10 @@ class RecordingFakeS3:
     delete_returns_404_when_missing: bool = False
     path_prefix: str = "/photos/"
 
-    async def __call__(
-        self,
-        scope: Mapping[str, object],
+    @staticmethod
+    async def _read_body(
         receive: Callable[[], Awaitable[Mapping[str, object]]],
-        send: Callable[[Mapping[str, object]], Awaitable[None]],
-    ) -> None:
+    ) -> bytes:
         chunks: list[bytes] = []
         while True:
             msg = await receive()
@@ -224,18 +222,31 @@ class RecordingFakeS3:
                 chunks.append(bytes(chunk))
             if not msg.get("more_body"):
                 break
-        body = b"".join(chunks)
-        headers: dict[str, str] = {}
-        raw_headers = scope.get("headers")
-        if isinstance(raw_headers, list):
-            for pair in raw_headers:
-                if (
-                    isinstance(pair, tuple)
-                    and len(pair) == 2
-                    and isinstance(pair[0], bytes)
-                    and isinstance(pair[1], bytes)
-                ):
-                    headers[pair[0].decode().lower()] = pair[1].decode()
+        return b"".join(chunks)
+
+    @staticmethod
+    def _parse_headers(raw_headers: object) -> dict[str, str]:
+        if not isinstance(raw_headers, list):
+            return {}
+        return {
+            pair[0].decode().lower(): pair[1].decode()
+            for pair in raw_headers
+            if (
+                isinstance(pair, tuple)
+                and len(pair) == 2
+                and isinstance(pair[0], bytes)
+                and isinstance(pair[1], bytes)
+            )
+        }
+
+    async def __call__(
+        self,
+        scope: Mapping[str, object],
+        receive: Callable[[], Awaitable[Mapping[str, object]]],
+        send: Callable[[Mapping[str, object]], Awaitable[None]],
+    ) -> None:
+        body = await self._read_body(receive)
+        headers = self._parse_headers(scope.get("headers"))
         method = str(scope["method"])
         raw_path_obj = scope.get("raw_path")
         path = (
