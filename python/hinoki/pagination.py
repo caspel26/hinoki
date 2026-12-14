@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Self, cast
 
 from hinoki import core
 from hinoki.errors import ErrorDetail, ValidationError
-from hinoki.schema import Coerce, Schema, SchemaConfig, encode
+from hinoki.schema import Coerce, Schema, encode
 
 MIN_SECRET = 32  # bytes; the Rust codec enforces the same floor
 MAX_LOOSE = 64  # characters; a longer value is never converted
@@ -18,34 +18,85 @@ MAX_SQL_OFFSET = (1 << 63) - 1  # signed 64-bit SQL OFFSET ceiling
 MAX_DIGITS = 18
 DEFAULT_MAX_PAGE_SIZE = 100
 OverflowAction = Literal["reject", "clamp"]
+RepeatedAction = Literal["reject", "last"]
 
 
-class _LooseInteger(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
-    value: int
+class ItemsPage[T](Schema):
+    """Standard ``{"items": [...], "count": N}`` pagination envelope."""
+
+    items: list[T]
+    count: int
+
+    @classmethod
+    def from_page(cls, page: Page[Any] | OffsetPage[Any]) -> Self:
+        return cls(items=page.items, count=page.total)
+
+
+def _strip_integral_decimal(text: str) -> str:
+    head, sep, frac = text.partition(".")
+    if sep != "." or not frac or not all(ch == "0" for ch in frac):
+        return text
+    digits = head[1:] if head.startswith("-") else head
+    return head if digits.isascii() and digits.isdigit() else text
+
+
+def _canonicalize_lax_int(text: str, *, lax: bool, integral_decimal: bool) -> str:
+    if (
+        (lax or integral_decimal)
+        and text.startswith("-")
+        and len(text) > 1
+        and all(ch == "0" for ch in text[1:])
+    ):
+        return "0"
+    if lax and text.isascii() and text.isdigit():
+        return text.lstrip("0") or "0"
+    return text
+
+
+def _normalize_query_int(raw: str, *, lax: bool, integral_decimal: bool) -> str:
+    """Normalize bounded query integer text for ``Coerce.LAX`` and
+    ``integral_decimal=True`` without evaluating arbitrary integers."""
+    if len(raw) > MAX_LOOSE:
+        return raw
+    text = raw.strip() if lax else raw
+    if (
+        lax
+        and text.startswith("+")
+        and len(text) > 1
+        and text[1].isascii()
+        and text[1].isdigit()
+    ):
+        text = text[1:]
+    if integral_decimal:
+        text = _strip_integral_decimal(text)
+    return _canonicalize_lax_int(text, lax=lax, integral_decimal=integral_decimal)
 
 
 def loose_integer(raw: str) -> str:
     """``raw`` as plain digits when a lax ``Schema`` reads an integer in it,
     else unchanged, for the strict checks to refuse."""
-    if len(raw) > MAX_LOOSE:
-        return raw
-    try:
-        return str(_LooseInteger.validate({"value": raw}).value)
-    except ValidationError:
-        return raw
+    return _normalize_query_int(raw, lax=True, integral_decimal=False)
 
 
 def read_query(
-    query: dict[str, list[str]], names: tuple[str, ...], coerce: Coerce
+    query: dict[str, list[str]],
+    names: tuple[str, ...],
+    coerce: Coerce,
+    *,
+    integral_decimal: bool = False,
 ) -> dict[str, list[str]]:
-    if coerce is Coerce.STRICT:
+    lax = coerce is Coerce.LAX
+    if not lax and not integral_decimal:
         return query
-    loose = {
-        name: [loose_integer(raw) for raw in query[name]]
+    normalized = {
+        name: [
+            _normalize_query_int(raw, lax=lax, integral_decimal=integral_decimal)
+            for raw in query[name]
+        ]
         for name in names
         if name in query
     }
-    return {**query, **loose}
+    return {**query, **normalized}
 
 
 def check_coerce(coerce: object) -> None:
@@ -63,6 +114,13 @@ def check_overflow(value: object) -> None:
         raise TypeError("on_overflow must be 'reject' or 'clamp'")
     if value not in {"reject", "clamp"}:
         raise ValueError("on_overflow must be 'reject' or 'clamp'")
+
+
+def check_repeated(value: object) -> None:
+    if not isinstance(value, str):
+        raise TypeError("repeated must be 'reject' or 'last'")
+    if value not in {"reject", "last"}:
+        raise ValueError("repeated must be 'reject' or 'last'")
 
 
 def check_positive_int(name: str, value: object, *, upper: int = MAX_NUMBER) -> None:
@@ -120,17 +178,21 @@ class PageNumberPagination:
     page_size: int | None = None
     max_page_size: int | None = None
     cap_page_size: bool = False
-    envelope: Callable[[Page[Any]], object] | None = None
+    envelope: Callable[[Page[Any]], object] | type[ItemsPage[Any]] | None = None
     coerce: Coerce = Coerce.STRICT
     stable: bool = True
     max_number: int = MAX_NUMBER
     on_overflow: OverflowAction = "reject"
+    repeated: RepeatedAction = "reject"
+    integral_decimal: bool = False
     names: ClassVar[tuple[str, ...]] = ("page", "page_size")
 
     def __post_init__(self) -> None:
         check_coerce(self.coerce)
         check_bool("stable", self.stable)
+        check_bool("integral_decimal", self.integral_decimal)
         check_overflow(self.on_overflow)
+        check_repeated(self.repeated)
         check_positive_int("max_number", self.max_number)
         if self.page_size is not None:
             check_positive_int("page_size", self.page_size)
@@ -175,6 +237,8 @@ class PageNumberPagination:
             stable=self.stable,
             max_number=self.max_number,
             on_overflow=self.on_overflow,
+            repeated=self.repeated,
+            integral_decimal=self.integral_decimal,
         )
 
     def parse(self, query: dict[str, list[str]]) -> PageParams:
@@ -182,8 +246,18 @@ class PageNumberPagination:
         default_size, upper = self.sizes()
         clamp = self.on_overflow == "clamp"
         parse_upper = MAX_NUMBER if self.cap_page_size and not clamp else upper
-        query = read_query(query, self.names, self.coerce)
-        if not clamp and self.max_number == MAX_NUMBER:
+        query = read_query(
+            query,
+            self.names,
+            self.coerce,
+            integral_decimal=self.integral_decimal,
+        )
+        if (
+            not clamp
+            and self.max_number == MAX_NUMBER
+            and self.repeated == "reject"
+            and not self.integral_decimal
+        ):
             page, size, errors = core.parse_page_params(
                 query, default_size, parse_upper
             )
@@ -202,16 +276,22 @@ class PageNumberPagination:
         else:
             details: list[ErrorDetail] = []
             page, overflow = _parse_bounded(
-                query, "page", 1, self.max_number, details, minimum=1, clamp=clamp
+                query,
+                "page",
+                1,
+                (1, self.max_number),
+                details,
+                clamp=clamp,
+                repeated=self.repeated,
             )
             size, _ = _parse_bounded(
                 query,
                 "page_size",
                 default_size,
-                parse_upper,
+                (1, parse_upper),
                 details,
-                minimum=1,
                 clamp=clamp,
+                repeated=self.repeated,
             )
             if details:
                 raise ValidationError(details)
@@ -343,7 +423,16 @@ class CursorPagination:
         default_size, upper = self.limits
         size, token, errors = core.parse_cursor_params(query, default_size, upper)
         if errors:
-            raise ValidationError([ErrorDetail(*err) for err in errors])
+            raise ValidationError(
+                [
+                    query_problem(
+                        *err,
+                        minimum=1,
+                        upper=upper if err[0] == "limit" else MAX_TOKEN,
+                    )
+                    for err in errors
+                ]
+            )
         return CursorParams(size, token, self)
 
     @staticmethod
@@ -408,6 +497,19 @@ class OffsetParams:
         return self.limit
 
 
+def _eval_envelope(
+    envelope: Callable[[Any], object] | type[Schema],
+    page: Page[Any] | OffsetPage[Any],
+) -> object:
+    if isinstance(envelope, type) and issubclass(envelope, Schema):
+        if envelope.is_generic():
+            return {"items": page.items, "count": page.total}
+        from_page = getattr(envelope, "from_page", None)
+        if callable(from_page):
+            return from_page(page)
+    return cast("Callable[[Any], object]", envelope)(page)
+
+
 @dataclass(frozen=True, slots=True)
 class OffsetPage[T]:
     """One limit/offset slice of results plus the total row count."""
@@ -416,15 +518,19 @@ class OffsetPage[T]:
     limit: int
     offset: int
     total: int
-    envelope: Callable[[OffsetPage[Any]], object] | None = None
+    envelope: Callable[[OffsetPage[Any]], object] | type[ItemsPage[Any]] | None = None
 
     def map[U](self, convert: Callable[[T], U]) -> OffsetPage[U]:
         items = [convert(item) for item in self.items]
         return OffsetPage(items, self.limit, self.offset, self.total, self.envelope)
 
+    def _build_envelope(self) -> object:
+        assert self.envelope is not None  # noqa: S101 - caller checks
+        return _eval_envelope(self.envelope, self)
+
     def dump(self) -> object:
         if self.envelope is not None:
-            return encode(self.envelope(self))
+            return encode(self._build_envelope())
         return {
             "items": [encode(item) for item in self.items],
             "limit": self.limit,
@@ -436,7 +542,7 @@ class OffsetPage[T]:
         """What ``dump()`` shows with the items left as objects: the JSON
         encoder writes them itself, so its wire options reach their datetimes."""
         if self.envelope is not None:
-            return self.envelope(self)
+            return self._build_envelope()
         return {
             "items": self.items,
             "limit": self.limit,
@@ -462,17 +568,21 @@ class LimitOffsetPagination:
     limit: int | None = None
     max_limit: int | None = None
     cap_limit: bool = False
-    envelope: Callable[[OffsetPage[Any]], object] | None = None
+    envelope: Callable[[OffsetPage[Any]], object] | type[ItemsPage[Any]] | None = None
     coerce: Coerce = Coerce.STRICT
     stable: bool = True
     max_number: int = MAX_NUMBER
     on_overflow: OverflowAction = "reject"
+    repeated: RepeatedAction = "reject"
+    integral_decimal: bool = False
     names: ClassVar[tuple[str, ...]] = ("limit", "offset")
 
     def __post_init__(self) -> None:
         check_coerce(self.coerce)
         check_bool("stable", self.stable)
+        check_bool("integral_decimal", self.integral_decimal)
         check_overflow(self.on_overflow)
+        check_repeated(self.repeated)
         check_positive_int("max_number", self.max_number)
         if self.limit is not None:
             check_positive_int("limit", self.limit)
@@ -507,6 +617,8 @@ class LimitOffsetPagination:
             stable=self.stable,
             max_number=self.max_number,
             on_overflow=self.on_overflow,
+            repeated=self.repeated,
+            integral_decimal=self.integral_decimal,
         )
 
     def parse(self, query: dict[str, list[str]]) -> OffsetParams:
@@ -514,12 +626,29 @@ class LimitOffsetPagination:
         errors: list[ErrorDetail] = []
         clamp = self.on_overflow == "clamp"
         limit_upper = MAX_NUMBER if self.cap_limit and not clamp else upper
-        query = read_query(query, self.names, self.coerce)
+        query = read_query(
+            query,
+            self.names,
+            self.coerce,
+            integral_decimal=self.integral_decimal,
+        )
         limit, _ = _parse_bounded(
-            query, "limit", default_size, limit_upper, errors, minimum=1, clamp=clamp
+            query,
+            "limit",
+            default_size,
+            (1, limit_upper),
+            errors,
+            clamp=clamp,
+            repeated=self.repeated,
         )
         offset, overflow = _parse_bounded(
-            query, "offset", 0, self.max_number, errors, minimum=0, clamp=clamp
+            query,
+            "offset",
+            0,
+            (0, self.max_number),
+            errors,
+            clamp=clamp,
+            repeated=self.repeated,
         )
         if errors:
             raise ValidationError(errors)
@@ -596,20 +725,24 @@ def _parse_bounded(
     query: dict[str, list[str]],
     name: str,
     default: int,
-    upper: int,
+    bounds: tuple[int, int],
     errors: list[ErrorDetail],
     *,
-    minimum: int,
     clamp: bool,
+    repeated: RepeatedAction = "reject",
 ) -> tuple[int, bool]:
+    minimum, upper = bounds
     values = query.get(name)
     if values is None:
         return default, False
-    if len(values) != 1:
+    if len(values) == 0:
+        errors.append(_wrong_arity_problem(name, 0, minimum, upper))
+        return default, False
+    if len(values) > 1 and repeated == "reject":
         errors.append(_wrong_arity_problem(name, len(values), minimum, upper))
         return default, False
     return _parse_bounded_raw(
-        values[0], name, default, upper, errors, minimum=minimum, clamp=clamp
+        values[-1], name, default, upper, errors, minimum=minimum, clamp=clamp
     )
 
 
@@ -620,9 +753,7 @@ def _non_negative_number(
     upper: int,
     errors: list[ErrorDetail],
 ) -> int:
-    value, _ = _parse_bounded(
-        query, name, default, upper, errors, minimum=0, clamp=False
-    )
+    value, _ = _parse_bounded(query, name, default, (0, upper), errors, clamp=False)
     return value
 
 
@@ -634,7 +765,7 @@ class Page[T]:
     page: int
     page_size: int
     total: int
-    envelope: Callable[[Page[Any]], object] | None = None
+    envelope: Callable[[Page[Any]], object] | type[ItemsPage[Any]] | None = None
 
     @property
     def pages(self) -> int:
@@ -653,9 +784,13 @@ class Page[T]:
         items = [convert(item) for item in self.items]
         return Page(items, self.page, self.page_size, self.total, self.envelope)
 
+    def _build_envelope(self) -> object:
+        assert self.envelope is not None  # noqa: S101 - caller checks
+        return _eval_envelope(self.envelope, self)
+
     def dump(self) -> object:
         if self.envelope is not None:
-            return encode(self.envelope(self))
+            return encode(self._build_envelope())
         return {
             "items": [encode(item) for item in self.items],
             "page": self.page,
@@ -668,7 +803,7 @@ class Page[T]:
         """What ``dump()`` shows with the items left as objects: the JSON
         encoder writes them itself, so its wire options reach their datetimes."""
         if self.envelope is not None:
-            return self.envelope(self)
+            return self._build_envelope()
         return {
             "items": self.items,
             "page": self.page,

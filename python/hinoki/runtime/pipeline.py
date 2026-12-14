@@ -2744,7 +2744,12 @@ def shape_result(
     if isinstance(result, (ResultPage, OffsetPage)):
         envelope = binding.page_envelope
         attached = getattr(result, "envelope", None)
-        if attached is not None and attached is not envelope:
+        raw_declared = (
+            getattr(binding.route.pagination, "envelope", None)
+            if binding.route.pagination is not None
+            else None
+        )
+        if attached is not None and attached not in {envelope, raw_declared}:
             raise ResponseContractError(
                 f"{binding.route.name} returned a page with an undeclared envelope"
             )

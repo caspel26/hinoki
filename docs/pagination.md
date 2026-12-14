@@ -231,6 +231,44 @@ async def list_notes_raw(page: OffsetParams) -> OffsetPage[NoteOut]:
 
 | Strategy | Query parameters & accepted range | Repeated query keys | Default response envelope | Ordering rules |
 | --- | --- | --- | --- | --- |
-| `PageNumberPagination` | `page`: `1..max_number` (default `1`, `max_number` defaults to `1_000_000_000`); `page_size`: `1..max_page_size` (default `20`, `max_page_size` defaults to `100`, up to `MAX_NUMBER`; with `cap_page_size=True`, accepts up to `1_000_000_000` and clamps to `max_page_size`). Below min: `422` `ge`; above max: `422` `le`; non-integer: `422` `type`. | Rejected with `422` and error code `duplicate` (e.g. `?page=1&page=2`, `?page_size=10&page_size=20`). | `{"items": [...], "page": int, "page_size": int, "total": int, "pages": int}` (overridable via `envelope=`). | `stable=True` (default): appends primary key `ASC` as final tie-breaker if not already in `order_by`. `stable=False`: preserves `order_by` exactly; non-unique orders may repeat or skip rows across pages. |
-| `LimitOffsetPagination` | `limit`: `1..max_limit` (default `20`, `max_limit` defaults to `100`, up to `MAX_NUMBER`; with `cap_limit=True`, accepts up to `1_000_000_000` and clamps to `max_limit`); `offset`: `0..max_number` (default `0`, `max_number` defaults to `1_000_000_000`). Below min: `422` `ge`; above max: `422` `le`; non-integer: `422` `type`. | Rejected with `422` and error code `duplicate` (e.g. `?limit=1&limit=2`, `?offset=0&offset=5`). | `{"items": [...], "limit": int, "offset": int, "total": int}` (overridable via `envelope=`). | `stable=True` (default): appends primary key `ASC` as final tie-breaker if not already in `order_by`. `stable=False`: preserves `order_by` exactly; non-unique orders may repeat or skip rows across pages. |
+| `PageNumberPagination` | `page`: `1..max_number` (default `1`, `max_number` defaults to `1_000_000_000`); `page_size`: `1..max_page_size` (default `20`, `max_page_size` defaults to `100`, up to `MAX_NUMBER`; with `cap_page_size=True`, accepts up to `1_000_000_000` and clamps to `max_page_size`). `on_overflow="clamp"` clamps sizes and answers an empty `200` page beyond `max_number`. `integral_decimal=True` accepts integral decimals (`"2.0"`). Below min: `422` `ge`; above max: `422` `le`; non-integer: `422` `type`. | `repeated="reject"` (default): `422` `duplicate`. `repeated="last"`: keeps the last value. | `{"items": [...], "page": int, "page_size": int, "total": int, "pages": int}` (overridable via `envelope=` or `envelope=ItemsPage`). | `stable=True` (default): appends primary key `ASC` as final tie-breaker if not already in `order_by`. `stable=False`: preserves `order_by` exactly; non-unique orders may repeat or skip rows across pages. |
+| `LimitOffsetPagination` | `limit`: `1..max_limit` (default `20`, `max_limit` defaults to `100`, up to `MAX_NUMBER`; with `cap_limit=True`, accepts up to `1_000_000_000` and clamps to `max_limit`); `offset`: `0..max_number` (default `0`, `max_number` defaults to `1_000_000_000`). `on_overflow="clamp"` clamps sizes and answers an empty `200` page beyond `max_number`. `integral_decimal=True` accepts integral decimals (`"2.0"`). Below min: `422` `ge`; above max: `422` `le`; non-integer: `422` `type`. | `repeated="reject"` (default): `422` `duplicate`. `repeated="last"`: keeps the last value. | `{"items": [...], "limit": int, "offset": int, "total": int}` (overridable via `envelope=` or `envelope=ItemsPage`). | `stable=True` (default): appends primary key `ASC` as final tie-breaker if not already in `order_by`. `stable=False`: preserves `order_by` exactly; non-unique orders may repeat or skip rows across pages. |
 | `CursorPagination` | `limit`: `1..max_page_size` (default `20`, `max_page_size` defaults to `100`, up to `MAX_NUMBER`); `cursor`: opaque string of `1..4096` chars (optional). Invalid/tampered cursor: `422` `invalid`; expired: `422` `expired`; unencodable boundary: `422` `unencodable`. | `limit` rejected with `422` `duplicate`; `cursor` rejected with `422` `invalid`. | `{"items": [...], "next": str \| null, "previous": str \| null, "page_size": int}`. | Always appends primary key as final tie-breaker (`stable_order=False` is refused with `RegistrationError`). |
+
+### Built-in `ItemsPage` envelope and `Query[Filters]` composition
+
+Pass `envelope=ItemsPage` on `PageNumberPagination(...)` or `LimitOffsetPagination(...)` when a list returns `{"items": [...], "count": N}` without writing a per-resource wrapper function; Hinoki specializes `ItemsPage[T]` from the route's `Page[T]` or `OffsetPage[T]` return annotation for both runtime narrowing and OpenAPI.
+
+Manual `@http.get` actions can also combine `Query[Filters]` with `page: OffsetParams` (or `PageParams`) as long as the schema's field names and wire aliases are disjoint from the strategy's pagination parameters (otherwise route binding raises `RegistrationError` naming the conflicting keys):
+
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+```python
+from hinoki import Schema, http
+from hinoki.pagination import ItemsPage, LimitOffsetPagination, OffsetPage, OffsetParams
+from notes.apps.notes.models import Note
+from notes.apps.notes.schemas import NoteOut
+
+
+class NoteQuery(Schema):
+    archived: bool | None = None
+
+
+@http.get(
+    "/notes",
+    pagination=LimitOffsetPagination(
+        limit=20,
+        max_limit=100,
+        envelope=ItemsPage,
+        repeated="last",
+        integral_decimal=True,
+        on_overflow="clamp",
+    ),
+)
+async def list_notes_filtered(
+    filters: http.Query[NoteQuery], page: OffsetParams
+) -> OffsetPage[NoteOut]:
+    qs = Note.all()
+    if filters.archived is not None:
+        qs = qs.filter(archived=filters.archived)
+    return (await qs.apaginate_offset(page)).map(NoteOut.from_model)
+```
