@@ -1214,13 +1214,14 @@ containers.</p>
 
 
 <a href="#hinoki.schema.JsonObject" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nc">JsonObject</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">JsonValue</span><span class="p">]</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nc">JsonObject</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">JsonSerializable</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
 
         <p>A JSON object whose keys are strings decided at runtime and whose values are
-any <code>JsonValue</code> (nested at most 127 containers, finite numbers, no NUL).</p>
+any <code>JsonSerializable</code> value (nested at most 127 containers, finite numbers,
+no NUL).</p>
     </div>
 
 </div>

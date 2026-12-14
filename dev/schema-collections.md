@@ -154,9 +154,14 @@ except ValidationError as error:
 
 ### `JsonObject`
 
-`hinoki.schema.JsonObject` (`dict[str, JsonValue]`) types a JSON object whose
+`hinoki.schema.JsonObject` (`dict[str, JsonSerializable]`) types a JSON object whose
 keys are decided at runtime, such as sparse `?fields=` selection, per-row JSON
-keys, `/user/me` payloads or dynamic settings.
+keys, `/user/me` payloads or dynamic settings, and whose values are any type
+`JSONRenderer` serializes natively (`UUID`, `datetime`, `date`, `time`,
+`timedelta`, `Decimal`, `bytes`, `memoryview`, `Schema`, sets, enums, IP
+addresses, paths, `Secret`, as well as plain JSON primitives). Use
+`dict[str, JsonValue]` when only strict JSON primitives (`dict`, `list`, `str`,
+`int`, `float`, `bool`, `None`) are allowed.
 
 ```python
 from hinoki import Hinoki, http
@@ -176,9 +181,10 @@ app = Hinoki(include=[read_settings])
 ```
 
 * Response checking verifies in Rust that the returned value is a `dict` with
-  valid string keys (no NUL or lone surrogates) and `JsonValue` values (finite
-  numbers, no NUL, nested at most 127 containers), and rejects non-JSON values
-  and non-dict results with `500 internal_error`.
+  valid string keys (no NUL or lone surrogates) and `JSONRenderer`-serializable
+  values (finite numbers and `Decimal`s, no NUL, no ORM `Model` instances,
+  nested at most 127 containers), and rejects unsupported values and non-dict
+  results with `500 internal_error`.
 * Encoded natively as compact UTF-8 JSON on both ASGI and Kiso.
 * Accepted by `HNK-API-002` (`require_return_type`) and `HNK-SCH-001`
   (`forbid_exposure`), unlike an arbitrary `dict`.

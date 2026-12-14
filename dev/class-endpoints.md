@@ -233,6 +233,7 @@ class Invoices(
 | `include_in_schema=False` | Leaves every action out of the OpenAPI document | `include_in_schema=True` puts one back |
 | `deprecated=` | `True`, `False` or a `datetime.date`: the default for every action ([deprecate an action](https://hinoki.caspel.dev/dev/openapi.md#deprecate-an-action)) | Replaces it; `deprecated=False` takes one out |
 | `head=False` | No `GET` action answers `HEAD` ([turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)) | `head=True` puts one back |
+| `renderers=` | Default response renderers for every action | `renderers=[...]` replaces them for that action |
 
 `operation_id=` is refused on a class (`ValueError`): one value cannot name several actions, so each action declares its own.
 

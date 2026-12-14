@@ -1731,9 +1731,10 @@ handlers are queued on whatever transaction is open).</p>
 
     <div class="doc doc-contents ">
 
-        <p><code>assign</code> then a save whose UPDATE carries <code>scope</code>'s conditions (the
-generated CRUD update uses it so ownership and visibility hold at write
-time). A failed write leaves the instance as it was.</p>
+        <p><code>assign</code> then a save whose UPDATE carries <code>scope</code>'s conditions
+narrowed to this instance's primary key (so passing a multi-row
+ownership or tenant scope only ever updates <code>self</code>). A failed write
+leaves the instance as it was.</p>
 
 
     </div>
@@ -1758,7 +1759,8 @@ time). A failed write leaves the instance as it was.</p>
     <div class="doc doc-contents ">
 
         <p>Write the changed columns and load the stored row, without taking a
-new snapshot; <code>False</code> when nothing changed.</p>
+new snapshot; <code>False</code> when nothing changed. When <code>scope</code> is given,
+the UPDATE is always narrowed to this instance's primary key.</p>
 
 
     </div>

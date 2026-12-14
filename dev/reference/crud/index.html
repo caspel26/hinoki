@@ -397,7 +397,9 @@ missing user, a foreign row or an unknown id answers before them.
 <code>fields=True</code> lets the list and the detail take <code>?fields=id,title</code> and answer
 only those fields of the public schema; <code>fields=("id", "title")</code> narrows the
 allowlist. Names outside it are a 422, so a request never shows a field the
-schema leaves out. Not combined with a custom pagination envelope.</p>
+schema leaves out. Combines with <code>ItemsPage</code> envelopes, and pairs with the
+<code>resolve_fields(self, item, fields, principal)</code> hook for on-demand or
+protected fields. Not combined with opaque callable pagination envelopes.</p>
 
 
     </div>

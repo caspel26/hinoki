@@ -574,7 +574,7 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 17:24:38 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></span>
             <span>36 min read</span>
           </p>
           
@@ -912,9 +912,16 @@ field the schema leaves out. Without <code>?fields=</code> the answer is unchang
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@crud</span><span class="p">(</span><span class="n">Doc</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/docs"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">DocOut</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">access</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Docs</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">):</span> <span class="o">...</span>
 </code></pre></div>
-<p>The projection runs after the row scope and the filters, on the Python lane. It
-does not combine with a custom pagination envelope, and it selects top-level names
+<p>The projection runs after the row scope and the filters, on the Python lane, and
+flows through the route's negotiated <code>JSONRenderer</code>. It composes with
+<code>ItemsPage</code> pagination envelopes (returning <code>{"items": [...], "count": N}</code>),
+while opaque callable envelopes remain disallowed. It selects top-level names
 only (no <code>author.name</code>).</p>
+<p>To compute expensive or permission-gated fields only when requested in
+<code>?fields=</code>, declare them with a default (such as <code>UNSET</code> or <code>None</code>) on the
+<code>read</code>/<code>detail</code> schema and override <code>resolve_fields(self, item, fields,
+principal)</code> on the <code>@crud</code> class; the hook runs only when <code>?fields=</code> is sent,
+and any keys it returns outside <code>fields</code> are ignored.</p>
 <h2 id="domain-actions-and-child-resources">Domain actions and child resources<a class="headerlink" href="#domain-actions-and-child-resources" title="Permanent link">&para;</a></h2>
 <p>A domain action (close, revoke, unredeem) is a handwritten action of the <code>@crud</code> class
 with its own <code>access=</code> and <code>atomic=True</code>. <code>self.scoped_rows(principal)</code> gives the rows
@@ -1411,7 +1418,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 17:24:38 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

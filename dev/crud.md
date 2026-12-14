@@ -284,9 +284,17 @@ field the schema leaves out. Without `?fields=` the answer is unchanged.
 class Docs(UserOwned): ...
 ```
 
-The projection runs after the row scope and the filters, on the Python lane. It
-does not combine with a custom pagination envelope, and it selects top-level names
+The projection runs after the row scope and the filters, on the Python lane, and
+flows through the route's negotiated `JSONRenderer`. It composes with
+`ItemsPage` pagination envelopes (returning `{"items": [...], "count": N}`),
+while opaque callable envelopes remain disallowed. It selects top-level names
 only (no `author.name`).
+
+To compute expensive or permission-gated fields only when requested in
+`?fields=`, declare them with a default (such as `UNSET` or `None`) on the
+`read`/`detail` schema and override `resolve_fields(self, item, fields,
+principal)` on the `@crud` class; the hook runs only when `?fields=` is sent,
+and any keys it returns outside `fields` are ignored.
 
 ## Domain actions and child resources
 

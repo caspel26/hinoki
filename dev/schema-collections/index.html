@@ -574,8 +574,8 @@
           <h1 id="collections-and-unions">Collections and unions<a class="headerlink" href="#collections-and-unions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></span>
+            <span>8 min read</span>
           </p>
           
         </header>
@@ -723,9 +723,14 @@ checks nothing.</p>
   template context it is refused, like <code>Any</code>.</li>
 </ul>
 <h3 id="jsonobject"><code>JsonObject</code><a class="headerlink" href="#jsonobject" title="Permanent link">&para;</a></h3>
-<p><code>hinoki.schema.JsonObject</code> (<code>dict[str, JsonValue]</code>) types a JSON object whose
+<p><code>hinoki.schema.JsonObject</code> (<code>dict[str, JsonSerializable]</code>) types a JSON object whose
 keys are decided at runtime, such as sparse <code>?fields=</code> selection, per-row JSON
-keys, <code>/user/me</code> payloads or dynamic settings.</p>
+keys, <code>/user/me</code> payloads or dynamic settings, and whose values are any type
+<code>JSONRenderer</code> serializes natively (<code>UUID</code>, <code>datetime</code>, <code>date</code>, <code>time</code>,
+<code>timedelta</code>, <code>Decimal</code>, <code>bytes</code>, <code>memoryview</code>, <code>Schema</code>, sets, enums, IP
+addresses, paths, <code>Secret</code>, as well as plain JSON primitives). Use
+<code>dict[str, JsonValue]</code> when only strict JSON primitives (<code>dict</code>, <code>list</code>, <code>str</code>,
+<code>int</code>, <code>float</code>, <code>bool</code>, <code>None</code>) are allowed.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">http</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">JsonObject</span>
 
@@ -743,9 +748,10 @@ keys, <code>/user/me</code> payloads or dynamic settings.</p>
 </code></pre></div>
 <ul>
 <li>Response checking verifies in Rust that the returned value is a <code>dict</code> with
-  valid string keys (no NUL or lone surrogates) and <code>JsonValue</code> values (finite
-  numbers, no NUL, nested at most 127 containers), and rejects non-JSON values
-  and non-dict results with <code>500 internal_error</code>.</li>
+  valid string keys (no NUL or lone surrogates) and <code>JSONRenderer</code>-serializable
+  values (finite numbers and <code>Decimal</code>s, no NUL, no ORM <code>Model</code> instances,
+  nested at most 127 containers), and rejects unsupported values and non-dict
+  results with <code>500 internal_error</code>.</li>
 <li>Encoded natively as compact UTF-8 JSON on both ASGI and Kiso.</li>
 <li>Accepted by <code>HNK-API-002</code> (<code>require_return_type</code>) and <code>HNK-SCH-001</code>
   (<code>forbid_exposure</code>), unlike an arbitrary <code>dict</code>.</li>
@@ -855,7 +861,7 @@ keys, <code>/user/me</code> payloads or dynamic settings.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 18:26:16 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/schema-collections.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

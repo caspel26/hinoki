@@ -1416,9 +1416,9 @@ def card_error(error: stripe.CardError) -&gt; errors.APIError:
 <p><code>class Posts(API, path='/posts')</code>. Instances hold no per-request state;
 methods declared with <code>@http.get</code>/<code>@http.post</code>/... become actions.</p>
 <p><code>access</code>, <code>atomic</code>, <code>errors</code>, <code>tags</code>, <code>cors</code>, <code>include_in_schema</code>,
-<code>deprecated</code>, <code>head</code>, <code>input_errors</code>, <code>forbidden_query</code> and
-<code>query_coerce</code> are defaults for the actions of the class, with the meaning
-they have on a <code>RouteGroup</code>:
+<code>deprecated</code>, <code>head</code>, <code>renderers</code>, <code>input_errors</code>, <code>forbidden_query</code>
+and <code>query_coerce</code> are defaults for the actions of the class, with the
+meaning they have on a <code>RouteGroup</code>:
 <code>class Posts(API, path='/posts', access=staff, atomic=True)</code>.
 <code>operation_id</code> is refused, as on a <code>RouteGroup</code>.
 A subclass inherits them and a keyword it passes replaces that one default.</p>
@@ -1667,6 +1667,7 @@ defaults filled in for what the action did not state.</p>
     <span class="n">db_errors</span><span class="p">:</span> <span class="n">DbErrors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">forbidden_query</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">query_coerce</span><span class="p">:</span> <span class="n">Coerce</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">renderers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Renderer</span><span class="p">]</span> <span class="o">|</span> <span class="n">Unset</span> <span class="o">=</span> <span class="n">UNSET</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -1775,6 +1776,7 @@ The result is an ordinary action: rules, OpenAPI and the MCP see no difference.<
     <span class="n">db_errors</span><span class="o">=</span><span class="n">db_errors</span><span class="p">,</span>
     <span class="n">forbidden_query</span><span class="o">=</span><span class="n">forbidden_query</span><span class="p">,</span>
     <span class="n">query_coerce</span><span class="o">=</span><span class="n">query_coerce</span><span class="p">,</span>
+    <span class="n">renderers</span><span class="o">=</span><span class="n">renderers</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 

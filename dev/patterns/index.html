@@ -258,7 +258,7 @@
           <h1 id="structure-an-application">Structure an application<a class="headerlink" href="#structure-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -340,7 +340,7 @@ Persistence     Model / QuerySet                     tables, relations, explicit
 </table>
 <h2 id="3-schema-classes-and-models">3. <code>Schema</code> classes and models<a class="headerlink" href="#3-schema-classes-and-models" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Models describe tables; <code>Schema</code> classes describe the API. <strong>Never return a model</strong>: respond with <code>InvoiceOut.from_model(row)</code>. Name classes by role: <code>InvoiceIn</code> (what a client may set), <code>InvoicePatch</code> (every field <code>UNSET</code> by default), <code>InvoiceOut</code> (what a client may see, often <code>@derive(Invoice)</code>). <strong>Rules:</strong> <code>Actions.forbid_model_responses()</code> refuses a <code>Model</code> return type, also inside <code>list</code>, <code>Page</code> and unions; <code>Schemas.forbid_exposure("password_hash", …)</code> keeps columns out of responses through nesting and subclasses. When an action genuinely returns a JSON object whose keys are decided at runtime (for example <code>?fields=</code> sparse selection, per-row keys, <code>/user/me</code> or dynamic settings), annotate it with <code>hinoki.schema.JsonObject</code> (<code>dict[str, JsonValue]</code>) instead of an untyped <code>dict</code>.</li>
+<li>Models describe tables; <code>Schema</code> classes describe the API. <strong>Never return a model</strong>: respond with <code>InvoiceOut.from_model(row)</code>. Name classes by role: <code>InvoiceIn</code> (what a client may set), <code>InvoicePatch</code> (every field <code>UNSET</code> by default), <code>InvoiceOut</code> (what a client may see, often <code>@derive(Invoice)</code>). <strong>Rules:</strong> <code>Actions.forbid_model_responses()</code> refuses a <code>Model</code> return type, also inside <code>list</code>, <code>Page</code> and unions; <code>Schemas.forbid_exposure("password_hash", …)</code> keeps columns out of responses through nesting and subclasses. When an action genuinely returns a JSON object whose keys are decided at runtime (for example <code>?fields=</code> sparse selection, per-row keys, <code>/user/me</code> or dynamic settings), annotate it with <code>hinoki.schema.JsonObject</code> (<code>dict[str, JsonSerializable]</code>) instead of an untyped <code>dict</code>.</li>
 <li>Create from a <code>Schema</code> and add what only the server knows: <code>await Post.acreate(data, author_id=principal.user.id)</code>; server values win. Update with <code>await row.aupdate_from(patch)</code>, which writes only what was sent.</li>
 <li>A server-assigned field does not exist in the input <code>Schema</code> at all; the keyword override is a second line of defence.</li>
 <li>Constraints and patterns belong on the <code>Schema</code>, in the Rust pattern syntax (whole value, no look-around).</li>
@@ -419,7 +419,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/patterns.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

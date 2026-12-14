@@ -1045,6 +1045,7 @@ type). Negotiation and the OpenAPI document use <code>media_type</code>.</p>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">datetime_utc</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"+00:00"</span><span class="p">,</span>
     <span class="n">datetime_precision</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"us"</span><span class="p">,</span>
+    <span class="n">datetime_normalize_utc</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">json_separators</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"compact"</span><span class="p">,</span>
     <span class="n">ensure_ascii</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">json_charset</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
@@ -1060,9 +1061,11 @@ type). Negotiation and the OpenAPI document use <code>media_type</code>.</p>
         <p>JSON, written by the Rust encoder. Customise without leaving Rust:</p>
 <ul>
 <li>options: <code>JSONRenderer(indent=2, sort_keys=True, default=fn)</code> where
-  <code>default</code> turns a value that is not JSON (a <code>Decimal</code>, a <code>Path</code>) into
-  one that is;</li>
+  <code>default</code> is a true fallback called only for types the Rust encoder does
+  not handle natively (a custom class, for instance);</li>
 <li>byte form: <code>datetime_utc="Z"</code> writes <code>Z</code> for a zero offset,
+  <code>datetime_normalize_utc=True</code> converts timezone-aware non-UTC datetimes
+  to UTC before formatting (naive datetimes are left unchanged),
   <code>datetime_precision="ms"</code> truncates a fraction of a second to
   milliseconds, <code>json_separators="spaced"</code> writes <code>", "</code> and <code>": "</code>,
   <code>ensure_ascii=True</code> escapes non-ASCII text and <code>json_charset=True</code>
