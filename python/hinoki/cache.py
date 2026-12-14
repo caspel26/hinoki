@@ -33,7 +33,7 @@ from typing import (
     get_origin,
 )
 
-from hinoki import core
+from hinoki import core, journal
 from hinoki.blocking import run_sync
 from hinoki.db import (
     Database,
@@ -1806,14 +1806,27 @@ class RedisCache(Cache):
         elif self._loop is not loop:
             raise RuntimeError("a RedisCache pool cannot be shared across event loops")
 
-    async def _run[T](self, operation: Awaitable[T]) -> T:
+    async def _run[T](
+        self, operation: Awaitable[T], op: str, target: str = "", **detail: int
+    ) -> T:
+        """Await one native call; the open journal entry, if any, gets the
+        operation, the masked key or channel and the outcome."""
         self._bind_loop()
         try:
-            return await operation
+            result = await operation
         except (RuntimeError, ValueError) as exc:
             err, tag = _classify(exc)
             log.warning("redis cache error: %s", tag)
+            journal.note_effect(
+                "redis",
+                op,
+                target,
+                error=type(err).__name__,
+                detail={"cause": tag, **detail},
+            )
             raise err from None
+        journal.note_effect("redis", op, target, detail=detail)
+        return result
 
     async def aclose(self) -> None:
         self._loop = None
@@ -1823,7 +1836,7 @@ class RedisCache(Cache):
         self, key: str, *, max_value_bytes: int | None = None
     ) -> bytes | None:
         limit = self._limit(max_value_bytes)
-        reply = await self._run(self._native.get_bytes(self._name(key)))
+        reply = await self._run(self._native.get_bytes(self._name(key)), "get", key)
         return self._value(reply, limit=limit)
 
     def _value(self, reply: object, *, limit: int) -> bytes | None:
@@ -1852,7 +1865,11 @@ class RedisCache(Cache):
         if len(value) > self._limit(max_value_bytes):
             raise CacheValueTooLarge
         await self._run(
-            self._native.set_bytes(full_key, bytes(value), _ttl_millis(ttl))
+            self._native.set_bytes(full_key, bytes(value), _ttl_millis(ttl)),
+            "set",
+            key,
+            bytes=len(value),
+            ttl_ms=_ttl_millis(ttl),
         )
 
     def set_bytes(
@@ -1866,7 +1883,7 @@ class RedisCache(Cache):
         run_sync(self.aset_bytes(key, value, ttl=ttl, max_value_bytes=max_value_bytes))
 
     async def adelete(self, key: str) -> bool:
-        return await self._run(self._native.delete(self._name(key)))
+        return await self._run(self._native.delete(self._name(key)), "delete", key)
 
     def delete(self, key: str) -> bool:
         return run_sync(self.adelete(key))
@@ -1876,7 +1893,7 @@ class RedisCache(Cache):
     ) -> bytes | None:
         limit = self._limit(max_value_bytes)
         too_large, reply = await self._run(
-            self._native.pop_bytes(self._name(key), limit)
+            self._native.pop_bytes(self._name(key), limit), "pop", key
         )
         if too_large:
             raise CacheValueTooLarge
@@ -1888,14 +1905,14 @@ class RedisCache(Cache):
         return run_sync(self.apop_bytes(key, max_value_bytes=max_value_bytes))
 
     async def attl(self, key: str) -> float | None:
-        return await self._run(self._native.ttl(self._name(key)))
+        return await self._run(self._native.ttl(self._name(key)), "ttl", key)
 
     def ttl(self, key: str) -> float | None:
         return run_sync(self.attl(key))
 
     async def aping(self) -> bool:
         try:
-            return await self._run(self._native.ping())
+            return await self._run(self._native.ping(), "ping")
         except (CacheUnavailable, CacheCommandError):
             return False
 
@@ -1920,7 +1937,9 @@ class RedisCache(Cache):
         flat: list[str] = []
         for name, value in fields.items():
             flat.extend((name, value))
-        await self._run(self._native.set_hash(full_key, flat, _ttl_millis(ttl)))
+        await self._run(
+            self._native.set_hash(full_key, flat, _ttl_millis(ttl)), "hset", key
+        )
 
     def set_hash(
         self,
@@ -1937,7 +1956,7 @@ class RedisCache(Cache):
     ) -> dict[str, str] | None:
         if max_value_bytes is not None:
             self._validate_limit(max_value_bytes)
-        reply = await self._run(self._native.get_hash(self._name(key)))
+        reply = await self._run(self._native.get_hash(self._name(key)), "hget", key)
         return _hash_reply(reply)
 
     def get_hash(
@@ -1950,7 +1969,7 @@ class RedisCache(Cache):
     ) -> dict[str, str] | None:
         if max_value_bytes is not None:
             self._validate_limit(max_value_bytes)
-        reply = await self._run(self._native.pop_hash(self._name(key)))
+        reply = await self._run(self._native.pop_hash(self._name(key)), "hpop", key)
         return _hash_reply(reply)
 
     def pop_hash(
@@ -1959,10 +1978,12 @@ class RedisCache(Cache):
         return run_sync(self.apop_hash(key, max_value_bytes=max_value_bytes))
 
     async def aexists(self, key: str) -> bool:
-        return await self._run(self._native.exists(self._name(key)))
+        return await self._run(self._native.exists(self._name(key)), "exists", key)
 
     async def aexpire(self, key: str, ttl: float | timedelta) -> bool:
-        return await self._run(self._native.expire(self._name(key), _ttl_millis(ttl)))
+        return await self._run(
+            self._native.expire(self._name(key), _ttl_millis(ttl)), "expire", key
+        )
 
     async def aset_bytes_when(
         self,
@@ -1982,7 +2003,11 @@ class RedisCache(Cache):
         return await self._run(
             self._native.set_bytes_when(
                 self._name(key), bytes(value), _ttl_millis(ttl), mode
-            )
+            ),
+            "set_" + (mode or "always"),
+            key,
+            bytes=len(value),
+            ttl_ms=_ttl_millis(ttl),
         )
 
     async def aupdate_hash(
@@ -2002,7 +2027,7 @@ class RedisCache(Cache):
         flat: list[str] = []
         for name, value in fields.items():
             flat.extend((name, value))
-        return await self._run(self._native.update_hash(full_key, flat))
+        return await self._run(self._native.update_hash(full_key, flat), "hupdate", key)
 
     async def _areplace_bytes(
         self,
@@ -2016,7 +2041,11 @@ class RedisCache(Cache):
         if len(new) > self._limit(max_value_bytes):
             raise CacheValueTooLarge
         return await self._run(
-            self._native.replace_bytes(self._name(key), old, new, _ttl_millis(ttl))
+            self._native.replace_bytes(self._name(key), old, new, _ttl_millis(ttl)),
+            "replace",
+            key,
+            bytes=len(new),
+            ttl_ms=_ttl_millis(ttl),
         )
 
     async def apublish(
@@ -2031,7 +2060,12 @@ class RedisCache(Cache):
         payload = message.encode() if isinstance(message, str) else bytes(message)
         if len(payload) > self._limit(max_value_bytes):
             raise CacheValueTooLarge
-        return await self._run(self._native.publish(channel, payload))
+        return await self._run(
+            self._native.publish(channel, payload),
+            "publish",
+            channel,
+            bytes=len(payload),
+        )
 
     def _scan_prefix(self, prefix: str) -> str:
         if prefix:
@@ -2041,7 +2075,9 @@ class RedisCache(Cache):
     async def ascan(self, prefix: str = "", *, limit: int = 100) -> list[str]:
         bounded = _checked_scan_limit(limit)
         full_prefix = self._scan_prefix(prefix)
-        return await self._run(self._native.scan_keys(full_prefix, bounded))
+        return await self._run(
+            self._native.scan_keys(full_prefix, bounded), "scan", prefix
+        )
 
 
 def _check_attempts(attempts: int) -> None:

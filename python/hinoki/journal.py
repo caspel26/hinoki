@@ -8,9 +8,13 @@ count, never a value) and the transaction outcome in it. The entries live in a
 ring buffer and, with ``path``, are also appended to a JSON-lines dump that
 ``hinoki explain`` reads.
 
+Besides SQL and transactions, an open entry holds the verdict of each request
+guard and every Redis call (``note_guard``, ``note_effect``); code may note its
+own calls to other services with ``note_effect``.
+
 What it cannot see is listed in ``docs/explain.md``: SQL that Rust executes
-without Python (native CRUD lanes), cache and Redis calls, and any request
-served outside a journaled client.
+without Python (native CRUD lanes), other cache backends and services unless
+noted, and any request served outside a journaled client.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ import re
 import threading
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -30,7 +34,18 @@ from typing import Any
 
 from hinoki import core
 
-__all__ = ["DEFAULT_PATH", "Entry", "Journal", "note_sql", "note_tx", "read_journal"]
+__all__ = [
+    "DEFAULT_PATH",
+    "Entry",
+    "Journal",
+    "mask_target",
+    "note_effect",
+    "note_guard",
+    "note_refusal",
+    "note_sql",
+    "note_tx",
+    "read_journal",
+]
 
 DEFAULT_PATH = ".hinoki/journal.jsonl"
 MAX_ENTRIES = 200
@@ -82,6 +97,7 @@ class Entry:
 
     def to_dict(self) -> dict[str, Any]:
         sql = [e for e in self.events if e["kind"] == "sql"]
+        effects = [e for e in self.events if e["kind"] == "effect"]
         return {
             "request_id": self.request_id,
             "time": round(self.at, 3),
@@ -97,6 +113,8 @@ class Entry:
             "sql_statements": len(sql),
             "writes": sum(1 for e in sql if e["write"]),
             "transaction": self.transaction(),
+            "effects": len(effects),
+            "failed_effects": sum(1 for e in effects if not e["ok"]),
             "events": self.events,
             "dropped": self.dropped,
         }
@@ -167,6 +185,71 @@ def note_sql(sql: str, params: int) -> None:
             "params": params,
         }
     )
+
+
+IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{24,}|\d{9,}")
+MAX_TARGET = 120
+
+
+def mask_target(target: str) -> str:
+    """``target`` (a cache key, channel or URL path) with every segment that
+    looks like an identifier, a long number or a token replaced by ``*``."""
+    parts = re.split(r"([:/?&=])", target)
+    return "".join(IDENTIFIER.sub("*", part) for part in parts)[:MAX_TARGET]
+
+
+def note_effect(
+    service: str,
+    op: str,
+    target: str = "",
+    *,
+    error: str | None = None,
+    detail: Mapping[str, int | float | str] | None = None,
+) -> None:
+    """Record one call to something outside the database (Redis, an HTTP
+    service) in the open entry, if any: the service, the operation, a masked
+    target and, for a failure, the error class. Values are never stored; pass
+    sizes or a TTL as ``detail``."""
+    entry = current.get()
+    if entry is None:
+        return
+    event: dict[str, Any] = {
+        "kind": "effect",
+        "service": service,
+        "op": op,
+        "target": mask_target(target),
+        "ok": error is None,
+    }
+    if error is not None:
+        event["error"] = error
+    event.update(detail or {})
+    entry.add(event)
+
+
+def note_guard(stage: str, outcome: str, detail: str | None = None) -> None:
+    """Record the verdict of one request guard (``host``, ``session``,
+    ``authentication``, ``rate_limit``, ``binding``, ``handler``): ``passed``
+    or ``refused`` with the error code."""
+    entry = current.get()
+    if entry is None:
+        return
+    event: dict[str, Any] = {"kind": "guard", "stage": stage, "outcome": outcome}
+    if detail is not None:
+        event["detail"] = detail
+    entry.add(event)
+
+
+def note_refusal(stage: str, exc: BaseException) -> None:
+    """``note_guard(stage, "refused")`` with the status and code ``exc`` carries
+    (its class name when it has none)."""
+    if current.get() is None:
+        return
+    status = getattr(exc, "status", None)
+    code = getattr(exc, "code", None)
+    if code is None and type(exc).__name__ == "ValidationError":
+        status, code = 422, "validation_error"  # raised by binding, answered as 422
+    code = code or type(exc).__name__
+    note_guard(stage, "refused", code if status is None else f"{status} {code}")
 
 
 def note_tx(action: str, error: str | None = None) -> None:

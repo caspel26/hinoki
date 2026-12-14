@@ -481,12 +481,31 @@ def rows_of(
                 key + SEPARATOR,
             )
             continue
-        if item.name in overrides:
-            origin = "override"
-        else:
-            origin = origins.get(prefix + key, "default")
+        origin = (
+            "override"
+            if item.name in overrides
+            else origin_of(item, current, origins.get(prefix + key, "default"))
+        )
         rows.append(SettingRow(prefix + key, str(describe(current)), origin))
     return rows
+
+
+def origin_of(item: dataclasses.Field[Any], current: Any, origin: str) -> str:
+    if origin == "default" and replaced_default(item, current):
+        return "section default"
+    return origin
+
+
+def replaced_default(item: dataclasses.Field[Any], current: Any) -> bool:
+    """Whether ``current`` differs from the default the field's own class declares,
+    because the enclosing class declared another default for the group."""
+    if item.default is not dataclasses.MISSING:
+        own = item.default
+    elif item.default_factory is not dataclasses.MISSING:
+        own = item.default_factory()
+    else:
+        return False
+    return bool(own != current)
 
 
 TYPE_NAMES = {str: "text", int: "integer", float: "number", bool: "true/false"}
@@ -628,15 +647,22 @@ def build(
     overrides: dict[str, Any],
     problems: list[str],
     path: str = "",
+    base: Settings | None = None,
 ) -> Any:
-    """An instance of ``cls`` or ``None`` (with every problem appended)."""
+    """An instance of ``cls`` or ``None`` (with every problem appended). A field
+    nothing configures takes its value from ``base`` (the default the enclosing
+    class declares for this group), else from the field's own default."""
     values: dict[str, Any] = {}
     failed = False
     for name, hint in cls.fields_of().items():
         if name.startswith("_") or typing.get_origin(hint) is typing.ClassVar:
             continue
-        value = _build_field(cls, name, hint, prefix, source, overrides, problems, path)
+        value = _build_field(
+            cls, name, hint, prefix, source, overrides, problems, path, base
+        )
         failed |= value is MISSING
+        if value is DEFAULT and base is not None:
+            value = getattr(base, name)
         if value is not MISSING and value is not DEFAULT:
             values[name] = value
     if failed:
@@ -653,6 +679,7 @@ def _build_field(  # noqa: PLR0913, PLR0917 - settings build context is shared t
     overrides: dict[str, Any],
     problems: list[str],
     path: str,
+    base: Settings | None = None,
 ) -> Any:
     key = f"{path}{name.upper()}"
     if not (isinstance(hint, type) and issubclass(hint, Settings)):
@@ -661,8 +688,23 @@ def _build_field(  # noqa: PLR0913, PLR0917 - settings build context is shared t
     if not isinstance(nested, Mapping):
         problems.append(f"{prefix}{key}: overrides for a group must be a mapping")
         nested = {}
-    value = build(hint, prefix, source, dict(nested), problems, key + SEPARATOR)
+    inner = (
+        getattr(base, name) if base is not None else section_default(cls, name, hint)
+    )
+    value = build(hint, prefix, source, dict(nested), problems, key + SEPARATOR, inner)
     return MISSING if value is None else value
+
+
+def section_default(cls: type[Settings], name: str, hint: type[Settings]) -> Any:
+    """The group value ``cls`` declares as the default of field ``name``, if any."""
+    field = next(f for f in dataclasses.fields(cls) if f.name == name)
+    if field.default is not dataclasses.MISSING:
+        value = field.default
+    elif field.default_factory is not dataclasses.MISSING:
+        value = field.default_factory()
+    else:
+        return None
+    return value if isinstance(value, hint) else None
 
 
 def _construct_settings(
@@ -1531,6 +1573,10 @@ class SecuritySettings(Settings):
             raise ValueError("status_excluded_headers needs status_exclusions")
 
 
+MAX_STAGE_ENTRIES = 100_000
+MAX_STAGE_BYTES = 2**34
+
+
 class AdminSettings(Settings):
     """The admin site: the secret (or signing/verification key ring) that keys
     its CSRF tokens and the rules of its own users' sessions and passwords."""
@@ -1540,8 +1586,17 @@ class AdminSettings(Settings):
     idle_minutes: int = 120  # ... or this long after its last request
     min_password_length: int = 12
     theme: str | None = None  # a theme name or directory for an Admin that names none
+    # A directory every worker can read and write, for the staged confirmations and
+    # action outcomes of an Admin that names none (the default stays per worker).
+    stage_dir: str | None = None
+    stage_max_entries: int = 128
+    stage_max_bytes: int = 32 * 1024 * 1024
 
     def validate(self) -> None:
+        if not 1 <= self.stage_max_entries <= MAX_STAGE_ENTRIES:
+            raise ValueError("stage_max_entries must be between 1 and 100000")
+        if not 1 <= self.stage_max_bytes <= MAX_STAGE_BYTES:
+            raise ValueError("stage_max_bytes must be between 1 and 17179869184")
         if self.theme is not None:
             # Circular: hinoki.ui imports this module.
             from hinoki.ui.theme_sources import choose  # noqa: PLC0415

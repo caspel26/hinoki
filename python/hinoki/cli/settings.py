@@ -5,7 +5,8 @@
 
 Prints each variable with its effective value (secrets as ``***``) and its
 origin: ``override``, ``environment``, ``.env``, ``toml``, ``file`` (a ``*_FILE``
-variable) or ``default``. An invalid configuration prints every problem, with
+variable), ``section default`` (the default the enclosing class declares for a
+group) or ``default``. An invalid configuration prints every problem, with
 variable names and reasons but never values, and exits 1.
 """
 
@@ -82,6 +83,7 @@ def run_settings(args: argparse.Namespace) -> int:
         )
         return 0
     width = max((len(r.key) for r in rows), default=0)
+    origin_width = max((len(r.origin) for r in rows), default=0)
     for row in rows:
-        print(f"{row.key:<{width}}  {row.origin:<11}  {row.value}")
+        print(f"{row.key:<{width}}  {row.origin:<{origin_width}}  {row.value}")
     return 0

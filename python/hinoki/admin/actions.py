@@ -36,6 +36,7 @@ from hinoki.admin.csrf import (
 )
 from hinoki.admin.forms import TEXT_KINDS, FormField, label_of
 from hinoki.admin.modeladmin import OutOfScope
+from hinoki.admin.outcomes import OUTCOME_PREFIX, ActionOutcome
 from hinoki.admin.parts import Refusal, Tone
 from hinoki.admin.site import (
     INT_MAX,
@@ -139,6 +140,16 @@ class Redirect:
     query: Mapping[str, str] | None = None
     to: str | None = None
     tone: Tone | None = None
+    outcome: ActionOutcome | None = None
+
+    def __post_init__(self) -> None:
+        if self.outcome is not None and self.notice is not None:
+            raise ValueError("Redirect takes a notice or an outcome, not both")
+
+
+def outcome_done(site: Site, outcome: ActionOutcome) -> str:
+    """Keep ``outcome`` for the signed-in account; the ``done`` value naming it."""
+    return OUTCOME_PREFIX + site.admin.outcomes.put(site.principal.id, outcome)
 
 
 MAX_CHOICES = 500
@@ -721,11 +732,41 @@ async def read_checked_form(
     data, errors = read_form(form, fields, site.request)
     if errors:
         return data, errors
+    sent = {name: site.request.POST.get(name, "") for name in _loaded(fields)}
+    errors = await unavailable_choices(fields, sent, site.principal)
+    return (None, errors) if errors else (data, errors)
+
+
+def _loaded(fields: tuple[FormField, ...]) -> list[str]:
+    return [field.name for field in fields if field.loader is not None]
+
+
+async def unavailable_choices(
+    fields: tuple[FormField, ...], sent: Mapping[str, str], principal: Caller[Any]
+) -> dict[str, str]:
+    """A message for each loaded select whose posted value its loader no longer
+    offers this caller."""
+    errors: dict[str, str] = {}
     loaded = tuple(field for field in fields if field.loader is not None)
-    for field in await load_choices(loaded, site.principal):
-        sent = site.request.POST.get(field.name, "")
-        if sent and sent not in {value for value, _ in field.choices}:
+    for field in await load_choices(loaded, principal):
+        value = sent.get(field.name, "")
+        if value and value not in {offered for offered, _ in field.choices}:
             errors[field.name] = "That choice is not available."
+    return errors
+
+
+async def rebuild_staged_form(
+    spec: ActionSpec, text: Mapping[str, list[str]], principal: Caller[Any]
+) -> tuple[Any, dict[str, str]]:
+    """The form a shared store staged as posted text, validated again here (it
+    may be another worker) against the choices this caller has now."""
+    assert spec.form is not None  # noqa: S101
+    try:
+        data = spec.form.validate_text(dict(text))
+    except ValidationError as exc:
+        return None, {"": "; ".join(d.message for d in exc.details)}
+    sent = {name: (text.get(name) or [""])[0] for name in _loaded(spec.fields)}
+    errors = await unavailable_choices(spec.fields, sent, principal)
     return (None, errors) if errors else (data, errors)
 
 
@@ -966,6 +1007,8 @@ def _action_redirect(site: Site, spec: ActionSpec, target: Redirect) -> Response
             f"admin action {spec.path} must return Redirect(to=...) with a target path"
         )
     done = ""
+    if target.outcome is not None:
+        done = outcome_done(site, target.outcome)
     if target.notice is not None:
         if target.notice not in spec.notices:
             raise ValueError(
@@ -1334,7 +1377,14 @@ async def _stage_and_preview(
         )
     try:
         staged = site.admin.staging.stage(
-            site.principal.id, spec.key, concrete, data, files
+            site.principal.id,
+            spec.key,
+            concrete,
+            data,
+            files,
+            form_text=None
+            if spec.form is None
+            else form_input(spec.fields, site.request),
         )
     except Refusal as exc:
         return await site.problem(409, str(exc))
@@ -1377,8 +1427,15 @@ async def _run_consumed_stage(
             restored = staged.restore_files()
         except Refusal as exc:
             return await site.problem(409, str(exc))
+        data = staged.data
+        if data is None and staged.form_text is not None:
+            data, errors = await rebuild_staged_form(
+                spec, staged.form_text, site.principal
+            )
+            if errors:
+                return await site.problem(409, "; ".join(errors.values()))
         return await _execute_action(
-            site, spec, {**bound, **restored}, staged.data, raw_params
+            site, spec, {**bound, **restored}, data, raw_params
         )
     finally:
         staged.cleanup()

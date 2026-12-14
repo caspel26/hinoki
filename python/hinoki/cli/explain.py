@@ -32,8 +32,9 @@ MIN_PREFIX = 8
 MAX_SITES = 8
 SKIP_DIRS = frozenset({".venv", "venv", "node_modules", "__pycache__", ".git"})
 LIMITS_NOTE = (
-    "not captured: SQL run by Rust without Python (native CRUD lanes), cache and "
-    "Redis calls, requests served outside a journaled client"
+    "not captured: SQL run by Rust without Python (native CRUD lanes), calls "
+    "that are not Redis or noted with journal.note_effect, requests served "
+    "outside a journaled client"
 )
 
 
@@ -66,6 +67,11 @@ def add_arguments(
     )
     sub.add_argument(
         "--output", help="file for --as-test (default: tests/test_replay_<id>.py)"
+    )
+    sub.add_argument(
+        "--check",
+        metavar="MODULE:FUNCTION",
+        help="for --as-test: call this function with the reply (project assertions)",
     )
     sub.add_argument(
         "--app", help="module:app for --as-test (default: the project's application)"
@@ -154,8 +160,22 @@ def event_line(event: dict[str, Any]) -> str:
     if event["kind"] == "tx":
         extra = f" ({event['error']})" if event.get("error") else ""
         return f"  {at}  tx {event['action']}{extra}"
+    if event["kind"] == "guard":
+        extra = f" ({event['detail']})" if event.get("detail") else ""
+        return f"  {at}  guard {event['stage']}: {event['outcome']}{extra}"
+    if event["kind"] == "effect":
+        return f"  {at}  {effect_text(event)}"
     noun = "write" if event["write"] else "read "
     return f"  {at}  sql {noun} {event['sql']}  [{event['params']} params]"
+
+
+def effect_text(event: dict[str, Any]) -> str:
+    detail = " ".join(
+        f"{name}={event[name]}" for name in ("bytes", "ttl_ms") if name in event
+    )
+    verdict = "ok" if event["ok"] else f"FAILED {event['error']}"
+    parts = [f"{event['service']} {event['op']} {event['target']}", detail, verdict]
+    return " ".join(part for part in parts if part)
 
 
 def timeline(entry: dict[str, Any]) -> list[str]:
@@ -173,6 +193,10 @@ def timeline(entry: dict[str, Any]) -> list[str]:
         f"  transaction: {entry['transaction']}; sql statements: "
         f"{entry['sql_statements']}; writes: {entry['writes']}",
     ]
+    if entry.get("effects"):
+        lines.append(
+            f"  external calls: {entry['effects']}; failed: {entry['failed_effects']}"
+        )
     if entry["events"]:
         lines.append("timeline:")
         lines += [event_line(event) for event in entry["events"]]
@@ -236,7 +260,11 @@ def write_replay(entry: dict[str, Any], args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     output = Path(args.output or f"tests/test_replay_{slug}.py")
-    text = render_replay(entry, target, app.openapi())
+    try:
+        text = render_replay(entry, target, app.openapi(), args.check)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open("x", encoding="utf-8") as handle:
