@@ -39,7 +39,7 @@ Hinoki separates three checks: a preserved handler signature for the type checke
 
 Model construction and common instance operations are typed. The keyword arguments of the write methods (`acreate`, `create`, `aupdate`, `update`, `assign`, `aupdate_from`, `update_from`, `from_schema`, `aupdate_within`) and the plain `field=value` conditions of filter methods (`filter`, `exclude`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `adelete`, `get`, `get_or_none`, `get_as`, `get_or_none_as`, `delete`) are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field.
 
-Enable the plugin in `pyproject.toml`:
+A project created by `hinoki new` enables it. In another project, enable it in `pyproject.toml`:
 
 ```toml
 [tool.mypy]
@@ -55,11 +55,13 @@ plugins = hinoki.mypy_plugin
 
 <!-- doctest: skip reason="fragment: Task is defined outside this block" -->
 ```python
+from uuid import UUID, uuid4
+
 from hinoki.orm import Model, field, pk
 
 
 class Task(Model):
-    id: int = pk()
+    id: UUID = pk(default_factory=uuid4)
     title: str = field(max_length=50)
     done: bool = False
 
@@ -70,10 +72,16 @@ async def example() -> None:
     await Task.acreate(
         titel="x"
     )  # with the plugin: Unexpected field "titel" for "Task"
-    await Task.aget(title=3)  # with the plugin: incompatible type, expected "str"
+    await Task.aget(
+        title=3
+    )  # with the plugin: incompatible type, expected "str | None"
+
+
+async def find(title: str | None) -> Task | None:
+    return await Task.filter(title=title).afirst()  # None means IS NULL: accepted
 ```
 
-The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for `Any` and `object` values, for unparameterized `type[Model]` helpers, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
+The plugin reports a keyword that is not a column of the model (error code `call-arg`) and a value whose type does not fit the column (`arg-type`), so `# type: ignore[arg-type]` silences one finding without hiding others. A filter condition also takes `None`, which matches `IS NULL` on any column, so an optional value such as `UUID | None` is accepted there; a write keeps the column's own type. It stays quiet for `Any` and `object` values, for unparameterized `type[Model]` helpers, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
 
 Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.
 
@@ -120,6 +128,30 @@ tickets = Repository(Ticket)
 ```
 
 A type variable used in `QuerySet[M]` or `type[M]` is bounded by `Model` or a subclass (`[M: Model]`). A `QuerySet` is invariant, so a function that accepts the queries of every subclass is generic (`def count[M: Keyed](query: QuerySet[M])`) rather than annotated `QuerySet[Keyed]`. A queryset is not iterable: iterate `await query`, or `query.list()` in sync code.
+
+## Error factories
+
+`APIError(details=...)` takes a `Schema` (or a sequence of them), a list, a tuple or a mapping. A helper that builds errors forwards the same shape instead of narrowing it to one form, so callers can pass `["invalid date"]` or `{"__all__": ["duplicate"]}`:
+
+```python
+from collections.abc import Mapping
+from typing import Any
+
+from hinoki import errors
+
+
+def contract_error(
+    spec: tuple[str, str, int],
+    details: list[Any] | Mapping[str, Any] | None = None,
+) -> errors.APIError:
+    code, message, status = spec
+    return errors.APIError(message, code=code, status=status, details=details)
+
+
+INVALID = ("022_001", "Payload not valid.", 400)
+by_field = contract_error(INVALID, {"__all__": ["duplicate"]})
+listed = contract_error(INVALID, ["invalid date"])
+```
 
 ## Narrowing `Unset` fields
 

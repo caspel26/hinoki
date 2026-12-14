@@ -72,7 +72,7 @@ uv run hinoki new notes --no-input --database sqlite --git --install
 notes/
 ├── hinoki.toml          project registry: application, routes, apps
 ├── hinoki-rules.toml    rule waivers (an example, commented out)
-├── pyproject.toml       dependencies, pytest, Ruff
+├── pyproject.toml       dependencies, pytest, Ruff, the mypy plugin
 ├── README.md
 ├── AGENTS.md            agent instructions (with CLAUDE.md)
 ├── .mcp.json            development MCP server config

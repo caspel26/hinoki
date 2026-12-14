@@ -19,11 +19,12 @@ trail written by event handlers, a rule waiver and optional Prometheus metrics.
 | 7 | [`blog/apps/blog/accounts.py`](blog/apps/blog/accounts.py) | Password login and `/auth/me` with a JWT; login uses the built-in `RateLimit(20, 60)` per client, counted in a table every worker shares |
 | 8 | [`blog/rules.py`](blog/rules.py) | The architecture rules; `require_atomic` exempts only the MCP endpoint |
 | 9 | [`hinoki-rules.toml`](hinoki-rules.toml) | A waiver with a reason and an owner: login only reads, so it is not atomic on purpose. `hinoki check` shows it as `[waived]` when `BLOG_JWT_SECRET` is set, and warns when it matches nothing |
-| 10 | [`blog/apps/blog/adminsite.py`](blog/apps/blog/adminsite.py) | The admin: model admins, an action, stats, a dashboard and three custom pages built partly from component functions (`site`, `PostAdmin`, `post_finder`, `post_detail`, `counts`). `routes.py` mounts it at `/admin` |
-| 11 | [`blog/main.py`](blog/main.py) | `build_app` assembles the app: routes, rules and the waiver file, the hasher closed at shutdown, and `expose_as_mcp` for `Posts.drafts` |
-| 12 | [`blog/settings.py`](blog/settings.py) | The environment variables (`BLOG_*`), including the Kiso-only `BLOG_METRICS__LISTEN` |
-| 13 | [`blog/apps/blog/seed.py`](blog/apps/blog/seed.py) | Synthetic demo data for a disposable database |
-| 14 | [`blog_tests/`](blog_tests/) | API and tenant, tags (many-to-many), accounts and login limit, rules and waiver, shutdown, audit events, CSV, MCP and admin; [`conftest.py`](blog_tests/conftest.py) migrates a SQLite file per test |
+| 10 | [`blog/apps/blog/adminsite.py`](blog/apps/blog/adminsite.py) | The admin: model admins with a column searched through the author (`author__name`), the author's posts as a read-only `Inline` and a `PublicationAdmin` whose delete answers `409` while restricted rows remain; a bulk action whose confirmation names the selected posts; stats, a dashboard and three custom pages built partly from component functions (`site`, `PostAdmin`, `post_finder`, `post_detail`, `counts`). `post_finder` links to the posts list with `return_to`, so a multi-row publish lands back on it; `counts` groups posts by author and by `TruncDay`. `routes.py` mounts it at `/admin` |
+| 11 | [`blog/apps/blog/blocks.py`](blog/apps/blog/blocks.py), [`pages.py`](blog/apps/blog/pages.py) | `hinoki.ui` component functions shared by the admin and the public `GET /published` page, rendered by a `ui.PageRenderer` outside the admin |
+| 12 | [`blog/main.py`](blog/main.py) | `build_app` assembles the app: routes, rules and the waiver file, the hasher closed at shutdown, and `expose_as_mcp` for `Posts.drafts` |
+| 13 | [`blog/settings.py`](blog/settings.py) | The environment variables (`BLOG_*`), including the Kiso-only `BLOG_METRICS__LISTEN` |
+| 14 | [`blog/apps/blog/seed.py`](blog/apps/blog/seed.py) | Synthetic demo data for a disposable database |
+| 15 | [`blog_tests/`](blog_tests/) | API and tenant, tags (many-to-many), accounts and login limit, rules and waiver, shutdown, audit events, CSV, MCP, admin and the public page; [`conftest.py`](blog_tests/conftest.py) migrates a SQLite file per test |
 
 [`blog/apps/blog/migrations/`](blog/apps/blog/migrations/) holds two reviewed SQL
 migrations (`0002-tags` adds the tags and the generated bridge table); the admin's own are shipped with Hinoki.

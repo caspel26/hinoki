@@ -79,9 +79,13 @@ A page holds these blocks. They are the classes the admin uses (`admin.Table is 
 | `ui.Details(fields)` | a record's labelled values, one per line; a value is any table cell |
 | `ui.Stats(*stats)` | a row of `ui.Stat(label, value, icon=, tone=, series=, href=)` cards |
 | `ui.Chart(kind, labels, series)` | a bar or line chart drawn as SVG on the server, with its numbers in a table ([charts](admin-customize.md#charts)) |
-| `ui.Link(label, href)` | a link as a block of its own, in a section, or in a cell. An address that is not a same-site path or `http(s)` is shown as plain text |
+| `ui.Link(label, href)` | a link as a block of its own, in a section, or in a cell. Same-site paths, `http(s)`, `mailto:` and `tel:` render as `<a>`; other schemes are shown as plain text |
 | a [`ui.Component`](ui-components.md) | your own block, from a checked template |
 | `ui.use("Name", **values)` | a [template-only component](templates.md), a file `components/Name.html` |
+
+`Text`, `Notice`, `Table`, `Details`, `Stats`, `Section` and `Link` also accept keyword-only `css_class=` (space-separated CSS class tokens) and `attrs=` (a mapping of safe HTML attributes: `id`, `role`, `title`, `lang`, `dir`, `tabindex`, `data-*` and `aria-*`; event handlers and `style` are refused). When a key in `attrs` matches a default attribute on the block's root element (such as `role` on `Notice`, or `tabindex`, `role`, and `aria-label` on `Table`), the value in `attrs` overrides the default. `ui.Page` and `ui.Section` skip `None` and `False` entries in `*blocks`, so conditional expressions such as `retry and ui.Link("Try again", "/")` work inline.
+
+In page templates (`components/Name.html`), `{% if val is none %}` and `{% if val is not none %}` test explicitly for `None`, so falsy values such as `0` or `""` are preserved instead of being treated as empty. Both forms guard non-`None` branches for parameter inference.
 
 `ui.Badge`, `ui.Avatar` and `ui.Tone` are cell values and colours; `ui.Stat` goes inside `ui.Stats`. Text, numbers, dates and `None` in a cell or a detail value are escaped as text; a `datetime` is shown as `YYYY-MM-DD HH:MM` in the application's timezone (`timezone` in the [settings](utilities.md#application-timezone)); the page above shows `2026-12-01 23:30` for 22:30 UTC under `Europe/Rome`. `Raw` is not special in a cell: it is escaped like any text.
 
@@ -91,16 +95,29 @@ The `UiDocument` component uses the shared `Document` skeleton for the page head
 
 <!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
-ui.Page(*blocks, title, subtitle="", stylesheets=(), scripts=())
+ui.Page(
+    *blocks,
+    title,
+    subtitle="",
+    head_title=None,
+    heading=True,
+    body_class="",
+    stylesheets=(),
+    scripts=(),
+    inline_scripts=(),
+)
 ```
 
 * `title` is required: it is the `<title>` (followed by the renderer's `site`) and the page's `<h1>`. An empty one is a `ValueError` (`a ui.Page needs a title`).
+* `head_title` overrides `<title>` independently of the visible `<h1>`; set `heading=False` to omit the `<h1>` element while keeping `<title>`.
+* `body_class` adds space-separated CSS classes to `<body>`.
 * `stylesheets` and `scripts` are same-origin paths added after the renderer's own; a script is loaded with `defer`. Anything that is not a path on this origin, such as `https://cdn.example/x.css`, `//host/x.js` or `x.css`, is a `ValueError` when the `Page` or the renderer is built:
 
 ```text
 ValueError: stylesheets: 'https://cdn.example/x.css' is not a same-origin path such as '/static/app.css' (the page's CSP only allows its own origin)
 ```
 
+* `inline_scripts` is an opt-in sequence of inline JavaScript strings rendered as `<script nonce="...">...</script>` at the end of `<body>`. Each `Page` with `inline_scripts` gets a fresh per-page cryptographic nonce, and the renderer adds `script-src 'self' 'nonce-<nonce>'` to that response's `Content-Security-Policy` header automatically. Strings containing `</script` or `<!--` are refused with `ValueError`.
 * A `Form`, an `ActionButton` or an `ActionForm`, anywhere in the page (also in a section, a cell or a detail value), is a `TypeError` when the page is built, because a ui page is read-only:
 
 ```text
@@ -111,7 +128,19 @@ TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages ar
 
 <!-- doctest: skip reason="signature sketch, not code" -->
 ```python
-ui.PageRenderer(*, assets="/_ui", theme=None, site="", stylesheets=(), scripts=(), lang="en", templates=None)
+ui.PageRenderer(
+    *,
+    assets="/_ui",
+    theme=None,
+    site="",
+    stylesheets=(),
+    scripts=(),
+    lang="en",
+    templates=None,
+    icons=None,
+    minimal=False,
+    check_uses=(),
+)
 ```
 
 | Option | Meaning |
@@ -122,8 +151,34 @@ ui.PageRenderer(*, assets="/_ui", theme=None, site="", stylesheets=(), scripts=(
 | `assets` | the path under which the theme's stylesheet and [assets](themes.md#assets) are served, `/_ui` by default; each renderer has its own; a literal path such as `/_ui` or `/assets/ui` |
 | `lang` | the `lang` of the document |
 | `templates` | a directory of [template-only components](templates.md), `components/Name.html`, for this renderer only; they win over the app's templates directory (`[ui] templates` in `hinoki.toml`). A relative path is resolved against the current directory when the renderer starts |
+| `icons` | SVG icon sprite mode: `"all"` (default) embeds the full sprite, `"used"` embeds only `<symbol>` elements referenced by the rendered page (none if no icons are used), `"none"` omits the sprite |
+| `minimal` | when `True`, omits the built-in theme stylesheet `<link>` and defaults `icons` to `"used"` for lean standalone pages |
+| `check_uses` | modules, functions or Python source paths whose literal `ui.use(...)` calls are checked against this renderer's templates at startup (`prepare()` and `reload()`). You can also call `ui.check_uses(target, renderer)` directly in tests |
 
 Use the renderer as the `renderers=[...]` of a route whose handler returns a `ui.Page`. Returning anything else is a `TypeError`, so a `500` (`ui.PageRenderer renders a ui.Page, not str`). Nothing is read when the renderer is created; it reads its templates (its `templates=` directory, the app's templates directory and the built-in components) and builds its stylesheet when the application starts.
+
+### Fragments and reloading templates
+
+Use `pages.fragment(*blocks)` to render one or more blocks as an HTML fragment without the `<!doctype html>` wrapper, or `pages.respond_fragment(*blocks, status=200)` to return an `http.HTML` response with the renderer's `Content-Security-Policy` and `Cache-Control: no-store` headers. Call `pages.reload()` to re-read and re-compile templates from disk in-process (keeping the previous prepared templates intact if a template has an error).
+
+<!-- doctest: skip reason="fragment: ui is imported outside this block" -->
+
+```python
+pages = ui.PageRenderer(minimal=True, stylesheets=["/static/standalone.css"])
+
+
+@http.get("/callback", renderers=[pages])
+async def callback() -> ui.Page:
+    return ui.Page(
+        ui.Notice("Signed in.", "ok", css_class="card"),
+        ui.Link("Contact support", "mailto:support@example.com"),
+        title="Signed in",
+        head_title="Callback",
+        heading=False,
+        body_class="standalone",
+        inline_scripts=['window.location.replace("/app");'],
+    )
+```
 
 ### The stylesheet route
 
