@@ -2,7 +2,11 @@
 //! fields of that type and by writes of `JsonValue` model columns.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
+use pyo3::types::{
+    PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTuple,
+};
+
+use crate::pytypes;
 
 /// The most containers a JSON column value nests: what the database drivers
 /// can decode back.
@@ -137,6 +141,121 @@ pub(crate) fn json_value_fault(
     path: &str,
 ) -> Option<(String, &'static str, String)> {
     fault(value).map(|found| (found.path(path), found.code, found.message))
+}
+
+fn decimal_fault(value: &Bound<'_, PyAny>) -> Walked {
+    let finite = value
+        .call_method0("is_finite")
+        .and_then(|res| res.is_truthy())
+        .unwrap_or(false);
+    if finite {
+        Ok(())
+    } else {
+        Err(Fault::new("type", "must be a finite number"))
+    }
+}
+
+fn is_renderer_scalar(value: &Bound<'_, PyAny>) -> PyResult<Option<Walked>> {
+    let py = value.py();
+    if value.is_instance_of::<PyBytes>()
+        || value.is_instance(pytypes::memoryview_class(py)?)?
+        || value.is_instance(pytypes::uuid_class(py)?)?
+        || value.is_instance(pytypes::datetime_class(py)?)?
+        || value.is_instance(pytypes::date_class(py)?)?
+        || value.is_instance(pytypes::time_class(py)?)?
+        || value.is_instance(pytypes::timedelta_class(py)?)?
+        || pytypes::is_ip_object(value)?
+        || value.is_instance(pytypes::pure_path_class(py)?)?
+        || value.is_instance(pytypes::secret_class(py)?)?
+        || value.is_instance(pytypes::schema_class(py)?)?
+    {
+        return Ok(Some(Ok(())));
+    }
+    if value.is_instance(pytypes::decimal_class(py)?)? {
+        return Ok(Some(decimal_fault(value)));
+    }
+    Ok(None)
+}
+
+fn sequence_object_fault(value: &Bound<'_, PyAny>, depth: usize) -> Walked {
+    enter(depth)?;
+    let Ok(iter) = value.try_iter() else {
+        return Err(Fault::new("type", "must be iterable"));
+    };
+    for (index, item) in iter.enumerate() {
+        let Ok(item) = item else {
+            return Err(Fault::new("type", "failed to iterate sequence"));
+        };
+        walk_object(&item, depth + 1).map_err(|mut fault| {
+            fault.segments.push(format!("[{index}]"));
+            fault
+        })?;
+    }
+    Ok(())
+}
+
+fn dict_object_fault(dict: &Bound<'_, PyDict>, depth: usize) -> Walked {
+    enter(depth)?;
+    for (key, item) in dict.iter() {
+        let Ok(name) = key.cast::<PyString>() else {
+            return Err(Fault::new("type", "object keys must be strings"));
+        };
+        text_fault(name, "key_nul")?;
+        walk_object(&item, depth + 1).map_err(|mut fault| {
+            let shown = name.to_string_lossy().chars().take(MAX_KEY_ECHO).collect();
+            fault.segments.push(shown);
+            fault
+        })?;
+    }
+    Ok(())
+}
+
+fn walk_object(value: &Bound<'_, PyAny>, depth: usize) -> Walked {
+    if value.is_none() {
+        return Ok(());
+    }
+    if let Ok(text) = value.cast::<PyString>() {
+        return text_fault(text, "nul");
+    }
+    if value.is_instance_of::<PyInt>() || value.is_instance_of::<PyFloat>() {
+        return number_fault(value);
+    }
+    if let Ok(dict) = value.cast::<PyDict>() {
+        return dict_object_fault(dict, depth);
+    }
+    if value.is_instance_of::<PyList>()
+        || value.is_instance_of::<PyTuple>()
+        || value.is_instance_of::<PySet>()
+        || value.is_instance_of::<PyFrozenSet>()
+    {
+        return sequence_object_fault(value, depth);
+    }
+    if let Ok(Some(member)) = pytypes::enum_value(value) {
+        return walk_object(&member, depth);
+    }
+    if let Ok(Some(outcome)) = is_renderer_scalar(value) {
+        return outcome;
+    }
+    let kind = value
+        .get_type()
+        .name()
+        .map_or_else(|_| "this value".to_owned(), |name| name.to_string());
+    Err(Fault::new(
+        "type",
+        format!("{kind} is not JSON serializable"),
+    ))
+}
+
+/// `(path, code, message)` of the first reason `value` is not serializable as a
+/// `JsonObject` by `JSONRenderer`.
+#[pyfunction]
+pub(crate) fn json_object_fault(
+    value: &Bound<'_, PyAny>,
+    path: &str,
+) -> Option<(String, &'static str, String)> {
+    walk_object(value, 0)
+        .err()
+        .map(|found| (found.path(path), found.code, found.message))
 }
 
 fn same_object(

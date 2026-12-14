@@ -132,6 +132,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `response` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](cookies.md#header-form)) |
 | `response` | `datetime_utc` | `+00:00` | `+00:00` or `Z`: how JSON writes a datetime whose offset is zero ([JSON bytes](codecs.md#match-another-stacks-json-bytes)) |
 | `response` | `datetime_precision` | `us` | `us` or `ms`: keep a datetime's or time's fraction of a second, or cut it to three digits |
+| `response` | `datetime_normalize_utc` | `false` | Convert timezone-aware non-UTC datetimes to UTC before formatting; naive datetimes are left unchanged |
 | `response` | `json_separators` | `compact` | `compact` (`,` and `:`) or `spaced` (`, ` and `: `, as `json.dumps`) |
 | `response` | `ensure_ascii` | `false` | Write non-ASCII text in JSON as `\uXXXX` escapes |
 | `response` | `json_charset` | `false` | Send JSON answers as `application/json; charset=utf-8` |

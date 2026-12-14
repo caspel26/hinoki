@@ -250,6 +250,7 @@ class Options:
             "include_in_schema": self.include_in_schema,
             "deprecated": self.deprecated,
             "head": self.head,
+            "renderers": UNSET if self.renderers is None else self.renderers,
         }
         return frozenset(k for k, v in named.items() if not isinstance(v, Unset))
 
@@ -272,6 +273,7 @@ class ActionDefaults:
     db_errors: DbErrors | None = None
     forbidden_query: tuple[str, ...] = ()
     query_coerce: Coerce | None = None
+    renderers: tuple[Renderer, ...] | Unset = UNSET
 
     def stated(self) -> dict[str, object]:
         """The fields that are set, as the class keywords that would state them."""
@@ -299,6 +301,7 @@ class ActionDefaults:
         db_errors: DbErrors | None = None,
         forbidden_query: Collection[str] | Unset = UNSET,
         query_coerce: Coerce | None = None,
+        renderers: Sequence[Renderer] | Unset = UNSET,
     ) -> ActionDefaults:
         """These defaults with the given options replaced (``label`` names the
         class or group in refusals)."""
@@ -327,9 +330,9 @@ class ActionDefaults:
             changes["cors"] = check_cors(cors)
         if not isinstance(idempotent, Unset):
             changes["idempotent"] = idempotent
-        self._apply_inputs(changes, input_errors, db_errors, forbidden_query)
-        if query_coerce is not None:
-            changes["query_coerce"] = check_query_coerce(query_coerce)
+        self._apply_inputs(
+            changes, input_errors, db_errors, forbidden_query, query_coerce, renderers
+        )
         return replace(self, **changes)  # type: ignore[arg-type]
 
     @staticmethod
@@ -345,6 +348,8 @@ class ActionDefaults:
         input_errors: InputErrors | InputAnswer | None,
         db_errors: DbErrors | None,
         forbidden_query: Collection[str] | Unset,
+        query_coerce: Coerce | None,
+        renderers: Sequence[Renderer] | Unset,
     ) -> None:
         if input_errors is not None:
             changes["input_errors"] = check_input_errors(input_errors)
@@ -352,6 +357,10 @@ class ActionDefaults:
             changes["db_errors"] = check_db_errors(db_errors)
         if not isinstance(forbidden_query, Unset):
             changes["forbidden_query"] = check_forbidden_query(forbidden_query)
+        if query_coerce is not None:
+            changes["query_coerce"] = check_query_coerce(query_coerce)
+        if not isinstance(renderers, Unset):
+            changes["renderers"] = check_renderers(renderers)
 
     @staticmethod
     def _apply_flag(changes: dict[str, object], name: str, value: bool | Unset) -> None:
@@ -410,6 +419,8 @@ def _default_changes(route: Route, defaults: ActionDefaults) -> dict[str, object
         changes["errors"] = check_errors((*defaults.errors, *route.errors))
     if defaults.tags:
         changes["tags"] = check_tags((*defaults.tags, *route.tags))
+    if not isinstance(defaults.renderers, Unset) and "renderers" not in stated:
+        changes["renderers"] = defaults.renderers
     changes.update(_input_changes(route, defaults))
     return changes
 
@@ -448,6 +459,7 @@ def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
             "include_in_schema",
             "deprecated",
             "head",
+            "renderers",
         )
         if k in route.explicit
         and getattr(defaults, k) != getattr(unset, k)
@@ -1226,6 +1238,7 @@ class RouteGroup:
         db_errors: DbErrors | None = None,
         forbidden_query: Collection[str] = (),
         query_coerce: Coerce | None = None,
+        renderers: Sequence[Renderer] | Unset = UNSET,
     ) -> None:
         refuse_group_operation_id(f"RouteGroup({prefix or '/'!r})", operation_id)
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
@@ -1246,6 +1259,7 @@ class RouteGroup:
             db_errors=db_errors,
             forbidden_query=forbidden_query,
             query_coerce=query_coerce,
+            renderers=renderers,
         )
         self.access = access
         self.atomic = atomic

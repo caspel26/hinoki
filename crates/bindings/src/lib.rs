@@ -230,6 +230,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_function(wrap_pyfunction!(request::decode_json, m)?)?;
     m.add_function(wrap_pyfunction!(jsonvalue::json_value_fault, m)?)?;
+    m.add_function(wrap_pyfunction!(jsonvalue::json_object_fault, m)?)?;
     m.add_function(wrap_pyfunction!(jsonvalue::same_json, m)?)?;
     m.add_class::<schema::Compiled>()?;
     m.add_class::<schema::NativeInit>()?;

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from hinoki.http.cors import Cors
     from hinoki.idempotency import Idempotency
+    from hinoki.renderers import Renderer
 
 __all__ = ["API"]
 
@@ -40,9 +41,9 @@ class API:
     methods declared with ``@http.get``/``@http.post``/... become actions.
 
     ``access``, ``atomic``, ``errors``, ``tags``, ``cors``, ``include_in_schema``,
-    ``deprecated``, ``head``, ``input_errors``, ``forbidden_query`` and
-    ``query_coerce`` are defaults for the actions of the class, with the meaning
-    they have on a ``RouteGroup``:
+    ``deprecated``, ``head``, ``renderers``, ``input_errors``, ``forbidden_query``
+    and ``query_coerce`` are defaults for the actions of the class, with the
+    meaning they have on a ``RouteGroup``:
     ``class Posts(API, path='/posts', access=staff, atomic=True)``.
     ``operation_id`` is refused, as on a ``RouteGroup``.
     A subclass inherits them and a keyword it passes replaces that one default.
@@ -69,6 +70,7 @@ class API:
         db_errors: DbErrors | None = None,
         forbidden_query: Collection[str] | Unset = UNSET,
         query_coerce: Coerce | None = None,
+        renderers: Sequence[Renderer] | Unset = UNSET,
         **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
@@ -92,6 +94,7 @@ class API:
             db_errors=db_errors,
             forbidden_query=forbidden_query,
             query_coerce=query_coerce,
+            renderers=renderers,
         )
         if path is None:
             return  # inherit the parent's prefix

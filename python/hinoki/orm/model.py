@@ -1926,9 +1926,10 @@ class Model:
         return nullcontext()
 
     async def aupdate_within(self, scope: QuerySet[Any], /, **values: Any) -> Self:
-        """``assign`` then a save whose UPDATE carries ``scope``'s conditions (the
-        generated CRUD update uses it so ownership and visibility hold at write
-        time). A failed write leaves the instance as it was."""
+        """``assign`` then a save whose UPDATE carries ``scope``'s conditions
+        narrowed to this instance's primary key (so passing a multi-row
+        ownership or tenant scope only ever updates ``self``). A failed write
+        leaves the instance as it was."""
         before = {c: getattr(self, c) for c in type(self).__columns__}
         try:
             return await self.assign(**values).save_with(scope)
@@ -1939,7 +1940,8 @@ class Model:
 
     async def write_update(self, scope: QuerySet[Any] | None = None) -> bool:
         """Write the changed columns and load the stored row, without taking a
-        new snapshot; ``False`` when nothing changed."""
+        new snapshot; ``False`` when nothing changed. When ``scope`` is given,
+        the UPDATE is always narrowed to this instance's primary key."""
         cls = type(self)
         stored = self.__dict__[SNAPSHOT]
         key = cls.__primary_key__
@@ -1966,7 +1968,7 @@ class Model:
         if scope is None:
             self.load_stored(await cls.aupdate(**{key: stored[key]}, **changed))
             return True
-        rows = await scope.aupdate(changed)
+        rows = await scope.filter(**{key: stored[key]}).aupdate(changed)
         if not rows:
             raise cls.NotFound(f"{cls.__name__} not found")
         self.load_stored(rows[0])

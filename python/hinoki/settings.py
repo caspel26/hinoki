@@ -1489,6 +1489,7 @@ class ResponseSettings(Settings):
     cookie_format: CookieFormat = CookieFormat.STANDARD
     datetime_utc: Literal["+00:00", "Z"] = "+00:00"
     datetime_precision: Literal["us", "ms"] = "us"
+    datetime_normalize_utc: bool = False
     json_separators: Literal["compact", "spaced"] = "compact"
     ensure_ascii: bool = False
     json_charset: bool = False
@@ -1504,6 +1505,7 @@ class ResponseSettings(Settings):
         renderer = JSONRenderer(
             datetime_utc=self.datetime_utc,
             datetime_precision=self.datetime_precision,
+            datetime_normalize_utc=self.datetime_normalize_utc,
             json_separators=self.json_separators,
             ensure_ascii=self.ensure_ascii,
             json_charset=self.json_charset,

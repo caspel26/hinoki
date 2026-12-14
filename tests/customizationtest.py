@@ -159,9 +159,13 @@ class Dumper:
 
 
 def test_replacements_keep_the_indentation_of_the_value_they_replace() -> None:
+    class Box:
+        def __init__(self, value: str) -> None:
+            self.value = value
+
     pretty = core.encode_json([Dumper()], 2)
     assert pretty == json.dumps([Dumper().dump()], indent=2).encode()
-    hooked = core.encode_json({"k": [Decimal("1")]}, 2, False, lambda v: {"d": str(v)})
+    hooked = core.encode_json({"k": [Box("1")]}, 2, False, lambda v: {"d": v.value})
     assert hooked == json.dumps({"k": [{"d": "1"}]}, indent=2).encode()
 
 
@@ -170,10 +174,13 @@ def test_endless_replacements_and_absurd_indents_are_refused_cleanly() -> None:
         def dump(self) -> object:
             return Forever()
 
+    class Loop:
+        pass
+
     with pytest.raises(ValueError, match="deeply"):
         core.encode_json(Forever())
     with pytest.raises(ValueError, match="deeply"):
-        core.encode_json(Decimal(1), None, False, lambda _v: Decimal(2))
+        core.encode_json(Loop(), None, False, lambda _v: Loop())
     for bad in (257, 2**40):
         with pytest.raises(ValueError, match="indent"):
             core.encode_json([[1]], bad)

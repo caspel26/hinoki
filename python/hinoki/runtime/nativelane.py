@@ -59,6 +59,7 @@ from hinoki.runtime.responses import (
     NO_PAYLOAD,
     HTTPError,
     Response,
+    SparseResult,
     format_http_error,
 )
 from hinoki.runtime.rowplan import static_state, static_state_matches
@@ -777,7 +778,11 @@ class NativeLane:
                 headers = value.headers_in(self.pipeline.cookie_format)
                 request.respond_final(value.status, headers, value.body)
                 return
-            exact = enforce_response(binding, value)
+            if isinstance(value, SparseResult):
+                value = value.value
+                exact = True
+            else:
+                exact = enforce_response(binding, value)
             status = binding.route.status
             if value is not None and status not in BODYLESS:
                 shaped = shape_result(binding, value, exact)

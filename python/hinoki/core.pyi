@@ -444,6 +444,10 @@ def json_value_fault(value: object, path: str) -> tuple[str, str, str] | None:
     """``(path, code, message)`` of the first reason ``value`` is not a
     ``JsonValue``, or ``None`` when it is one."""
 
+def json_object_fault(value: object, path: str) -> tuple[str, str, str] | None:
+    """``(path, code, message)`` of the first reason ``value`` is not
+    serializable as a ``JsonObject`` by ``JSONRenderer``, or ``None``."""
+
 class JsonDecodeError(ValueError): ...
 
 class JsonParam:
@@ -452,13 +456,19 @@ class JsonParam:
 class JsonWire:
     """Byte forms of JSON output, built once and passed to :func:`encode_json`:
     ``spaced`` writes ``", "`` and ``": "``, ``utc_z`` writes ``Z`` for a zero
-    offset, ``millis`` truncates a fraction of a second to three digits."""
+    offset, ``millis`` truncates a fraction of a second to three digits,
+    ``normalize_utc`` converts timezone-aware non-UTC datetimes to UTC."""
 
     spaced: bool
     utc_z: bool
     millis: bool
+    normalize_utc: bool
     def __init__(
-        self, spaced: bool = False, utc_z: bool = False, millis: bool = False
+        self,
+        spaced: bool = False,
+        utc_z: bool = False,
+        millis: bool = False,
+        normalize_utc: bool = False,
     ) -> None: ...
 
 def encode_json(

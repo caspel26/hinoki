@@ -23,6 +23,7 @@ pub(crate) struct WireOptions {
     pub(crate) spaced: bool,
     pub(crate) utc_z: bool,
     pub(crate) millis: bool,
+    pub(crate) normalize_utc: bool,
 }
 
 impl WireOptions {
@@ -60,17 +61,20 @@ pub struct PyJsonWire {
     utc_z: bool,
     #[pyo3(get)]
     millis: bool,
+    #[pyo3(get)]
+    normalize_utc: bool,
 }
 
 #[pymethods]
 impl PyJsonWire {
     #[new]
-    #[pyo3(signature = (spaced=false, utc_z=false, millis=false))]
-    fn new(spaced: bool, utc_z: bool, millis: bool) -> Self {
+    #[pyo3(signature = (spaced=false, utc_z=false, millis=false, normalize_utc=false))]
+    fn new(spaced: bool, utc_z: bool, millis: bool, normalize_utc: bool) -> Self {
         Self {
             spaced,
             utc_z,
             millis,
+            normalize_utc,
         }
     }
 }
@@ -81,6 +85,7 @@ impl PyJsonWire {
             spaced: self.spaced,
             utc_z: self.utc_z,
             millis: self.millis,
+            normalize_utc: self.normalize_utc,
         }
     }
 }
@@ -1218,10 +1223,6 @@ struct Encoder<'py> {
     sort_keys: bool,
     default: Option<Bound<'py, PyAny>>,
     hops: usize,
-    /// Schema instances being written. Inside one, `date`, `Decimal`, sets,
-    /// enum members... always take their wire form; outside, a `default` hook
-    /// decides first, and without one they take it too.
-    schemas: usize,
     /// Fused validate-and-encode of a `list[dict[str, object]]` (see
     /// [`encode_json_vec_strict`]): the items, every dict and every key must be
     /// exact builtins; `str`/`int`/`float` subclass values are accepted (no user
@@ -1496,7 +1497,18 @@ impl<'py> Encoder<'py> {
     }
 
     fn write_isoformat(&mut self, value: &Bound<'py, PyAny>) -> PyResult<()> {
-        let iso = value.call_method0(intern!(value.py(), "isoformat"))?;
+        let py = value.py();
+        let target = if self.wire.normalize_utc
+            && !value.call_method0(intern!(py, "utcoffset"))?.is_none()
+        {
+            Some(value.call_method1(intern!(py, "astimezone"), (crate::pytypes::utc_tz(py)?,))?)
+        } else {
+            None
+        };
+        let iso = target
+            .as_ref()
+            .unwrap_or(value)
+            .call_method0(intern!(py, "isoformat"))?;
         if !self.wire.is_default() {
             let text = iso.str()?.to_string();
             return write_string(&mut self.out, &shape_datetime(&text, self.wire));
@@ -1602,19 +1614,13 @@ impl<'py> Encoder<'py> {
         value.call_method0("dump")
     }
 
-    fn wire_forms(&self) -> bool {
-        self.schemas > 0 || self.default.is_none()
-    }
-
-    /// The wire text of a `date`, `time`, `timedelta`, `Decimal`, `bytes` and
-    /// the other text scalars, at any depth, the top level included. A
-    /// `Secret` is always masked: it never reaches the `default` hook.
+    /// The wire text of a `date`, `time`, `timedelta`, `Decimal`, `bytes`,
+    /// `memoryview` and the other text scalars, at any depth, the top level
+    /// included. A `Secret` is always masked; `default` only runs for types
+    /// Rust does not encode natively.
     fn wire_text(&self, value: &Bound<'py, PyAny>) -> PyResult<Option<String>> {
         if value.is_instance(crate::pytypes::secret_class(value.py())?)? {
             return Ok(Some(crate::schema::SECRET_MASK.to_owned()));
-        }
-        if !self.wire_forms() {
-            return Ok(None);
         }
         let text = crate::schema::wire_text(value)?;
         match text {
@@ -1629,7 +1635,7 @@ impl<'py> Encoder<'py> {
     fn set_members(&self, value: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
         let is_set = value.is_instance_of::<pyo3::types::PySet>()
             || value.is_instance_of::<pyo3::types::PyFrozenSet>();
-        if !is_set || !self.wire_forms() {
+        if !is_set {
             return Ok(None);
         }
         let members = crate::pytypes::sorted_members(value)?;
@@ -1638,9 +1644,6 @@ impl<'py> Encoder<'py> {
 
     /// The value an `Enum` member is written as.
     fn member_value(&self, value: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        if !self.wire_forms() {
-            return Ok(None);
-        }
         crate::pytypes::enum_value(value)
     }
 
@@ -1688,13 +1691,11 @@ impl<'py> Encoder<'py> {
             let dumped = crate::schema::declared_dump(value, declared, None, &[], false, true)?;
             return self.replace(&dumped, depth);
         };
-        self.schemas += 1;
         let prev_wire = self.wire;
         self.wire = plan.datetime_wire.apply(prev_wire);
         let result =
             Self::enter(depth).and_then(|()| self.schema_fields_staged(value, &plan, depth));
         self.wire = prev_wire;
-        self.schemas -= 1;
         result
     }
 
@@ -1716,12 +1717,10 @@ impl<'py> Encoder<'py> {
         plan: &crate::schema::JsonFieldPlan,
         depth: usize,
     ) -> PyResult<()> {
-        self.schemas += 1;
         let prev_wire = self.wire;
         self.wire = plan.datetime_wire.apply(prev_wire);
         let result = self.schema_fields(value, plan, depth);
         self.wire = prev_wire;
-        self.schemas -= 1;
         result
     }
 
@@ -1902,7 +1901,6 @@ fn encode_into<'py>(
         sort_keys,
         default,
         hops: 0,
-        schemas: 0,
         strict,
         pairs: Vec::new(),
         last_schema: None,
@@ -2700,11 +2698,13 @@ cases = [
         spaced: true,
         utc_z: false,
         millis: false,
+        normalize_utc: false,
     };
     const DJANGO: WireOptions = WireOptions {
         spaced: true,
         utc_z: true,
         millis: true,
+        normalize_utc: false,
     };
 
     #[test]

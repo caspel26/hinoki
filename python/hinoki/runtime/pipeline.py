@@ -126,6 +126,7 @@ from hinoki.runtime.responses import (
     RETRY_LATER,
     HTTPError,
     Response,
+    SparseResult,
     StreamHandle,
     error_response,
     error_response_now,
@@ -2290,6 +2291,10 @@ class Pipeline:
             return await self._streamed(binding, result)
         if isinstance(result, HandlerResponse):
             return self._handed(binding, request, renderer, result)
+        if isinstance(result, SparseResult):
+            return self._render_result(
+                binding, request, renderer, result.value, exact=True
+            )
         exact = enforce_response(binding, result)
         return self._render_result(binding, request, renderer, result, exact)
 
