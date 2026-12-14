@@ -124,6 +124,9 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `admin` | `secret` | unset | The server secret (32+ bytes, from the environment or `*_FILE`) that keys the admin's CSRF tokens; an admin without its own `secret=` needs it |
 | `admin` | `session_hours` | `12` | `1` to `720`; a signed-in admin session ends this long after sign-in, whatever else happens |
 | `admin` | `idle_minutes` | `120` | `1` to `session_hours * 60`; ... or this long after its last request |
+| `admin` | `stage_dir` | none | a directory every worker can read and write, used for staged confirmations and action outcomes by an `Admin` that names no `stage_dir=`; without it they stay per worker |
+| `admin` | `stage_max_entries` | `128` | `1` to `100000`; staged entries kept before the oldest are removed |
+| `admin` | `stage_max_bytes` | `33554432` | `1` to `17179869184`; bytes of staged files kept before the oldest are removed |
 | `admin` | `min_password_length` | `12` | `8` to `128`; the shortest password the admin's own users may have |
 | `admin` | `theme` | unset | The theme of an `Admin` without its own `theme=`: a built-in name (`studio`, `console`, `paper`, `bento`), an [installed theme](themes.md#installed-themes) or the path of a [theme directory](themes.md); an unknown name is refused when the settings load, a path is read when the application starts |
 | `response` | `cookie_format` | `standard` | `settings.CookieFormat.STANDARD` or `.DJANGO`: the `Set-Cookie` form `Response.set_cookie` and `delete_cookie` write ([cookies](cookies.md#header-form)) |
@@ -253,7 +256,7 @@ NOTES_THEME                    .env         dark
 ```
 
 The second column is where each value came from: `override`, `environment`,
-`.env`, `toml`, `file` or `default`. The command reads the prefix, `.env` and
+`.env`, `toml`, `file`, `section default` or `default`. The command reads the prefix, `.env` and
 TOML file the class declares; `--prefix`, `--dotenv` and `--toml` override them.
 `--format json` prints the same for tools, and `--example` writes a ready
 `.env.example`: every variable with its default and type, required values blank
@@ -313,6 +316,26 @@ uv run python -m blog.apps.blog.seed
 ```
 
 Use a disposable database for the example. The seed command is not a production migration mechanism and is not run at app startup.
+
+## Defaults for a group of your own
+
+A field typed as a `settings.Settings` subclass may declare its own default for the group. A child variable replaces one field of it and every other field keeps the default your class declared; only the fields nothing configures fall back to the group class's own defaults.
+
+```python
+from hinoki import settings
+
+
+class Mail(settings.Settings):
+    host: str = "smtp.internal.test"
+    port: int = 587
+    password: settings.Secret = settings.Secret("replace-me")
+
+
+class ProjectSettings(settings.Settings, prefix="APP_"):
+    mail: Mail = Mail(host="smtp.corp.test")
+```
+
+With `APP_MAIL__PORT=2525`, `hinoki settings` shows `APP_MAIL__HOST` as `section default` (`smtp.corp.test`), `APP_MAIL__PORT` as `environment` (`2525`) and `APP_MAIL__PASSWORD` as `default` with the value hidden. A `section default` row is a value that differs from the group class's own default, so you can see which default your class replaced and which survived. The merge is per field; there is no policy to switch it.
 
 ## Errors and edge cases
 
