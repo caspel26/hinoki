@@ -150,6 +150,7 @@ from hinoki.runtime.websockets import run as run_session
 from hinoki.schema import Schema, encode
 from hinoki.sessions import Session, SessionSettings, SessionStore
 from hinoki.settings import ANY, AppSettings, SecuritySettings
+from hinoki.sources import Deferred
 from hinoki.tracing import Span, TraceContext, TracingModule
 from hinoki.websocket import Transport, WebSocketRoute
 
@@ -1329,12 +1330,24 @@ class Pipeline:
                 )
             else:
                 data = plain_data(scope, path_params, principal, query)
-            return request, binding.collect(data)
+            return request, self._defer_errors(binding, binding.collect(data))
         except ValidationError as exc:
             mapped = self._input_error(binding, exc)
             if mapped is exc:
                 raise
             raise mapped from exc
+
+    def _defer_errors(
+        self, binding: Binding, args: dict[str, object]
+    ) -> dict[str, object]:
+        """``args``, with each ``Deferred`` body answering its problems as the
+        route's ``input_errors`` say."""
+        for param in binding.params:
+            if param.deferred:
+                cast("Deferred[Any]", args[param.name]).translate_with(
+                    lambda exc: self._input_error(binding, exc)
+                )
+        return args
 
     def _input_error(self, binding: Binding, error: ValidationError) -> Exception:
         """The answer of a binding failure: a generated CRUD action's mapping

@@ -81,7 +81,7 @@ from hinoki.runtime.responsecheck import (
 from hinoki.runtime.responses import BODYLESS
 from hinoki.schema import Schema
 from hinoki.schemaconfig import Coerce
-from hinoki.sources import TextSource
+from hinoki.sources import Deferred, TextSource
 
 if typing.TYPE_CHECKING:
     from hinoki.runtime.rowplan import RowWireSelection
@@ -157,6 +157,13 @@ class RequestData:
 
 
 @dataclass(frozen=True, slots=True)
+class BodyFailure:
+    """The error of reading the body, kept for a ``Deferred`` parameter."""
+
+    error: Exception
+
+
+@dataclass(frozen=True, slots=True)
 class TypedBody:
     """A body parameter Rust already read and validated from the bytes."""
 
@@ -194,6 +201,7 @@ class Param:
     resource_type: type[Resource] | None = None
     bound: type[Schema] | None = None  # checks the constraints of a query scalar
     lax: bool = False  # a query scalar read with ``query_coerce=Coerce.LAX``
+    deferred: bool = False  # a ``Deferred[Schema]`` body the action checks itself
 
     def extract(self, request: RequestData) -> object:
         """Value for this parameter, from the part of the request it belongs to."""
@@ -257,9 +265,17 @@ class Param:
         )
 
     def from_body(self, request: RequestData) -> object:
+        if self.deferred:
+            return Deferred(lambda: self.checked_later(request.body))
         if type(request.body) is TypedBody:
             return request.body.value
         return self.checked(request.body, "body")
+
+    def checked_later(self, data: object) -> object:
+        """The body of a ``Deferred`` parameter, or what reading it raised."""
+        if type(data) is BodyFailure:
+            raise data.error
+        return self.checked(data, "body")
 
     def from_queryschema(self, request: RequestData) -> object:
         return self.checked(request.query, "query")
@@ -641,6 +657,8 @@ def special_param(
     annotation: object,
 ) -> Param | None:
     """Parameters that are not plain request values."""
+    if typing.get_origin(annotation) is Deferred:
+        return deferred_param(route, parameter.name, annotation)
     session = session_param(route, parameter, annotation)
     if session is not None:
         return session
@@ -678,6 +696,23 @@ def regular_special_param(
         annotation.specs()  # unresolvable annotations fail now, not per request
         return Param(name, "body", schema=annotation)
     return None
+
+
+def deferred_param(route: Route, name: str, annotation: object) -> Param:
+    """``Deferred[Schema]``: the JSON body of a POST/PUT/PATCH/QUERY action,
+    checked when the action asks for it."""
+    (schema,) = typing.get_args(annotation)
+    if (
+        not (isinstance(schema, type) and issubclass(schema, Schema))
+        or name in PATH_PARAM.findall(route.path)
+        or route.method not in BODY_METHODS
+    ):
+        raise RegistrationError(
+            f"{route.name}: Deferred[...] parameter {name!r} must wrap a Schema "
+            "class and be the body of a POST/PUT/PATCH/QUERY action"
+        )
+    schema.specs()  # unresolvable annotations fail now, not per request
+    return Param(name, "body", schema=schema, deferred=True)
 
 
 def session_param(

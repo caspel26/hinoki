@@ -13,7 +13,7 @@ The order matters: validation, access and transactions fail in different ways an
 1. **Accept.** Kiso accepts the connection, answers what needs no application code and hands the rest to the request pipeline ([Kiso](kiso.md)). With `--server granian`, Granian calls the ASGI application, which reaches the same pipeline.
 2. **Route.** Hinoki matches the method and path.
 3. **Authenticate and authorize.** For an action with an access policy, the provider resolves a `Caller` and the policy checks permissions, then its `user=` resolver, if any, loads the application user ([details](user-resolution.md)). A `rate_limit=` policy runs next. The body has not been read yet, so an unauthenticated or rate-limited client cannot make the server buffer it.
-4. **Bind.** Hinoki negotiates the response type from `Accept` (`406` when nothing fits), reads the body of `POST`, `PUT`, `PATCH` and `QUERY` requests, then binds and validates path, query, header and body values.
+4. **Bind.** Hinoki negotiates the response type from `Accept` (`406` when nothing fits), reads the body of `POST`, `PUT`, `PATCH` and `QUERY` requests, then binds and validates path, query, header and body values. A body annotated [`http.Deferred[...]`](errors.md#answer-after-your-own-lookup) is checked later, when the action asks for it.
 5. **Open the transaction** for an `atomic=True` action.
 6. **Run the handler**, then check its value against the return annotation (a mismatch is `500 internal_error`, inside the transaction, unless the action sets `validate_response=False`) and render it. A returned `Response` is neither checked nor rendered.
 7. **Commit** after the response is prepared. An exception or cancellation rolls back before the HTTP error is produced.
