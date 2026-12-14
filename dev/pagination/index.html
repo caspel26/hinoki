@@ -570,8 +570,8 @@
           <h1 id="pagination">Pagination<a class="headerlink" href="#pagination" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:50:21 UTC">December 14, 2026</span></span>
+            <span>13 min read</span>
           </p>
           
         </header>
@@ -773,16 +773,16 @@
 <tbody>
 <tr>
 <td><code>PageNumberPagination</code></td>
-<td><code>page</code>: <code>1..max_number</code> (default <code>1</code>, <code>max_number</code> defaults to <code>1_000_000_000</code>); <code>page_size</code>: <code>1..max_page_size</code> (default <code>20</code>, <code>max_page_size</code> defaults to <code>100</code>, up to <code>MAX_NUMBER</code>; with <code>cap_page_size=True</code>, accepts up to <code>1_000_000_000</code> and clamps to <code>max_page_size</code>). Below min: <code>422</code> <code>ge</code>; above max: <code>422</code> <code>le</code>; non-integer: <code>422</code> <code>type</code>.</td>
-<td>Rejected with <code>422</code> and error code <code>duplicate</code> (e.g. <code>?page=1&amp;page=2</code>, <code>?page_size=10&amp;page_size=20</code>).</td>
-<td><code>{"items": [...], "page": int, "page_size": int, "total": int, "pages": int}</code> (overridable via <code>envelope=</code>).</td>
+<td><code>page</code>: <code>1..max_number</code> (default <code>1</code>, <code>max_number</code> defaults to <code>1_000_000_000</code>); <code>page_size</code>: <code>1..max_page_size</code> (default <code>20</code>, <code>max_page_size</code> defaults to <code>100</code>, up to <code>MAX_NUMBER</code>; with <code>cap_page_size=True</code>, accepts up to <code>1_000_000_000</code> and clamps to <code>max_page_size</code>). <code>on_overflow="clamp"</code> clamps sizes and answers an empty <code>200</code> page beyond <code>max_number</code>. <code>integral_decimal=True</code> accepts integral decimals (<code>"2.0"</code>). Below min: <code>422</code> <code>ge</code>; above max: <code>422</code> <code>le</code>; non-integer: <code>422</code> <code>type</code>.</td>
+<td><code>repeated="reject"</code> (default): <code>422</code> <code>duplicate</code>. <code>repeated="last"</code>: keeps the last value.</td>
+<td><code>{"items": [...], "page": int, "page_size": int, "total": int, "pages": int}</code> (overridable via <code>envelope=</code> or <code>envelope=ItemsPage</code>).</td>
 <td><code>stable=True</code> (default): appends primary key <code>ASC</code> as final tie-breaker if not already in <code>order_by</code>. <code>stable=False</code>: preserves <code>order_by</code> exactly; non-unique orders may repeat or skip rows across pages.</td>
 </tr>
 <tr>
 <td><code>LimitOffsetPagination</code></td>
-<td><code>limit</code>: <code>1..max_limit</code> (default <code>20</code>, <code>max_limit</code> defaults to <code>100</code>, up to <code>MAX_NUMBER</code>; with <code>cap_limit=True</code>, accepts up to <code>1_000_000_000</code> and clamps to <code>max_limit</code>); <code>offset</code>: <code>0..max_number</code> (default <code>0</code>, <code>max_number</code> defaults to <code>1_000_000_000</code>). Below min: <code>422</code> <code>ge</code>; above max: <code>422</code> <code>le</code>; non-integer: <code>422</code> <code>type</code>.</td>
-<td>Rejected with <code>422</code> and error code <code>duplicate</code> (e.g. <code>?limit=1&amp;limit=2</code>, <code>?offset=0&amp;offset=5</code>).</td>
-<td><code>{"items": [...], "limit": int, "offset": int, "total": int}</code> (overridable via <code>envelope=</code>).</td>
+<td><code>limit</code>: <code>1..max_limit</code> (default <code>20</code>, <code>max_limit</code> defaults to <code>100</code>, up to <code>MAX_NUMBER</code>; with <code>cap_limit=True</code>, accepts up to <code>1_000_000_000</code> and clamps to <code>max_limit</code>); <code>offset</code>: <code>0..max_number</code> (default <code>0</code>, <code>max_number</code> defaults to <code>1_000_000_000</code>). <code>on_overflow="clamp"</code> clamps sizes and answers an empty <code>200</code> page beyond <code>max_number</code>. <code>integral_decimal=True</code> accepts integral decimals (<code>"2.0"</code>). Below min: <code>422</code> <code>ge</code>; above max: <code>422</code> <code>le</code>; non-integer: <code>422</code> <code>type</code>.</td>
+<td><code>repeated="reject"</code> (default): <code>422</code> <code>duplicate</code>. <code>repeated="last"</code>: keeps the last value.</td>
+<td><code>{"items": [...], "limit": int, "offset": int, "total": int}</code> (overridable via <code>envelope=</code> or <code>envelope=ItemsPage</code>).</td>
 <td><code>stable=True</code> (default): appends primary key <code>ASC</code> as final tie-breaker if not already in <code>order_by</code>. <code>stable=False</code>: preserves <code>order_by</code> exactly; non-unique orders may repeat or skip rows across pages.</td>
 </tr>
 <tr>
@@ -794,6 +794,39 @@
 </tr>
 </tbody>
 </table>
+<h3 id="built-in-itemspage-envelope-and-queryfilters-composition">Built-in <code>ItemsPage</code> envelope and <code>Query[Filters]</code> composition<a class="headerlink" href="#built-in-itemspage-envelope-and-queryfilters-composition" title="Permanent link">&para;</a></h3>
+<p>Pass <code>envelope=ItemsPage</code> on <code>PageNumberPagination(...)</code> or <code>LimitOffsetPagination(...)</code> when a list returns <code>{"items": [...], "count": N}</code> without writing a per-resource wrapper function; Hinoki specializes <code>ItemsPage[T]</code> from the route's <code>Page[T]</code> or <code>OffsetPage[T]</code> return annotation for both runtime narrowing and OpenAPI.</p>
+<p>Manual <code>@http.get</code> actions can also combine <code>Query[Filters]</code> with <code>page: OffsetParams</code> (or <code>PageParams</code>) as long as the schema's field names and wire aliases are disjoint from the strategy's pagination parameters (otherwise route binding raises <code>RegistrationError</code> naming the conflicting keys):</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.pagination</span><span class="w"> </span><span class="kn">import</span> <span class="n">ItemsPage</span><span class="p">,</span> <span class="n">LimitOffsetPagination</span><span class="p">,</span> <span class="n">OffsetPage</span><span class="p">,</span> <span class="n">OffsetParams</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.notes.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Note</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.notes.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoteOut</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">NoteQuery</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">archived</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+    <span class="s2">"/notes"</span><span class="p">,</span>
+    <span class="n">pagination</span><span class="o">=</span><span class="n">LimitOffsetPagination</span><span class="p">(</span>
+        <span class="n">limit</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>
+        <span class="n">max_limit</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+        <span class="n">envelope</span><span class="o">=</span><span class="n">ItemsPage</span><span class="p">,</span>
+        <span class="n">repeated</span><span class="o">=</span><span class="s2">"last"</span><span class="p">,</span>
+        <span class="n">integral_decimal</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">on_overflow</span><span class="o">=</span><span class="s2">"clamp"</span><span class="p">,</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_notes_filtered</span><span class="p">(</span>
+    <span class="n">filters</span><span class="p">:</span> <span class="n">http</span><span class="o">.</span><span class="n">Query</span><span class="p">[</span><span class="n">NoteQuery</span><span class="p">],</span> <span class="n">page</span><span class="p">:</span> <span class="n">OffsetParams</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OffsetPage</span><span class="p">[</span><span class="n">NoteOut</span><span class="p">]:</span>
+    <span class="n">qs</span> <span class="o">=</span> <span class="n">Note</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">filters</span><span class="o">.</span><span class="n">archived</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">qs</span> <span class="o">=</span> <span class="n">qs</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">archived</span><span class="o">=</span><span class="n">filters</span><span class="o">.</span><span class="n">archived</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">qs</span><span class="o">.</span><span class="n">apaginate_offset</span><span class="p">(</span><span class="n">page</span><span class="p">))</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">NoteOut</span><span class="o">.</span><span class="n">from_model</span><span class="p">)</span>
+</code></pre></div>
         
       </article>
 
@@ -814,14 +847,14 @@
             <ul><li><a href="#defaults-for-the-whole-application">Defaults for the whole application</a>
             <ul><li><a href="#concurrent-count-and-rows">Concurrent count and rows</a></li><li><a href="#direct-schema-projection">Direct schema projection</a></li></ul>
           </li><li><a href="#cursor-keyset-pagination">Cursor (keyset) pagination</a></li><li><a href="#limitoffset-pagination-capping-and-custom-envelopes">Limit/offset pagination, capping and custom envelopes</a>
-            <ul><li><a href="#ordering-modes-example">Ordering modes example</a></li><li><a href="#parameter-bounds-duplicates-envelopes-and-ordering">Parameter bounds, duplicates, envelopes and ordering</a></li></ul>
+            <ul><li><a href="#ordering-modes-example">Ordering modes example</a></li><li><a href="#parameter-bounds-duplicates-envelopes-and-ordering">Parameter bounds, duplicates, envelopes and ordering</a></li><li><a href="#built-in-itemspage-envelope-and-queryfilters-composition">Built-in ItemsPage envelope and Query[Filters] composition</a></li></ul>
           </li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:50:21 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/pagination.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

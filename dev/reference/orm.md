@@ -49,7 +49,7 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 - `hinoki.pagination.PageParams(page: 'int', page_size: 'int', stable: 'bool' = True, overflow: 'bool' = False) -> None`: Validated request for one page (1-based). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageParams)
 
-- `hinoki.pagination.Page(items: 'list[T]', page: 'int', page_size: 'int', total: 'int', envelope: 'Callable[[Page[Any]], object] | None' = None) -> None`: One page of results plus the totals needed to navigate. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.Page)
+- `hinoki.pagination.Page(items: 'list[T]', page: 'int', page_size: 'int', total: 'int', envelope: 'Callable[[Page[Any]], object] | type[ItemsPage[Any]] | None' = None) -> None`: One page of results plus the totals needed to navigate. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.Page)
 
 - `hinoki.pagination.PageNumberPagination(...)`: Strategy: ``?page=N&page_size=M`` with a hard upper bound on the size. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.pagination.PageNumberPagination)
 

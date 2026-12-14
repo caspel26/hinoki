@@ -307,7 +307,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:13:44 UTC">December 6, 2026</span></span>
-            <span>44 min read</span>
+            <span>45 min read</span>
           </p>
           
         </header>
@@ -5190,6 +5190,7 @@ always run them sequentially. <code>stable=False</code> leaves the order as it i
     <span class="n">params</span><span class="p">:</span> <span class="n">OffsetParams</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">OffsetPage</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span>
+    <span class="o">|</span> <span class="nb">type</span><span class="p">[</span><span class="n">ItemsPage</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>
     <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OffsetPage</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
@@ -6095,7 +6096,9 @@ column across one forward relation (<code>author__plan</code>), <code>TruncDay</
     <span class="n">page</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
     <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
     <span class="n">total</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-    <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span>
+    <span class="o">|</span> <span class="nb">type</span><span class="p">[</span><span class="n">ItemsPage</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -6225,7 +6228,11 @@ column across one forward relation (<code>author__plan</code>), <code>TruncDay</
   </span>
 
 <a href="#hinoki.pagination.Page.envelope" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">envelope</span><span class="p">:</span> <span class="p">(</span>
+    <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span>
+    <span class="o">|</span> <span class="nb">type</span><span class="p">[</span><span class="n">ItemsPage</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>
+    <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">=</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -6367,11 +6374,15 @@ encoder writes them itself, so its wire options reach their datetimes.</p>
     <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">max_page_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">cap_page_size</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-    <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">envelope</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Page</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">object</span><span class="p">]</span>
+    <span class="o">|</span> <span class="nb">type</span><span class="p">[</span><span class="n">ItemsPage</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>
+    <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">coerce</span><span class="p">:</span> <span class="n">Coerce</span> <span class="o">=</span> <span class="n">Coerce</span><span class="o">.</span><span class="n">STRICT</span><span class="p">,</span>
     <span class="n">stable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">max_number</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">MAX_NUMBER</span><span class="p">,</span>
     <span class="n">on_overflow</span><span class="p">:</span> <span class="n">OverflowAction</span> <span class="o">=</span> <span class="s2">"reject"</span><span class="p">,</span>
+    <span class="n">repeated</span><span class="p">:</span> <span class="n">RepeatedAction</span> <span class="o">=</span> <span class="s2">"reject"</span><span class="p">,</span>
+    <span class="n">integral_decimal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
