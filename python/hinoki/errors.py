@@ -1099,11 +1099,14 @@ class ValidationType(StrEnum):
 
 VALIDATION_TYPES = {member.value: member for member in ValidationType}
 
-NON_DEFERABLE_VALIDATION_TYPES: frozenset[ValidationType] = frozenset(
+NON_DEFERABLE_VALIDATION_TYPES: frozenset[str] = frozenset(
     {
         ValidationType.REQUIRED,
         ValidationType.TYPE,
         ValidationType.NULL,
+        ValidationType.NUL,
+        "key_nul",
+        "too_many_errors",
         ValidationType.EXTRA_FORBIDDEN,
         ValidationType.UNION,
         ValidationType.DISCRIMINATOR_REQUIRED,

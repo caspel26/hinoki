@@ -174,9 +174,21 @@ def mapped_classes(binding: Binding) -> tuple[tuple[type[APIError], ...], bool]:
     sources = input_sources(binding)
     if choice is None:
         return (), bool(sources)
-    answers = [choice.answer_for(source) for source in sorted(sources)]
+    has_deferred = any(p.deferred for p in binding.params)
+    body_params = [p for p in binding.params if p.source == "body"]
+    full_deferred_body = bool(body_params) and all(
+        p.deferred and not p.defer_codes for p in body_params
+    )
+    answers = [
+        (
+            choice.deferred
+            if source == "body" and full_deferred_body and choice.deferred is not None
+            else choice.answer_for(source)
+        )
+        for source in sorted(sources)
+    ]
     found = (*choice.declares, *answers)
-    if choice.deferred is not None:
+    if has_deferred and choice.deferred is not None:
         found = (*found, choice.deferred)
     classes = tuple(dict.fromkeys(cls for cls in found if cls is not None))
     return classes, None in answers
