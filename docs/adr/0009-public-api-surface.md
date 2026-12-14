@@ -22,7 +22,8 @@ All other public symbols live in their domain submodules, each of which declares
 - `hinoki.ui` (added by [ADR 0011](0011-ui-pages-and-static-files.md)): the read-only blocks shared with the admin, `Page`, `PageRenderer`, `Component`, `Template` and themes, with an explicit `__all__`.
 - `hinoki.resources`: `crud`, `Crud`, `CrudAccess`, `CrudDeclaration`, `RowScope`, `all_rows`, `own_rows`, `from_user`.
 - `hinoki.routing`: `Route`, `RouteGroup`, `Mount`, `Includable` and the HTTP verb functions.
-- `hinoki.ratelimit`: `RateLimit`, `RateLimitContext`, `RateLimitPolicy`, `DatabaseLimits`, `MemoryLimits`.
+- `hinoki.ratelimit`: `RateLimit`, `RateLimitContext`, `RateLimitPolicy`, `DatabaseLimits`, `MemoryLimits`, `RedisLimits`, `RedisRateLimit`, `RateLimitOptions`.
+- `hinoki.redis`: `Redis`, `RedisModule`, `RedisStartupError`.
 - `hinoki.modules`: `Module`, `ModuleContext`, `Resource`.
 - `hinoki.runtime`: `RuntimeConfig`.
 

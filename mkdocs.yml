@@ -153,6 +153,7 @@ nav:
           - Application modules: modules.md
           - Background jobs: jobs.md
           - Cache values: cache.md
+          - Redis: redis.md
           - HTTP clients: http-clients.md
           - W3C tracing: tracing.md
           - Transactions: transactions.md
@@ -199,6 +200,7 @@ nav:
       - Email: reference/email.md
       - Sessions: reference/sessions.md
       - Cache: reference/cache.md
+      - Redis: reference/redis.md
       - File storage: reference/storage.md
       - Rules: reference/rules.md
       - Modules and runtime: reference/runtime.md
