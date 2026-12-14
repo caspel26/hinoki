@@ -263,6 +263,11 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         "`forbidden_query=` refuses query keys, which only the Python binding checks",
         None,
     ),
+    "deferred_body": (
+        "a `Deferred[...]` body is checked when the action asks for it, which "
+        "only the Python binding can do",
+        None,
+    ),
     "typed_answers": (
         "the action returns an `http.Answer`, which the Python pipeline checks and "
         "renders",

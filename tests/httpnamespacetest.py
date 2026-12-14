@@ -24,6 +24,7 @@ HTTP_TYPES = {
     "EventStream",
     "Event",
     "File",
+    "Deferred",
     "Form",
     "Query",
     "UploadedFile",

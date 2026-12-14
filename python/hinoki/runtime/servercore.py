@@ -278,6 +278,9 @@ def contract_gates(binding: Binding) -> list[tuple[str, str]]:
         gates.append(("forbidden_query", ", ".join(binding.route.forbidden_query)))
     if returns_answer(binding.return_hint):
         gates.append(("typed_answers", ""))
+    deferred = [p.name for p in binding.params if p.deferred]
+    if deferred:
+        gates.append(("deferred_body", ", ".join(deferred)))
     return gates
 
 

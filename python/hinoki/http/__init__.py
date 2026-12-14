@@ -21,7 +21,7 @@ from hinoki.http.static import Static
 from hinoki.http.stream import Event, EventStream, File, Stream
 from hinoki.parsers import UploadedFile
 from hinoki.routing import delete, get, patch, post, put, query
-from hinoki.sources import XML, Form, Query
+from hinoki.sources import XML, Deferred, Form, Query
 from hinoki.websocket import CloseCode, WebSocket, WebSocketClosed, websocket
 
 __all__ = [
@@ -30,6 +30,7 @@ __all__ = [
     "Answer",
     "CloseCode",
     "Cors",
+    "Deferred",
     "Event",
     "EventStream",
     "File",
