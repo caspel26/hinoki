@@ -67,8 +67,7 @@ Release-profile baseline captured on 2026-11-15 after the comparative Q063
 merge: across seven samples, medians were 8.59 µs Python / 7.26 µs Rust for
 JSON decode (1.18x), 10.26 / 10.06 µs for JSON encode (1.02x), and 6.56 / 1.23
 µs for query parsing (5.35x). These are isolated function calls, not complete
-request-path results. The machine-readable samples are in
-`request-codecs-before-rust.json`.
+request-path results.
 
 ### Rate limiter
 
@@ -91,8 +90,7 @@ provides. It excludes a listening server, network, database, and application
 work beyond the auth callback and trivial handler. Five blocks of seven
 samples × 20,000 requests on a release-profile extension produced a median of
 block medians of 57.125 µs/request (CV across the five blocks: 0.8%). This is a
-local regression baseline, not a public serving-throughput claim. See
-`request-path-before-rust.json`.
+local regression baseline, not a public serving-throughput claim.
 
 A cProfile map of the same scenario attributed much of its Python time to
 authentication hook calls and `inspect.iscoroutinefunction`, followed by
@@ -109,9 +107,7 @@ On the protected-GET microbenchmark, the prototype's five-block median was
 56.402 µs versus 57.125 µs for the baseline (−1.27%); between-block CV was
 2.2% versus 0.8%, and within-block CV was 2.6–3.7%. This is below the 15%
 regression detector and inside observed variation, so the prototype was
-discarded and no extra Rust routing work was merged. The experiment's samples
-are retained in
-`request-path-rust-decode-prototype.json`.
+discarded and no extra Rust routing work was merged.
 
 Observations (2026-11-13, one 8-core Linux laptop, Python 3.14.8, debug-profile extension; a release-profile build gave the same numbers within noise):
 
@@ -173,7 +169,7 @@ PYTHONPATH=. uv run --locked python benchmarks/schemabench.py
 
 Observation (2026-11-13, one 8-core Linux laptop, Python 3.14, debug-profile extension): Python ≈ 34.8 µs, Rust ≈ 17.1 µs per call, **2.0× faster** (CV 3–4 %). Instance construction (calling the dataclass constructors) and datetime/UUID object creation still happen through Python, which bounds the gain. Serialising the same post to JSON bytes (`encode_json` on the instance against `json.dumps(encode(instance))`): ≈ 31.6 µs against ≈ 14.8 µs, **2.1× faster**. Not end to end: no HTTP, binding or I/O.
 
-Control run for the Schema alias change (2026-11-16, Linux, Python 3.13.18): five invocations of the existing non-aliased workload gave Rust validation medians of 19.16 µs before and 19.58 µs after; Rust encoding was 14.46 µs before and 14.62 µs after. These changes (about 2.2% and 1.1%) are below the 15% investigation threshold. This did not measure aliased fields and makes no performance claim about them. Per-invocation results and variation are in `schema-aliases-control-2026-11-16.json`.
+Control run for the Schema alias change (2026-11-16, Linux, Python 3.13.18): five invocations of the existing non-aliased workload gave Rust validation medians of 19.16 µs before and 19.58 µs after; Rust encoding was 14.46 µs before and 14.62 µs after. These changes (about 2.2% and 1.1%) are below the 15% investigation threshold. This did not measure aliased fields and makes no performance claim about them.
 
 ## `frommodelbench.py` — `Schema.from_model`, Rust plan vs the former Python loop
 
@@ -203,7 +199,7 @@ Pre-Stage-0 baseline (2026-11-14, Python 3.13.18, Arch Linux x86_64, Rust extens
 | Update with a filter and `RETURNING` | 1.972 µs | 1.9% |
 | Delete with a filter | 4.784 µs | 2.0% |
 
-Raw samples and environment metadata are retained in `results/orm-compile-postgres-before-stage0.json`. These are compiler-only values; they do not predict database latency or SQLite performance.
+These are compiler-only values; they do not predict database latency or SQLite performance.
 
 ## `comparative/` — Django Bolt's seven routes on every stack
 
@@ -272,13 +268,13 @@ container for the run and remove only that task's container afterward.
 
 ### Request-size limit check
 
-For the query/header byte limits, five alternating baseline/candidate runs of the existing protected-GET microbenchmark were collected on 2026-11-15 (Python 3.13.18, debug-profile extension). The baseline is `f334e0c`; each run executes 7 samples × 20,000 in-process requests after warm-up. Baseline medians were 48.386, 47.976, 47.945, 47.629 and 46.950 µs; candidate medians were 48.990, 51.299, 49.774, 50.148 and 49.264 µs. The group medians are 47.945 µs and 49.774 µs (+3.8%). Within-run CV was 2.6–2.9% for baseline and 2.7–4.3% for the candidate. This is below the 15% regression detector threshold and is the measured cost of checking the default bounds. This in-process result has no server, network or database and does not predict end-to-end throughput. Raw data: `protected-get-request-limits.json`.
+For the query/header byte limits, five alternating baseline/candidate runs of the existing protected-GET microbenchmark were collected on 2026-11-15 (Python 3.13.18, debug-profile extension). The baseline is `f334e0c`; each run executes 7 samples × 20,000 in-process requests after warm-up. Baseline medians were 48.386, 47.976, 47.945, 47.629 and 46.950 µs; candidate medians were 48.990, 51.299, 49.774, 50.148 and 49.264 µs. The group medians are 47.945 µs and 49.774 µs (+3.8%). Within-run CV was 2.6–2.9% for baseline and 2.7–4.3% for the candidate. This is below the 15% regression detector threshold and is the measured cost of checking the default bounds. This in-process result has no server, network or database and does not predict end-to-end throughput.
 
 ### 2026-11-15 — application-wide response security headers
 
 Five alternating runs of `protectedgetbench.py` compared the main baseline (`a79cbad`) with the response security policy implementation (`3d1eb7a`). Each run reports the median of seven samples × 20,000 requests after one warm-up. Median of run medians: 51.408 µs baseline and 53.804 µs candidate (+4.66%); paired changes ranged from +2.08% to +7.27%. The within-group coefficients of variation were 2.29–4.00% baseline and 2.64–3.37% candidate. This is below the 15% detector threshold.
 
-The added work builds and appends three application-wide security headers to each response. This measures only the in-process ASGI path; no server, network or database is involved, and host load was not isolated. It is a regression check, not an end-to-end or throughput claim. Raw samples and environment metadata are in `security-response-policy.json`.
+The added work builds and appends three application-wide security headers to each response. This measures only the in-process ASGI path; no server, network or database is involved, and host load was not isolated. It is a regression check, not an end-to-end or throughput claim.
 
 ## `comparative/profile_request.py` — where one request's time goes
 
@@ -291,7 +287,7 @@ PROFILE_DATABASE_URL=postgres://postgres:bench-only@127.0.0.1:54402/bench \
   uv run python profile_request.py --profile --output ../results/request-profile.json
 ```
 
-Measured 2026-11-15 on one Apple M4 Pro (macOS 26.2, Python 3.14.0, release-profile extension), PostgreSQL 17 inside the Docker Desktop virtual machine, host not idle (one-minute load average 2 to 11, including unrelated system and container activity). Samples and metadata are in `results/request-profile-*-macos-m4pro.json`.
+Measured 2026-11-15 on one Apple M4 Pro (macOS 26.2, Python 3.14.0, release-profile extension), PostgreSQL 17 inside the Docker Desktop virtual machine, host not idle (one-minute load average 2 to 11, including unrelated system and container activity).
 
 CPU per request with 64 requests in flight (µs; the event-loop thread, then all other threads), and the requests per second one process then serves. Each cell reads *before → after the row-snapshot change → after the native row changes* (the other-thread column: before → after the native changes):
 
@@ -309,7 +305,7 @@ Two changes produced the arrows:
 * **Row snapshots.** `Model.remember` deep-copied every column of every loaded row (the snapshot `asave` uses for dirty tracking), also in read-only requests; UUIDs and datetimes went through `copy`'s generic reconstruction. Values of immutable types are now kept as they are and mutable ones are still copied. Three alternating baseline/candidate pairs gave event-loop CPU of 105–106 / 92–94 µs (`detail`), 511–520 / 357–364 µs (`list`, 20 rows) and 1 923–1 956 / 1 187–1 226 µs (`list`, 100 rows); the ranges do not overlap. This is a Python change.
 * **Native row values.** `Schema.dump()` ran `import uuid`, `import datetime` and a failing `hasattr("dump")` for every scalar of every row; scalars of exact built-in types now return straight away, and the exact `UUID` and `datetime` classes are looked up once. A UUID read from the database was built by calling `uuid.UUID(text)` and printed through `str(UUID)`; it is now built without running `UUID.__init__` (after checking once at first use that the result equals `UUID(text)`, otherwise the old call is used) and printed from its integer value. A change that skipped the dict copy in the queryset row builder gave nothing measurable (849–855 µs against 844–849 µs, `list`, 100 rows) and was not kept.
 
-Isolated per-row costs (`rowcostbench.py`, a nested `PostOut` with two UUIDs and a datetime; two alternating before/after pairs): `Schema.dump()` 7.07 and 7.08 µs → 3.20 and 3.05 µs, `encode_json` 4.01 and 3.94 µs → 2.41 and 2.28 µs; `Post.from_row` (0.55 µs) and Python's own `str(UUID)` (0.25 µs) are unchanged, as expected. Samples: `results/row-cost-before-native-macos-m4pro.json` and `results/row-cost-after-native-macos-m4pro.json`.
+Isolated per-row costs (`rowcostbench.py`, a nested `PostOut` with two UUIDs and a datetime; two alternating before/after pairs): `Schema.dump()` 7.07 and 7.08 µs → 3.20 and 3.05 µs, `encode_json` 4.01 and 3.94 µs → 2.41 and 2.28 µs; `Post.from_row` (0.55 µs) and Python's own `str(UUID)` (0.25 µs) are unchanged, as expected.
 
 Readings, and their limits:
 
@@ -342,7 +338,7 @@ Measured 2026-11-15 on the same Apple M4 Pro (load average 6 to 12 at the start 
 
 ## Native-await completion (`nativeawaitbench.py`, `comparative/profile_request.py`)
 
-Question: does resolving database awaitables on the event-loop thread (a per-loop completion queue and one wake fd, no GIL on Tokio threads) beat `pyo3_async_runtimes::future_into_py` plus the conversion on a Tokio worker? Compared against `main` `f672172`, both release builds, five alternating runs each, raw data in `results/native-await.json`. Measured 2026-11-16 on one Apple laptop, load average 6 to 7 for the retained runs (a first set under load up to 18 gave the same picture).
+Question: does resolving database awaitables on the event-loop thread (a per-loop completion queue and one wake fd, no GIL on Tokio threads) beat `pyo3_async_runtimes::future_into_py` plus the conversion on a Tokio worker? Compared against `main` `f672172`, both release builds, five alternating runs each. Measured 2026-11-16 on one Apple laptop, load average 6 to 7 for the retained runs (a first set under load up to 18 gave the same picture).
 
 `profile_request.py --prod` (in-process ASGI, PostgreSQL 17 container, 64 requests in flight; median of five runs, range in brackets):
 

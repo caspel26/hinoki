@@ -61,7 +61,7 @@ async def delete(item_id: int) -> None:
     return None
 
 
-@http.post("/items-tx", status=201, transaction=True)
+@http.post("/items-tx", status=201, atomic=True)
 async def create_in_transaction(data: ItemIn) -> dict[str, object]:
     return {"title": data.title, "size": len(data.body), "count": data.count}
 
