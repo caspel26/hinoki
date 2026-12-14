@@ -11641,6 +11641,64 @@ The corresponding `docs.openapi_url`, `docs.docs_url` and `docs.redoc_url` setti
 
 The generated OpenAPI document, Swagger UI, ReDoc and their assets answer `HEAD` with the same status and representation headers as `GET`, without a response body. Each request still has its own request ID in the configured response header (`x-request-id` by default).
 
+## Brand the document and the viewers {#brand}
+
+`docs_brand=DocsBrand(...)` (or the `docs.brand.*` settings) puts a project's name and look on the OpenAPI document, Swagger UI and ReDoc. It is opt-in: without it every page and the document are byte for byte what they were. `Hinoki(docs_brand=...)` wins over settings, and `docs_brand=None` turns a configured brand off.
+
+<!-- doctest: skip reason="serves files of the reader's own project from a directory" -->
+```python
+from pathlib import Path
+
+from hinoki import Hinoki, http
+from hinoki.settings import DocsBrand, DocsContact, DocsLicense
+
+HERE = Path(__file__).parent
+
+app = Hinoki(
+    openapi_url="/openapi.json",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    # static holds logo.svg, favicon.ico and docs.css
+    include=[http.Static("/static", HERE / "static")],
+    docs_brand=DocsBrand(
+        title="My API",
+        logo="/static/logo.svg",
+        logo_background="#ffffff",
+        favicon="/static/favicon.ico",
+        accent_color="#0b5fff",
+        font_family="Inter, sans-serif",
+        css="/static/docs.css",
+        footer="Internal use only",
+        description_markdown="Endpoints of the **My API** service.",
+        contact=DocsContact(name="API team", email="api@example.com"),
+        license=DocsLicense(name="Proprietary", url="https://example.com/terms"),
+    ),
+)
+```
+
+| Field | Effect |
+| --- | --- |
+| `title` | `info.title`, the page title and the header of both viewers |
+| `description_markdown` | `info.description` (both viewers render the Markdown) |
+| `contact`, `license` | `info.contact` and `info.license`; a licence takes an `identifier` or a `url`, not both |
+| `logo`, `logo_background` | `info.x-logo` (`url`, `altText`, `backgroundColor`) for ReDoc, and the logo in the header bar of both pages |
+| `favicon` | the page icon |
+| `accent_color` | a hex colour: the header bar and, in Swagger UI, the buttons and links; ReDoc's `theme.colors.primary.main` |
+| `font_family` | font names for the page, Swagger UI and ReDoc's `theme.typography` |
+| `css` | your own stylesheet, linked after the viewer's so it wins |
+| `footer` | a line of text under the viewer |
+
+Settings use the same names: `docs.brand.title`, `docs.brand.logo`, `docs.brand.contact.name` (environment `DOCS__BRAND__CONTACT__NAME`) and so on.
+
+Rules:
+
+- `logo`, `favicon` and `css` are paths of the same site, written from the root (`/static/logo.svg`). An address on another origin, a relative path, a `..` segment or a `css` that is not a `.css` file stops startup with a message that says what to change. The viewers load nothing from outside.
+- Serve the files yourself, for example with [`http.Static`](https://hinoki.caspel.dev/dev/static-files.md). `hinoki check` reports a brand file that no route or `Static` directory serves and a brand with neither `docs_url` nor `redoc_url`, each with the change to make, and exits `1`; an invalid value stops the application before it starts, so `check` shows that error instead. A `?v=3` query on an asset path is allowed for cache busting. A project whose routes come from `hinoki.toml` mounts the directory with a `[[static]]` table, because an explicit `include=` replaces the manifest.
+- The page keeps its `Content-Security-Policy`: the generated stylesheet is a file at `{docs_url}/assets/brand.css`, the options are in `init.js`, there is no inline script, and all text is escaped. `accent_color` and `font_family` accept only a hex colour and plain font names (letters, digits, spaces, commas).
+- The brand only adds to `info`; paths, operations, schemas and their order do not change, in 3.2 and in 3.1.
+
+What the bundled viewers cannot do without editing their files: Swagger UI has no top bar in this build, so the logo bar is a Hinoki header above it and a deep re-theme needs your own `css`; ReDoc reads its logo from `x-logo` in the document and its colours and fonts from `theme`, but not arbitrary CSS selectors. Directory-theme tokens are not reused for the viewers.
+
 ## Describe the API for agents (`llms.txt`) {#llms}
 
 The same document can be rendered as an [llms.txt](https://llmstxt.org/) Markdown text for a coding agent or an LLM client: the title and version, then the operations grouped by their first tag, each with its method, path, operation ID, summary and a few facts (`deprecated`, the security scheme names, the request and success response components). Untagged operations are listed under `Operations`.
@@ -15591,6 +15649,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `docs` | `redoc_url` | `None` | ReDoc route; requires `openapi_url` |
 | `docs` | `llms_url` | `None` | llms.txt route; does not need `openapi_url` |
 | `docs` | `openapi_version` | `3.2` | `3.2` or `3.1`: the document's `openapi` version; `Hinoki(openapi_version=...)` overrides it. See [the document version](https://hinoki.caspel.dev/dev/openapi.md#the-document-version) |
+| `docs` | `brand` | empty | Branding of the OpenAPI document, Swagger UI and ReDoc: `title`, `logo`, `logo_background`, `favicon`, `accent_color`, `font_family`, `css`, `footer`, `description_markdown`, `contact.{name,url,email}`, `license.{name,identifier,url}`; `Hinoki(docs_brand=...)` overrides it, `None` disables it. See [brand the document and the viewers](https://hinoki.caspel.dev/dev/openapi.md#brand) |
 | `server` | `server` | `kiso` | `granian` or `kiso`; `--server` overrides it. See [Kiso server](https://hinoki.caspel.dev/dev/kiso.md) |
 | `server` | `interface` | `asgi` | `asgi` or `wsgi`: what `hinoki serve` calls (a Hinoki application or a WSGI callable); `--interface` overrides it. See [WSGI](https://hinoki.caspel.dev/dev/serving.md#wsgi) |
 | `pagination` | `page_size` | `20` | Page size an action's `PageNumberPagination()` leaves out; `1` to `max_page_size`. See [Pagination](https://hinoki.caspel.dev/dev/pagination.md) |

@@ -70,6 +70,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `docs` | `redoc_url` | `None` | ReDoc route; requires `openapi_url` |
 | `docs` | `llms_url` | `None` | llms.txt route; does not need `openapi_url` |
 | `docs` | `openapi_version` | `3.2` | `3.2` or `3.1`: the document's `openapi` version; `Hinoki(openapi_version=...)` overrides it. See [the document version](https://hinoki.caspel.dev/dev/openapi.md#the-document-version) |
+| `docs` | `brand` | empty | Branding of the OpenAPI document, Swagger UI and ReDoc: `title`, `logo`, `logo_background`, `favicon`, `accent_color`, `font_family`, `css`, `footer`, `description_markdown`, `contact.{name,url,email}`, `license.{name,identifier,url}`; `Hinoki(docs_brand=...)` overrides it, `None` disables it. See [brand the document and the viewers](https://hinoki.caspel.dev/dev/openapi.md#brand) |
 | `server` | `server` | `kiso` | `granian` or `kiso`; `--server` overrides it. See [Kiso server](https://hinoki.caspel.dev/dev/kiso.md) |
 | `server` | `interface` | `asgi` | `asgi` or `wsgi`: what `hinoki serve` calls (a Hinoki application or a WSGI callable); `--interface` overrides it. See [WSGI](https://hinoki.caspel.dev/dev/serving.md#wsgi) |
 | `pagination` | `page_size` | `20` | Page size an action's `PageNumberPagination()` leaves out; `1` to `max_page_size`. See [Pagination](https://hinoki.caspel.dev/dev/pagination.md) |

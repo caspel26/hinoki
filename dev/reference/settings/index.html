@@ -306,8 +306,8 @@
           <h1 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 23:11:47 UTC">November 25, 2026</span></span>
-            <span>15 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:16:20 UTC">December 14, 2026</span></span>
+            <span>16 min read</span>
           </p>
           
         </header>
@@ -1915,6 +1915,349 @@ responses give <code>**********</code>; <code>reveal()</code> returns the text.<
 
 <a href="#hinoki.settings.DocsSettings.openapi_version" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">openapi_version</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'3.1'</span><span class="p">,</span> <span class="s1">'3.2'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'3.2'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsSettings.brand" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">brand</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsSettings.brand" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">brand</span><span class="p">:</span> <span class="n">DocsBrand</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">field</span><span class="p">(</span>
+    <span class="n">default_factory</span><span class="o">=</span><span class="n">DocsBrand</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.settings.DocsBrand" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.settings.DocsBrand</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">DocsBrand</span><span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.settings.Settings
+
+
+  
+      dataclass
+  " href="#hinoki.settings.Settings">Settings</a></code></p>
+
+
+
+        <p>Branding of the OpenAPI document and the bundled viewers (<code>docs.brand.*</code>).</p>
+<p>Every field is optional and a brand with none set changes nothing. <code>logo</code>,
+<code>favicon</code> and <code>css</code> are paths of the same site (<code>/static/logo.svg</code>),
+never another origin. See <code>docs/openapi.md</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.title" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">title</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.title" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.logo" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">logo</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.logo" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">logo</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.logo_background" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">logo_background</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.logo_background" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">logo_background</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.favicon" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">favicon</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.favicon" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">favicon</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.accent_color" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">accent_color</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.accent_color" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">accent_color</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.font_family" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">font_family</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.font_family" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">font_family</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.css" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">css</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.css" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">css</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.footer" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">footer</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.footer" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">footer</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.description_markdown" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">description_markdown</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.description_markdown" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">description_markdown</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.contact" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">contact</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.contact" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">contact</span><span class="p">:</span> <span class="n">DocsContact</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">field</span><span class="p">(</span>
+    <span class="n">default_factory</span><span class="o">=</span><span class="n">DocsContact</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.settings.DocsBrand.license" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">license</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.settings.DocsBrand.license" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">license</span><span class="p">:</span> <span class="n">DocsLicense</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">field</span><span class="p">(</span>
+    <span class="n">default_factory</span><span class="o">=</span><span class="n">DocsLicense</span>
+<span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -5183,7 +5526,9 @@ and a failure aborts the start. <code>memory_capacity</code> bounds the outbox.<
           </li><li><a href="#hinoki.settings.LoggingSettings">LoggingSettings</a>
             <ul><li><a href="#hinoki.settings.LoggingSettings.level">level</a></li><li><a href="#hinoki.settings.LoggingSettings.format">format</a></li><li><a href="#hinoki.settings.LoggingSettings.include_request_id">include_request_id</a></li><li><a href="#hinoki.settings.LoggingSettings.apply">apply</a></li></ul>
           </li><li><a href="#hinoki.settings.DocsSettings">DocsSettings</a>
-            <ul><li><a href="#hinoki.settings.DocsSettings.title">title</a></li><li><a href="#hinoki.settings.DocsSettings.version">version</a></li><li><a href="#hinoki.settings.DocsSettings.openapi_url">openapi_url</a></li><li><a href="#hinoki.settings.DocsSettings.docs_url">docs_url</a></li><li><a href="#hinoki.settings.DocsSettings.redoc_url">redoc_url</a></li><li><a href="#hinoki.settings.DocsSettings.llms_url">llms_url</a></li><li><a href="#hinoki.settings.DocsSettings.openapi_version">openapi_version</a></li></ul>
+            <ul><li><a href="#hinoki.settings.DocsSettings.title">title</a></li><li><a href="#hinoki.settings.DocsSettings.version">version</a></li><li><a href="#hinoki.settings.DocsSettings.openapi_url">openapi_url</a></li><li><a href="#hinoki.settings.DocsSettings.docs_url">docs_url</a></li><li><a href="#hinoki.settings.DocsSettings.redoc_url">redoc_url</a></li><li><a href="#hinoki.settings.DocsSettings.llms_url">llms_url</a></li><li><a href="#hinoki.settings.DocsSettings.openapi_version">openapi_version</a></li><li><a href="#hinoki.settings.DocsSettings.brand">brand</a></li></ul>
+          </li><li><a href="#hinoki.settings.DocsBrand">DocsBrand</a>
+            <ul><li><a href="#hinoki.settings.DocsBrand.title">title</a></li><li><a href="#hinoki.settings.DocsBrand.logo">logo</a></li><li><a href="#hinoki.settings.DocsBrand.logo_background">logo_background</a></li><li><a href="#hinoki.settings.DocsBrand.favicon">favicon</a></li><li><a href="#hinoki.settings.DocsBrand.accent_color">accent_color</a></li><li><a href="#hinoki.settings.DocsBrand.font_family">font_family</a></li><li><a href="#hinoki.settings.DocsBrand.css">css</a></li><li><a href="#hinoki.settings.DocsBrand.footer">footer</a></li><li><a href="#hinoki.settings.DocsBrand.description_markdown">description_markdown</a></li><li><a href="#hinoki.settings.DocsBrand.contact">contact</a></li><li><a href="#hinoki.settings.DocsBrand.license">license</a></li></ul>
           </li><li><a href="#hinoki.settings.ServerSettings">ServerSettings</a>
             <ul><li><a href="#hinoki.settings.ServerSettings.server">server</a></li><li><a href="#hinoki.settings.ServerSettings.host">host</a></li><li><a href="#hinoki.settings.ServerSettings.port">port</a></li><li><a href="#hinoki.settings.ServerSettings.workers">workers</a></li><li><a href="#hinoki.settings.ServerSettings.runtime_threads">runtime_threads</a></li><li><a href="#hinoki.settings.ServerSettings.backlog">backlog</a></li><li><a href="#hinoki.settings.ServerSettings.access_log">access_log</a></li><li><a href="#hinoki.settings.ServerSettings.access_log_format">access_log_format</a></li><li><a href="#hinoki.settings.ServerSettings.access_log_skip">access_log_skip</a></li><li><a href="#hinoki.settings.ServerSettings.access_log_slow_ms">access_log_slow_ms</a></li><li><a href="#hinoki.settings.ServerSettings.recent_requests">recent_requests</a></li><li><a href="#hinoki.settings.ServerSettings.server_timing">server_timing</a></li><li><a href="#hinoki.settings.ServerSettings.sighup">sighup</a></li><li><a href="#hinoki.settings.ServerSettings.reuse_port">reuse_port</a></li><li><a href="#hinoki.settings.ServerSettings.max_connections">max_connections</a></li><li><a href="#hinoki.settings.ServerSettings.header_read_timeout">header_read_timeout</a></li><li><a href="#hinoki.settings.ServerSettings.body_read_timeout">body_read_timeout</a></li><li><a href="#hinoki.settings.ServerSettings.write_timeout">write_timeout</a></li><li><a href="#hinoki.settings.ServerSettings.tls_cert_file">tls_cert_file</a></li><li><a href="#hinoki.settings.ServerSettings.tls_key_file">tls_key_file</a></li><li><a href="#hinoki.settings.ServerSettings.http2">http2</a></li><li><a href="#hinoki.settings.ServerSettings.native_dispatch">native_dispatch</a></li><li><a href="#hinoki.settings.ServerSettings.trusted_proxies">trusted_proxies</a></li><li><a href="#hinoki.settings.ServerSettings.request_id_header">request_id_header</a></li><li><a href="#hinoki.settings.ServerSettings.trust_request_id">trust_request_id</a></li></ul>
           </li><li><a href="#hinoki.settings.PaginationSettings">PaginationSettings</a>
@@ -5210,7 +5555,7 @@ and a failure aborts the start. <code>memory_capacity</code> bounds the outbox.<
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 23:11:47 UTC">November 25, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:16:20 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/settings.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

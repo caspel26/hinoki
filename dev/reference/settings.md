@@ -16,6 +16,8 @@
 
 - `hinoki.settings.DocsSettings(...)`: DocsSettings(*, title: 'str' = 'Hinoki API', version: 'str' = '0.1.0', openapi_url: 'str | None' = None, docs_url: 'str | None' = None, redoc_url: 'str |…. [reference](https://hinoki.caspel.dev/dev/reference/settings/#hinoki.settings.DocsSettings)
 
+- `hinoki.settings.DocsBrand(...)`: Branding of the OpenAPI document and the bundled viewers (``docs.brand.*``). [reference](https://hinoki.caspel.dev/dev/reference/settings/#hinoki.settings.DocsBrand)
+
 - `hinoki.settings.ServerSettings(...)`: How ``hinoki serve`` and ``dev`` run the application. [reference](https://hinoki.caspel.dev/dev/reference/settings/#hinoki.settings.ServerSettings)
 
 - `hinoki.settings.PaginationSettings(*, page_size: 'int' = 20, max_page_size: 'int' = 100, cursor_secret: 'Secret | None' = None, cursor_ttl_seconds: 'int | None' = None) -> None`: Defaults for ``PageNumberPagination`` and ``CursorPagination`` that an action does not set itself. [reference](https://hinoki.caspel.dev/dev/reference/settings/#hinoki.settings.PaginationSettings)
