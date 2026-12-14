@@ -43,6 +43,64 @@ The corresponding `docs.openapi_url`, `docs.docs_url` and `docs.redoc_url` setti
 
 The generated OpenAPI document, Swagger UI, ReDoc and their assets answer `HEAD` with the same status and representation headers as `GET`, without a response body. Each request still has its own request ID in the configured response header (`x-request-id` by default).
 
+## Brand the document and the viewers {#brand}
+
+`docs_brand=DocsBrand(...)` (or the `docs.brand.*` settings) puts a project's name and look on the OpenAPI document, Swagger UI and ReDoc. It is opt-in: without it every page and the document are byte for byte what they were. `Hinoki(docs_brand=...)` wins over settings, and `docs_brand=None` turns a configured brand off.
+
+<!-- doctest: skip reason="serves files of the reader's own project from a directory" -->
+```python
+from pathlib import Path
+
+from hinoki import Hinoki, http
+from hinoki.settings import DocsBrand, DocsContact, DocsLicense
+
+HERE = Path(__file__).parent
+
+app = Hinoki(
+    openapi_url="/openapi.json",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    # static holds logo.svg, favicon.ico and docs.css
+    include=[http.Static("/static", HERE / "static")],
+    docs_brand=DocsBrand(
+        title="My API",
+        logo="/static/logo.svg",
+        logo_background="#ffffff",
+        favicon="/static/favicon.ico",
+        accent_color="#0b5fff",
+        font_family="Inter, sans-serif",
+        css="/static/docs.css",
+        footer="Internal use only",
+        description_markdown="Endpoints of the **My API** service.",
+        contact=DocsContact(name="API team", email="api@example.com"),
+        license=DocsLicense(name="Proprietary", url="https://example.com/terms"),
+    ),
+)
+```
+
+| Field | Effect |
+| --- | --- |
+| `title` | `info.title`, the page title and the header of both viewers |
+| `description_markdown` | `info.description` (both viewers render the Markdown) |
+| `contact`, `license` | `info.contact` and `info.license`; a licence takes an `identifier` or a `url`, not both |
+| `logo`, `logo_background` | `info.x-logo` (`url`, `altText`, `backgroundColor`) for ReDoc, and the logo in the header bar of both pages |
+| `favicon` | the page icon |
+| `accent_color` | a hex colour: the header bar and, in Swagger UI, the buttons and links; ReDoc's `theme.colors.primary.main` |
+| `font_family` | font names for the page, Swagger UI and ReDoc's `theme.typography` |
+| `css` | your own stylesheet, linked after the viewer's so it wins |
+| `footer` | a line of text under the viewer |
+
+Settings use the same names: `docs.brand.title`, `docs.brand.logo`, `docs.brand.contact.name` (environment `DOCS__BRAND__CONTACT__NAME`) and so on.
+
+Rules:
+
+- `logo`, `favicon` and `css` are paths of the same site, written from the root (`/static/logo.svg`). An address on another origin, a relative path, a `..` segment or a `css` that is not a `.css` file stops startup with a message that says what to change. The viewers load nothing from outside.
+- Serve the files yourself, for example with [`http.Static`](static-files.md). `hinoki check` reports a brand file that no route or `Static` directory serves and a brand with neither `docs_url` nor `redoc_url`, each with the change to make, and exits `1`; an invalid value stops the application before it starts, so `check` shows that error instead. A `?v=3` query on an asset path is allowed for cache busting. A project whose routes come from `hinoki.toml` mounts the directory with a `[[static]]` table, because an explicit `include=` replaces the manifest.
+- The page keeps its `Content-Security-Policy`: the generated stylesheet is a file at `{docs_url}/assets/brand.css`, the options are in `init.js`, there is no inline script, and all text is escaped. `accent_color` and `font_family` accept only a hex colour and plain font names (letters, digits, spaces, commas).
+- The brand only adds to `info`; paths, operations, schemas and their order do not change, in 3.2 and in 3.1.
+
+What the bundled viewers cannot do without editing their files: Swagger UI has no top bar in this build, so the logo bar is a Hinoki header above it and a deep re-theme needs your own `css`; ReDoc reads its logo from `x-logo` in the document and its colours and fonts from `theme`, but not arbitrary CSS selectors. Directory-theme tokens are not reused for the viewers.
+
 ## Describe the API for agents (`llms.txt`) {#llms}
 
 The same document can be rendered as an [llms.txt](https://llmstxt.org/) Markdown text for a coding agent or an LLM client: the title and version, then the operations grouped by their first tag, each with its method, path, operation ID, summary and a few facts (`deprecated`, the security scheme names, the request and success response components). Untagged operations are listed under `Operations`.
@@ -72,7 +130,7 @@ The renderer, [`hinoki.ai.llms.render_llms`](reference/tools.md), is Python: it 
 
 ## The document version
 
-The `openapi` field is `3.2.0` by default. `Hinoki(openapi_version="3.1")` or the `docs.openapi_version` setting (`"3.1"` or `"3.2"`) writes a `3.1.0` document instead; any other value raises `ValueError`. `hinoki openapi` and the served document follow the application's choice. The version changes one thing: where a `QUERY` action is written. Every other operation, schema and component is the same in both.
+The `openapi` field is `3.2.0` by default. `Hinoki(openapi_version="3.1")` or the `docs.openapi_version` setting (`"3.1"` or `"3.2"`) writes a `3.1.0` document instead; any other value raises `ValueError`. `hinoki openapi` and the served document follow the application's choice. The version changes where a `QUERY` action is written and which [tag metadata](#describe-the-tags) fields appear. Every other operation, schema and component is the same in both.
 
 ```python
 from hinoki import Hinoki
@@ -101,7 +159,7 @@ Readers of a 3.1 document that look only at the standard method fields do not se
 * The first line of the handler docstring becomes `summary`; the remaining lines become `description`.
 * Path, query and pagination parameters come from the bound handler signature. A list with [`filters=`](crud.md#filter-order-and-search-the-list) documents one typed query parameter per filter: `boolean`, `integer`, `number` or `string` schemas (with `format` for dates, instants, UUIDs and decimals, and an `enum` for a `Literal`), `name.from` and `name.to` for a `Range`, `name.null` for a nullable field, a comma-separated array (`style: form`, `explode: false`, `maxItems`) for `In`, `search` with its length limit, and `ordering` as an array whose `enum` is each declared key and its `-` form. The same parameters appear in 3.1 and 3.2 documents. Body fields and successful response fields come from `Schema` annotations. Parser and renderer media types supply the content types.
 * Typed `UploadedFile` parameters generate a `multipart/form-data` request body with binary file properties. Repeated files use an array of binary items; optional single-file bindings are not required in the body or property list. A `Form[Schema]` body next to files is documented as one object holding the schema's fields and the file properties, with the schema's `additionalProperties` and both lists of required names. Text keys read dynamically through `request.POST` are not inferred or listed.
-* A declared `errors=(...)` adds response entries for those `APIError` classes; an error with a `details_schema` also documents its `details` ([typed error details](errors.md#typed-error-details)). Request binding and schema validation errors are documented as `422` where the action has request inputs; with [`input_errors=`](errors.md#answer-validation-failures-with-your-own-error) the chosen classes are documented under their statuses instead, and the `422` stays only for a source left on the default.
+* A declared `errors=(...)` adds response entries for those `APIError` classes; an error with a `details_schema` also documents its `details` ([typed error details](errors.md#typed-error-details)). Request binding and schema validation errors are documented as `422` where the action has request inputs; with [`input_errors=`](errors.md#answer-validation-failures-with-your-own-error) the chosen classes, and the ones an answer function [`declares=`](errors.md#decide-the-answer-from-all-the-problems), are documented under their statuses instead, and the `422` stays only for a source left on the default.
 * The statuses of [`responses=`](endpoints.md#answer-several-statuses) are documented with their bodies, headers and descriptions.
 * `access=...` adds a security requirement when its authentication provider supplies an OpenAPI scheme. Authentication responses are included in the operation.
 * Admin HTML routes marked `hide_from_docs` are omitted.
@@ -186,9 +244,38 @@ app = Hinoki(include=[reindex, totals])
 * `tags` lists non-empty names, in order and without repeats, written to the operation's `tags`.
 * `deprecated=True` writes `deprecated: true`. A deprecated action also tells its callers at run time: each response carries a `Deprecation` header and the call is logged as a warning, see [deprecate an action](#deprecate-an-action).
 * `operation_id` replaces the generated operation ID. It must be a non-empty string, and two documented actions with the same value stop `include` with a `RegistrationError`; a generated ID never takes a value that an action declared. A left-out action does not take part in that check.
-* `RouteGroup(prefix, include_in_schema=..., tags=...)` sets defaults for its actions: an action's own `include_in_schema` wins, and its `tags` follow the group's.
-* `crud(...)` takes `include_in_schema` as one flag for the whole resource or a mapping by action (`{"delete": False}`; unknown names are refused), plus `tags` and `deprecated` for every generated action. It has no `operation_id`, because one value cannot name several actions.
+* `RouteGroup(prefix, include_in_schema=..., tags=..., deprecated=...)` sets defaults for its actions: an action's own `include_in_schema` or `deprecated` wins (so `deprecated=False` on an action takes it out of a deprecated group), and its `tags` follow the group's. An `API` class takes the same keywords. `operation_id` is refused on a group or class with a `ValueError`: one value cannot name several actions, and a prefix or template would be a second way to write IDs next to the generated ones, so each action declares its own.
+* `crud(...)` takes `include_in_schema` as one flag for the whole resource or a mapping by action (`{"delete": False}`; unknown names are refused), plus `tags` and `deprecated` for every generated action. It has no `operation_id`, because one value cannot name several actions; `operation_ids=` names them one by one.
 * An MCP tool is built from the OpenAPI document, so `expose_as_mcp` refuses an action left out with `include_in_schema=False` instead of exposing it. The admin's HTML pages are always left out of the document and are not affected by these options.
+
+## Describe the tags {#describe-the-tags}
+
+An action's `tags` only name its tags. `Hinoki(tags=[...])` describes them: each `TagMetadata` becomes one object of the document's top-level `tags`, in the order given and without repeats.
+
+```python
+from hinoki import Hinoki
+from hinoki.tagmeta import ExternalDocs, TagMetadata
+
+app = Hinoki(
+    tags=[
+        TagMetadata("tasks", description="Create and track tasks"),
+        TagMetadata(
+            "archive",
+            summary="Archive",
+            description="Closed tasks",
+            parent="tasks",
+            kind="nav",
+            external_docs=ExternalDocs("https://example.com/archive", "Guide"),
+        ),
+    ],
+)
+```
+
+* `name` is required; `description`, `summary`, `parent`, `kind` and `external_docs` are optional non-empty strings (`external_docs` is an `ExternalDocs(url, description=None)` with an absolute URL).
+* `summary`, `parent` and `kind` are OpenAPI 3.2 fields: a 3.1 document keeps `name`, `description` and `externalDocs` ([the document version](#the-document-version)).
+* A tag used by an action but not described stays valid and is not added to the list. A described tag that no action uses is still written.
+* `Hinoki(...)` raises `RegistrationError` for a name that is empty or not a string, a repeated name, a `parent` that is not a described tag or whose chain returns to itself, an empty text and a relative `external_docs` URL.
+* The tags are an application declaration, not a setting: a list of objects does not fit an environment variable, so there is no `docs` settings key.
 
 ## Deprecate an action
 
@@ -207,7 +294,7 @@ async def totals_v1() -> Totals:
     return Totals(tasks=0)
 ```
 
-`deprecated` takes `True`, `False` or the `datetime.date` the action was deprecated on (a `datetime` is refused). It does three things:
+`deprecated` takes `True`, `False` or the `datetime.date` the action was deprecated on (a `datetime` is refused). On a `RouteGroup` or an `API` class it is the default of the actions that do not state their own, with the same values and the same effects. It does three things:
 
 * The document marks the operation `deprecated: true`.
 * Every response, success or error, carries a `Deprecation` header: `@<unix seconds>` for a date (the form of RFC 9745, midnight UTC), `true` when no date is given.
@@ -217,4 +304,4 @@ The header and the warning are produced by the Python pipeline, so a deprecated 
 
 ## Current limits
 
-`operation_id` is per action only, and `deprecated` is per action or set for every action generated by one `crud(...)`; a `RouteGroup` sets `tags` and `include_in_schema` but has no group-wide `deprecated` or `operation_id`. There is no tag metadata (descriptions) in the document's top-level `tags`. Response bodies are generated from annotations; every action's return value is checked against its annotation at runtime, and an annotation that cannot be checked stops the app at startup ([details](endpoints.md#the-response-is-checked-against-the-annotation)). See [project status](status.md) for other API boundaries.
+Response bodies are generated from annotations; every action's return value is checked against its annotation at runtime, and an annotation that cannot be checked stops the app at startup ([details](endpoints.md#the-response-is-checked-against-the-annotation)). See [project status](status.md) for other API boundaries.

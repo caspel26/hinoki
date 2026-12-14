@@ -517,15 +517,21 @@ class Schema(metaclass=_SchemaMeta):
 
 def with_assigned_notes(annotation: object, assigned: FieldInfo) -> object:
     """The annotation with what a ``name: T = Field(...)`` default declares
-    besides its alias: the discriminator and the documentation notes. The
-    alias is merged separately, so a conflicting one is reported by name."""
-    if assigned.discriminator is None and not assigned.notes():
+    besides its alias: the discriminator, wire options and documentation notes.
+    The alias is merged separately, so a conflicting one is reported by name."""
+    if (
+        assigned.discriminator is None
+        and not assigned.notes()
+        and not assigned.wire_options()
+    ):
         return annotation
     declared = FieldInfo(
         discriminator=assigned.discriminator,
         description=assigned.description,
         examples=assigned.examples,
         deprecated=assigned.deprecated,
+        datetime_utc=assigned.datetime_utc,
+        datetime_precision=assigned.datetime_precision,
     )
     return Annotated[annotation, declared]
 

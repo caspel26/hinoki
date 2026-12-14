@@ -10,17 +10,30 @@ captures the final callable.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
+import os
 from collections.abc import Callable, Collection, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypedDict, TypeVar, Unpack
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ParamSpec,
+    Protocol,
+    TypedDict,
+    TypeVar,
+    Unpack,
+    cast,
+)
 
 from hinoki.access import Access
 from hinoki.auth import Public
+from hinoki.dberrors import DbErrors, check_db_errors
 from hinoki.errors import (
     APIError,
     ErrorFormatter,
+    InputAnswer,
     InputErrors,
     RegistrationError,
     TooManyRequests,
@@ -30,7 +43,14 @@ from hinoki.errors import (
 from hinoki.fields import UNSET, Unset
 from hinoki.pagination import Pagination
 from hinoki.parsers import DEFAULT_PARSERS, Parser, check_parsers
-from hinoki.renderers import DEFAULT_RENDERERS, Renderer, check_renderers
+from hinoki.renderers import (
+    DEFAULT_RENDERERS,
+    NotAcceptableAction,
+    Renderer,
+    check_not_acceptable,
+    check_renderers,
+)
+from hinoki.schemaconfig import Coerce
 from hinoki.settings import SecurityHeader, security_headers_of
 
 if TYPE_CHECKING:
@@ -71,6 +91,9 @@ ASSET_ATTR = "__hinoki_asset__"
 # static manifests built when the theme was read (an admin's, a ui
 # renderer's): its tail names a file in one of them.
 THEME_ASSETS_ATTR = "__hinoki_theme_assets__"
+# Marks a ``"/"`` route whose trailing slash survives ``Mount`` joining
+# (e.g. ``Admin(trailing_slash=True)`` mounted at ``Mount("/admin", site)``).
+KEEP_TRAILING_SLASH_ATTR = "__hinoki_keep_trailing_slash__"
 TAIL_MARK = "{*"
 MIN_STATUS = 200
 MAX_STATUS = 599
@@ -162,10 +185,16 @@ class Route:
     # How request validation failures answer, from the action, its class or
     # group, its nearest ``Mount`` or the application; ``None``: ``422``.
     input_errors: InputErrors | None = None
+    # How database constraint failures answer on this action, from the action,
+    # its class or group, its nearest ``Mount`` or the application.
+    db_errors: DbErrors | None = None
     # Query keys refused with ``extra_forbidden``; other unknown keys are ignored.
     forbidden_query: tuple[str, ...] = ()
+    query_coerce: Coerce | None = None
     # The other statuses the action answers with an ``http.Answer``.
     responses: tuple[tuple[int, ResponseSpec], ...] = ()
+    # Declarative redirect used when no renderer fits the request's ``Accept``.
+    on_not_acceptable: NotAcceptableAction | None = None
 
     @property
     def is_async(self) -> bool:
@@ -193,7 +222,7 @@ class Options:
     cors: Cors | Unset | None = UNSET
     include_in_schema: bool | Unset = UNSET
     tags: Sequence[str] = ()
-    deprecated: bool | date = False
+    deprecated: bool | date | Unset = UNSET
     operation_id: str | None = None
     access_explicit: bool = False
     public_reason: str | None = None
@@ -203,9 +232,12 @@ class Options:
     validation_mapped: bool = False
     idempotent: Idempotency | Unset | None = UNSET
     head: bool | Unset = UNSET
-    input_errors: InputErrors | None = None
+    input_errors: InputErrors | InputAnswer | None = None
+    db_errors: DbErrors | None = None
     forbidden_query: Collection[str] = ()
+    query_coerce: Coerce | None = None
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None
+    on_not_acceptable: NotAcceptableAction | None = None
 
     @property
     def explicit(self) -> frozenset[str]:
@@ -216,6 +248,7 @@ class Options:
             "cors": self.cors,
             "idempotent": self.idempotent,
             "include_in_schema": self.include_in_schema,
+            "deprecated": self.deprecated,
             "head": self.head,
         }
         return frozenset(k for k, v in named.items() if not isinstance(v, Unset))
@@ -232,10 +265,13 @@ class ActionDefaults:
     tags: tuple[str, ...] = ()
     cors: Cors | Unset | None = UNSET
     include_in_schema: bool | Unset = UNSET
+    deprecated: bool | date | Unset = UNSET
     idempotent: Idempotency | Unset | None = UNSET
     head: bool | Unset = UNSET
     input_errors: InputErrors | None = None
+    db_errors: DbErrors | None = None
     forbidden_query: tuple[str, ...] = ()
+    query_coerce: Coerce | None = None
 
     def stated(self) -> dict[str, object]:
         """The fields that are set, as the class keywords that would state them."""
@@ -256,10 +292,13 @@ class ActionDefaults:
         tags: Sequence[str] | Unset = UNSET,
         cors: Cors | Unset | None = UNSET,
         include_in_schema: bool | Unset = UNSET,
+        deprecated: bool | date | Unset = UNSET,
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | Unset = UNSET,
-        input_errors: InputErrors | None = None,
+        input_errors: InputErrors | InputAnswer | None = None,
+        db_errors: DbErrors | None = None,
         forbidden_query: Collection[str] | Unset = UNSET,
+        query_coerce: Coerce | None = None,
     ) -> ActionDefaults:
         """These defaults with the given options replaced (``label`` names the
         class or group in refusals)."""
@@ -279,6 +318,7 @@ class ActionDefaults:
         self._apply_flag(changes, "atomic", atomic)
         self._apply_flag(changes, "include_in_schema", include_in_schema)
         self._apply_flag(changes, "head", head)
+        self._apply_deprecated(changes, deprecated)
         if not isinstance(errors, Unset):
             changes["errors"] = check_errors(errors)
         if not isinstance(tags, Unset):
@@ -287,17 +327,29 @@ class ActionDefaults:
             changes["cors"] = check_cors(cors)
         if not isinstance(idempotent, Unset):
             changes["idempotent"] = idempotent
-        self._apply_inputs(changes, input_errors, forbidden_query)
+        self._apply_inputs(changes, input_errors, db_errors, forbidden_query)
+        if query_coerce is not None:
+            changes["query_coerce"] = check_query_coerce(query_coerce)
         return replace(self, **changes)  # type: ignore[arg-type]
+
+    @staticmethod
+    def _apply_deprecated(
+        changes: dict[str, object], deprecated: bool | date | Unset
+    ) -> None:
+        if not isinstance(deprecated, Unset):
+            changes["deprecated"] = check_deprecated(deprecated)
 
     @staticmethod
     def _apply_inputs(
         changes: dict[str, object],
-        input_errors: InputErrors | None,
+        input_errors: InputErrors | InputAnswer | None,
+        db_errors: DbErrors | None,
         forbidden_query: Collection[str] | Unset,
     ) -> None:
         if input_errors is not None:
             changes["input_errors"] = check_input_errors(input_errors)
+        if db_errors is not None:
+            changes["db_errors"] = check_db_errors(db_errors)
         if not isinstance(forbidden_query, Unset):
             changes["forbidden_query"] = check_forbidden_query(forbidden_query)
 
@@ -330,7 +382,7 @@ def merge_defaults(label: str, bases: Iterable[ActionDefaults]) -> ActionDefault
 
 def _plain_changes(route: Route, defaults: ActionDefaults) -> dict[str, object]:
     """The defaults taken as they are by an action that did not state them."""
-    names = ["cors", "include_in_schema"]
+    names = ["cors", "include_in_schema", "deprecated"]
     if route.method == "GET" and not (
         route.atomic or route.no_transaction_reason is not None
     ):
@@ -358,8 +410,19 @@ def _default_changes(route: Route, defaults: ActionDefaults) -> dict[str, object
         changes["errors"] = check_errors((*defaults.errors, *route.errors))
     if defaults.tags:
         changes["tags"] = check_tags((*defaults.tags, *route.tags))
+    changes.update(_input_changes(route, defaults))
+    return changes
+
+
+def _input_changes(route: Route, defaults: ActionDefaults) -> dict[str, object]:
+    """The defaults that say how the action reads and refuses its input."""
+    changes: dict[str, object] = {}
     if defaults.input_errors is not None and route.input_errors is None:
         changes["input_errors"] = defaults.input_errors
+    if defaults.db_errors is not None and route.db_errors is None:
+        changes["db_errors"] = defaults.db_errors
+    if defaults.query_coerce is not None and route.query_coerce is None:
+        changes["query_coerce"] = defaults.query_coerce
     if defaults.forbidden_query:
         changes["forbidden_query"] = check_forbidden_query(
             (*defaults.forbidden_query, *route.forbidden_query)
@@ -377,7 +440,15 @@ def apply_defaults(route: Route, defaults: ActionDefaults) -> Route:
     unset = ActionDefaults()
     overrode = tuple(
         k
-        for k in ("access", "atomic", "cors", "idempotent", "include_in_schema", "head")
+        for k in (
+            "access",
+            "atomic",
+            "cors",
+            "idempotent",
+            "include_in_schema",
+            "deprecated",
+            "head",
+        )
         if k in route.explicit
         and getattr(defaults, k) != getattr(unset, k)
         and getattr(defaults, k) != getattr(route, k)
@@ -470,7 +541,11 @@ class RouteDeclaration:
                 else check_flag("include_in_schema", options.include_in_schema)
             ),
             tags=check_tags(options.tags),
-            deprecated=check_deprecated(options.deprecated),
+            deprecated=(
+                False
+                if isinstance(options.deprecated, Unset)
+                else check_deprecated(options.deprecated)
+            ),
             operation_id=check_operation_id(options.operation_id),
             access_explicit=options.access_explicit,
             public_reason=options.public_reason,
@@ -485,8 +560,11 @@ class RouteDeclaration:
             no_transaction_reason=no_transaction_reason,
             head=head,
             input_errors=check_input_errors(options.input_errors),
+            db_errors=check_db_errors(options.db_errors),
             forbidden_query=check_forbidden_query(options.forbidden_query),
+            query_coerce=check_query_coerce(options.query_coerce),
             responses=_check_responses(fn, options),
+            on_not_acceptable=check_not_acceptable(options.on_not_acceptable),
         )
         if self.defaults is not None:
             route = apply_defaults(route, self.defaults)
@@ -505,6 +583,15 @@ def check_deprecated(value: object) -> bool | date:
     if isinstance(value, datetime) or not isinstance(value, bool | date):
         raise ValueError(f"deprecated=... takes True, False or a date, got {value!r}")
     return value
+
+
+def refuse_group_operation_id(label: str, operation_id: object) -> None:
+    """An ``operation_id`` names one operation, so a group or class cannot set it."""
+    if operation_id is not None:
+        raise ValueError(
+            f"{label}: operation_id=... names one operation; declare it on each "
+            "action instead of on the group or class"
+        )
 
 
 def check_tags(tags: Sequence[str]) -> tuple[str, ...]:
@@ -573,8 +660,19 @@ def check_errors(errors: Sequence[type[APIError]]) -> tuple[type[APIError], ...]
 
 
 def check_input_errors(value: object) -> InputErrors | None:
-    if value is not None and not isinstance(value, InputErrors):
-        raise ValueError(f"input_errors=... takes an errors.InputErrors, got {value!r}")
+    """``value`` as an ``InputErrors``: a plain function is its ``answer``."""
+    if value is None or isinstance(value, InputErrors):
+        return value
+    if callable(value) and not isinstance(value, type):
+        return InputErrors(answer=cast("InputAnswer", value))
+    raise ValueError(
+        f"input_errors=... takes an errors.InputErrors or a function, got {value!r}"
+    )
+
+
+def check_query_coerce(value: object) -> Coerce | None:
+    if value is not None and type(value) is not Coerce:
+        raise TypeError(f"query_coerce=... takes a Coerce member, got {value!r}")
     return value
 
 
@@ -619,15 +717,18 @@ def get(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     check_host: bool = True,
     security_headers: bool = True,
     request_id: bool = True,
     head: bool | None = None,
-    input_errors: InputErrors | None = None,
+    input_errors: InputErrors | InputAnswer | None = None,
+    db_errors: DbErrors | None = None,
     forbidden_query: Collection[str] = (),
+    query_coerce: Coerce | None = None,
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
+    on_not_acceptable: NotAcceptableAction | None = None,
 ) -> RouteDeclaration:
     """Declare a GET action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -664,8 +765,11 @@ def get(
         request_id,
         head=UNSET if head is None else head,
         input_errors=input_errors,
+        db_errors=db_errors,
         forbidden_query=forbidden_query,
+        query_coerce=query_coerce,
         responses=responses,
+        on_not_acceptable=on_not_acceptable,
     )
     return RouteDeclaration("GET", path, options)
 
@@ -686,12 +790,15 @@ def post(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
-    input_errors: InputErrors | None = None,
+    input_errors: InputErrors | InputAnswer | None = None,
+    db_errors: DbErrors | None = None,
     forbidden_query: Collection[str] = (),
+    query_coerce: Coerce | None = None,
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
+    on_not_acceptable: NotAcceptableAction | None = None,
 ) -> RouteDeclaration:
     """Declare a POST action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -717,8 +824,11 @@ def post(
         public_reason,
         idempotent=idempotent,
         input_errors=input_errors,
+        db_errors=db_errors,
         forbidden_query=forbidden_query,
+        query_coerce=query_coerce,
         responses=responses,
+        on_not_acceptable=on_not_acceptable,
     )
     return RouteDeclaration("POST", path, options)
 
@@ -739,12 +849,15 @@ def put(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
-    input_errors: InputErrors | None = None,
+    input_errors: InputErrors | InputAnswer | None = None,
+    db_errors: DbErrors | None = None,
     forbidden_query: Collection[str] = (),
+    query_coerce: Coerce | None = None,
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
+    on_not_acceptable: NotAcceptableAction | None = None,
 ) -> RouteDeclaration:
     """Declare a PUT action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -770,8 +883,11 @@ def put(
         public_reason,
         idempotent=idempotent,
         input_errors=input_errors,
+        db_errors=db_errors,
         forbidden_query=forbidden_query,
+        query_coerce=query_coerce,
         responses=responses,
+        on_not_acceptable=on_not_acceptable,
     )
     return RouteDeclaration("PUT", path, options)
 
@@ -792,12 +908,15 @@ def patch(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
-    input_errors: InputErrors | None = None,
+    input_errors: InputErrors | InputAnswer | None = None,
+    db_errors: DbErrors | None = None,
     forbidden_query: Collection[str] = (),
+    query_coerce: Coerce | None = None,
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
+    on_not_acceptable: NotAcceptableAction | None = None,
 ) -> RouteDeclaration:
     """Declare a PATCH action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -823,8 +942,11 @@ def patch(
         public_reason,
         idempotent=idempotent,
         input_errors=input_errors,
+        db_errors=db_errors,
         forbidden_query=forbidden_query,
+        query_coerce=query_coerce,
         responses=responses,
+        on_not_acceptable=on_not_acceptable,
     )
     return RouteDeclaration("PATCH", path, options)
 
@@ -845,12 +967,15 @@ def delete(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
     idempotent: Idempotency | Unset | None = UNSET,
-    input_errors: InputErrors | None = None,
+    input_errors: InputErrors | InputAnswer | None = None,
+    db_errors: DbErrors | None = None,
     forbidden_query: Collection[str] = (),
+    query_coerce: Coerce | None = None,
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
+    on_not_acceptable: NotAcceptableAction | None = None,
 ) -> RouteDeclaration:
     """Declare a DELETE action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -876,8 +1001,11 @@ def delete(
         public_reason,
         idempotent=idempotent,
         input_errors=input_errors,
+        db_errors=db_errors,
         forbidden_query=forbidden_query,
+        query_coerce=query_coerce,
         responses=responses,
+        on_not_acceptable=on_not_acceptable,
     )
     return RouteDeclaration("DELETE", path, options)
 
@@ -898,11 +1026,14 @@ def query(
     cors: Cors | Unset | None = UNSET,
     include_in_schema: bool | None = None,
     tags: Sequence[str] = (),
-    deprecated: bool | date = False,
+    deprecated: bool | date | Unset = UNSET,
     operation_id: str | None = None,
-    input_errors: InputErrors | None = None,
+    input_errors: InputErrors | InputAnswer | None = None,
+    db_errors: DbErrors | None = None,
     forbidden_query: Collection[str] = (),
+    query_coerce: Coerce | None = None,
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
+    on_not_acceptable: NotAcceptableAction | None = None,
 ) -> RouteDeclaration:
     """Declare a QUERY action: a safe, idempotent request that carries a body
     (a search too large or too structured for a query string). It binds its
@@ -930,8 +1061,11 @@ def query(
         access_explicit,
         public_reason,
         input_errors=input_errors,
+        db_errors=db_errors,
         forbidden_query=forbidden_query,
+        query_coerce=query_coerce,
         responses=responses,
+        on_not_acceptable=on_not_acceptable,
     )
     return RouteDeclaration("QUERY", path, options)
 
@@ -960,9 +1094,10 @@ class Mount:
     ``Mount`` that names its own replaces it, and ``security.status_exclusions``
     replaces both for the statuses it lists.
 
-    ``input_errors`` (an ``errors.InputErrors``) answers request validation
-    failures of the routes under it that state none of their own, their class's
-    or their group's; a nested ``Mount`` that states one replaces it.
+    ``input_errors`` (an ``errors.InputErrors``, or a function as its
+    ``answer``) answers request validation failures of the routes under it
+    that state none of their own, their class's or their group's; a nested
+    ``Mount`` that states one replaces it.
     """
 
     def __init__(
@@ -973,7 +1108,8 @@ class Mount:
         error_formatter: ErrorFormatter | None = None,
         error_statuses: Collection[int] | None = None,
         excluded_security_headers: Collection[SecurityHeader | str] | None = None,
-        input_errors: InputErrors | None = None,
+        input_errors: InputErrors | InputAnswer | None = None,
+        db_errors: DbErrors | None = None,
     ) -> None:
         if not prefix.startswith("/") or prefix.endswith("/") or prefix == "":
             raise ValueError("a mount prefix starts with '/' and does not end with one")
@@ -1001,6 +1137,7 @@ class Mount:
             )
         )
         self.input_errors: InputErrors | None = check_input_errors(input_errors)
+        self.db_errors: DbErrors | None = check_db_errors(db_errors)
 
 
 class GroupActionOptions(TypedDict, total=False):
@@ -1026,9 +1163,12 @@ class GroupActionOptions(TypedDict, total=False):
     request_id: bool  # GET actions only
     idempotent: Idempotency | None
     head: bool | None  # GET actions only
-    input_errors: InputErrors | None
+    input_errors: InputErrors | InputAnswer | None
+    db_errors: DbErrors | None
     forbidden_query: Collection[str]
+    query_coerce: Coerce | None
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None
+    on_not_acceptable: NotAcceptableAction | None
 
 
 class RouteGroup:
@@ -1055,11 +1195,16 @@ class RouteGroup:
     ``cors`` is the default ``http.Cors`` (``cors=None`` on an action keeps the
     application's policy). ``include_in_schema=False`` leaves every action out of
     the OpenAPI document unless it says ``include_in_schema=True``, and ``tags`` come
-    before the tags of each action. ``head=False`` stops every GET of the group
+    before the tags of each action. ``deprecated`` (``True``, ``False`` or a
+    ``datetime.date``) is the default of the actions that do not state their own.
+    ``operation_id`` is refused: one value cannot name several actions, so each
+    action declares its own. ``head=False`` stops every GET of the group
     from answering ``HEAD`` unless it says ``head=True``. ``input_errors`` (an
-    ``errors.InputErrors``) answers request validation failures of every action
-    that does not state its own, and ``forbidden_query`` keys are added to each
-    action's own.
+    ``errors.InputErrors``, or a function as its ``answer``) answers request
+    validation failures of every action that does not state its own,
+    ``forbidden_query`` keys are added to each action's own, and
+    ``query_coerce=Coerce.LAX`` reads the bare scalar query parameters of every
+    action that does not state its own the way a lax ``Schema`` would.
     The result is an ordinary action: rules, OpenAPI and the MCP see no difference.
     """
 
@@ -1073,11 +1218,16 @@ class RouteGroup:
         cors: Cors | None = None,
         include_in_schema: bool = True,
         tags: Sequence[str] = (),
+        deprecated: bool | date | Unset = UNSET,
+        operation_id: None = None,
         idempotent: Idempotency | Unset | None = UNSET,
         head: bool | None = None,
-        input_errors: InputErrors | None = None,
+        input_errors: InputErrors | InputAnswer | None = None,
+        db_errors: DbErrors | None = None,
         forbidden_query: Collection[str] = (),
+        query_coerce: Coerce | None = None,
     ) -> None:
+        refuse_group_operation_id(f"RouteGroup({prefix or '/'!r})", operation_id)
         if prefix and (not prefix.startswith("/") or prefix.endswith("/")):
             raise ValueError("a prefix starts with '/' and does not end with one")
         self.prefix = prefix
@@ -1089,10 +1239,13 @@ class RouteGroup:
             tags=tags,
             cors=cors,
             include_in_schema=include_in_schema,
+            deprecated=deprecated,
             idempotent=idempotent,
             head=UNSET if head is None else head,
             input_errors=input_errors,
+            db_errors=db_errors,
             forbidden_query=forbidden_query,
+            query_coerce=query_coerce,
         )
         self.access = access
         self.atomic = atomic
@@ -1150,7 +1303,7 @@ class RouteGroup:
             cors=options.pop("cors", UNSET),
             include_in_schema=options.pop("include_in_schema", UNSET),
             tags=tuple(options.pop("tags", ())),
-            deprecated=options.pop("deprecated", False),
+            deprecated=options.pop("deprecated", UNSET),
             operation_id=options.pop("operation_id", None),
             access_explicit=not isinstance(access, Unset),
             public_reason=public_reason,
@@ -1160,8 +1313,11 @@ class RouteGroup:
             idempotent=options.pop("idempotent", UNSET),
             head=UNSET if head is None else head,
             input_errors=options.pop("input_errors", None),
+            db_errors=options.pop("db_errors", None),
             forbidden_query=options.pop("forbidden_query", ()),
+            query_coerce=options.pop("query_coerce", None),
             responses=options.pop("responses", None),
+            on_not_acceptable=options.pop("on_not_acceptable", None),
         )
         if options:
             raise TypeError(f"unknown action options {sorted(options)}")
@@ -1287,6 +1443,21 @@ def refuse_tail_paths(routes: Iterable[Route | WebSocketRoute]) -> None:
             )
 
 
+def declared_at(target: object) -> str:
+    """``file:line`` where ``target`` was declared, else its qualified name."""
+    try:
+        source = cast("Callable[..., object]", target)
+        path = inspect.getsourcefile(source)
+        line = inspect.getsourcelines(source)[1]
+    except (OSError, TypeError):
+        return getattr(target, "__qualname__", repr(target))
+    if path is None:
+        return getattr(target, "__qualname__", repr(target))
+    with contextlib.suppress(ValueError):
+        path = os.path.relpath(path)
+    return f"{path}:{line}"
+
+
 def refuse_static_overlap(
     routes: Sequence[Route], websockets: Sequence[WebSocketRoute] = ()
 ) -> None:
@@ -1300,13 +1471,23 @@ def refuse_static_overlap(
     refuse_twice_declared_statics(mounts)
     everything: list[Route | WebSocketRoute] = [*routes, *websockets]
     for prefix, mount in mounts:
+        static = getattr(mount.handler, STATIC_ATTR)
+        mount_desc = static_origin(static)
         for other in everything:
             if other is mount:
                 continue
             if other.path == prefix or other.path.startswith(prefix + "/"):
+                kind = (
+                    f"{other.method} {other.path}"
+                    if isinstance(other, Route)
+                    else f"WebSocket {other.path}"
+                )
+                loc = declared_at(other.handler)
                 raise RegistrationError(
-                    f"{other.name}: {other.path} is inside the http.Static mount "
-                    f"at {prefix}; that prefix belongs to the mount"
+                    f"{other.name}: {kind} (declared at {loc}) is inside the "
+                    f"http.Static mount at {prefix} ({mount_desc}); that prefix "
+                    f"belongs to the mount — move the route outside {prefix} or "
+                    "change the http.Static prefix"
                 )
 
 
@@ -1320,7 +1501,8 @@ def refuse_twice_declared_statics(mounts: Sequence[tuple[str, Route]]) -> None:
             where = " and ".join(static_origin(found) for found in (first, static))
             raise RegistrationError(
                 f"the http.Static prefix {prefix} is declared twice ({where}); "
-                "declare each prefix once"
+                "declare each prefix once — remove one http.Static mount or "
+                "give one a distinct prefix or Mount"
             )
 
 

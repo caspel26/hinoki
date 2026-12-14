@@ -221,8 +221,18 @@ def native_input_supported(param: Param) -> bool:
     return (
         param.source == "query"
         and param.bound is None  # only Python runs the constraints
+        and not param.lax  # nor the lax reading
         and (param.default is EMPTY or filled_default(param))
     )
+
+
+def input_gate_code(param: Param) -> str:
+    """Why Rust does not convert this input itself."""
+    if param.source == "query" and param.bound is not None:
+        return "constrained_query_parameter"
+    if param.lax:
+        return "lax_query_parameter"
+    return "unsupported_input"
 
 
 def route_guarded(binding: Binding) -> bool:
@@ -309,6 +319,8 @@ def shape_gates(binding: Binding) -> list[tuple[str, str]]:
     custom = [type(r).__name__ for r in route.renderers if not is_native_renderer(r)]
     if custom:
         gates.append(("custom_renderer", ", ".join(custom)))
+    if route.on_not_acceptable is not None:
+        gates.append(("on_not_acceptable", ""))
     return gates
 
 
@@ -325,8 +337,7 @@ def input_gates(binding: Binding) -> list[tuple[str, str]]:
         )
         if supported:
             continue
-        constrained = param.source == "query" and param.bound is not None
-        code = "constrained_query_parameter" if constrained else "unsupported_input"
+        code = input_gate_code(param)
         gates.append((code, param.name))
     bound_path_names = {p.name for p in binding.params if p.source == "path"}
     if bound_path_names != set(PATH_PARAM.findall(binding.route.path)):
@@ -584,4 +595,5 @@ def build_server_core(
         static_mounts=static_mounts_of(pipeline),
         scoped_policies=scoped_policies_of(pipeline),
         status_policies=status_policies_of(pipeline),
+        host_refusal_policies=pipeline.scopes.host_refusal_headers(),
     )

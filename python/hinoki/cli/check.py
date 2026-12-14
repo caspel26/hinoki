@@ -19,9 +19,11 @@ from typing import Any
 from hinoki import jsontext
 from hinoki.app import Hinoki
 from hinoki.cli.lanesnapshot import SnapshotError, lane_changes, read_snapshot
+from hinoki.cli.loaderror import format_load_error
 from hinoki.cli.new import add_arguments as add_new_arguments
 from hinoki.cli.reportui import check_summary, check_text, optout_labels
 from hinoki.cli.themecheck import check_theme, report
+from hinoki.docsui.brand import problems as docs_brand_problems
 from hinoki.errors import RegistrationError
 from hinoki.mail import TemplateError
 from hinoki.orm.drift import unusable_columns, unused_columns
@@ -330,11 +332,28 @@ def render(
     return "\n".join([*lines, *extra])
 
 
+def _load_check_app(target: str) -> Hinoki | None:
+    try:
+        return build_app(target)
+    except (*USAGE_ERRORS, SystemExit) as exc:  # factories may exit
+        print(
+            f"error: cannot load {target}: {format_load_error(exc)}",
+            file=sys.stderr,
+        )
+        return None
+
+
 def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> int:
     if getattr(args, "theme", None):
         return check_theme(args.theme)
+    return _run_app_check(args, today)
+
+
+def _run_app_check(args: argparse.Namespace, today: datetime.date | None) -> int:
+    app = _load_check_app(args.target)
+    if app is None:
+        return 2
     try:
-        app = build_app(args.target)
         app.load_components()
         if not templates_checked(app):
             return 2
@@ -348,6 +367,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
         found = rules.run(project, phase, allow_effects=args.allow_effects)
         found = apply_waivers(found, waivers, today or utc_today())
         lanes = lane_report(app, args)
+        brand_problems = docs_brand_problems(app)
     except (
         *USAGE_ERRORS,
         WaiverError,
@@ -356,6 +376,8 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
     ) as exc:  # factories may exit
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    for problem in brand_problems:
+        print(f"error: {problem}", file=sys.stderr)
     print(
         render(
             found,
@@ -379,7 +401,7 @@ def run_check(args: argparse.Namespace, today: datetime.date | None = None) -> i
         print(f"note: live column {extra}; it is left to the database", file=sys.stderr)
     if not rules.rules:
         print(NO_RULES_WARNING, file=sys.stderr)
-    return 1 if failing(found) else 0
+    return 1 if failing(found) or brand_problems else 0
 
 
 def templates_checked(app: Hinoki) -> bool:

@@ -2,8 +2,8 @@
 
 Everything comes from declarations that already exist (paths, handler
 signatures, ``Schema`` fields, return annotations, docstrings); nothing is
-written twice. Not exposed yet: examples, per-action deprecation and tags,
-custom operation IDs, and response validation against the annotation.
+written twice. Not exposed yet: examples and response validation against the
+annotation.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from decimal import Decimal
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
 
+from hinoki.docsui.brand import apply_info as apply_brand
 from hinoki.errors import MAX_RETRY_AFTER, APIError, RegistrationError, TooManyRequests
 from hinoki.fieldtypes import NULL_MEMBERS, FieldType, is_union, python_only_fields
 from hinoki.filters import (
@@ -40,13 +41,14 @@ from hinoki.pagination import (
     Pagination,
 )
 from hinoki.ratelimit import RateLimit
-from hinoki.renderers import BytesRenderer, Renderer
+from hinoki.renderers import BytesRenderer, RedirectRenderer, Renderer
 from hinoki.runtime.binding import Binding, Param
 from hinoki.runtime.inputerrors import mapped_classes
 from hinoki.runtime.queryparams import VALUE
 from hinoki.runtime.responsecheck import union_arms
 from hinoki.schema import Coerce, Schema, SchemaExtra
 from hinoki.schema.base import schema_computed_fields, schema_fields
+from hinoki.tagmeta import tag_objects
 
 if TYPE_CHECKING:
     from hinoki.access import Access
@@ -252,6 +254,11 @@ class OpenAPIBuilder:
             "info": {"title": self.title, "version": self.version},
             "paths": paths,
         }
+        apply_brand(document["info"], self.app.docs_brand)
+        if self.app.tag_metadata:
+            document["tags"] = tag_objects(
+                self.app.tag_metadata, spec_version=self.spec_version
+            )
         if self.app.websockets:
             document["x-hinoki-websockets"] = self.websockets()
         components: dict[str, Any] = {}
@@ -315,9 +322,10 @@ class OpenAPIBuilder:
             self.secure(operation, route.access)
         # The classes ``input_errors`` answers with carry the problems as details.
         mapped, _ = mapped_classes(binding)
+        db_mapped = route.db_errors.classes if route.db_errors is not None else ()
         self.declare_errors(
             operation["responses"],
-            tuple(dict.fromkeys((*route.errors, *mapped))),
+            tuple(dict.fromkeys((*route.errors, *mapped, *db_mapped))),
             problems=(route.validation_mapped or bool(mapped))
             and self.app.errors.contract is None,
         )
@@ -566,12 +574,17 @@ class OpenAPIBuilder:
             }
         elif not empty:
             schema = self.annotation(annotation)
-            success["content"] = {
-                renderer.media_type: {"schema": _renderer_schema(renderer, schema)}
-                for renderer in route.renderers
-            }
+            body_renderers = [
+                r for r in route.renderers if not isinstance(r, RedirectRenderer)
+            ]
+            if body_renderers:
+                success["content"] = {
+                    renderer.media_type: {"schema": _renderer_schema(renderer, schema)}
+                    for renderer in body_renderers
+                }
         responses: dict[str, Any] = {str(status): success}
         self.document_redirect_and_html(annotation, str(status), responses)
+        self.document_renderer_redirects(route, responses)
         self.document_answers(binding, responses)
         # A generated action whose ``crud(errors=...)`` maps validation, or whose
         # ``input_errors`` map every input source, documents those classes
@@ -608,6 +621,29 @@ class OpenAPIBuilder:
                     name: {"description": text, "schema": {"type": "string"}}
                     for name, text in spec.headers.items()
                 }
+
+    @staticmethod
+    def document_renderer_redirects(route: Route, responses: dict[str, Any]) -> None:
+        """Document 3xx redirect responses from ``RedirectRenderer`` entries
+        and ``on_not_acceptable``."""
+        statuses: list[int] = [
+            r.status for r in route.renderers if isinstance(r, RedirectRenderer)
+        ]
+        if route.on_not_acceptable is not None:
+            statuses.append(route.on_not_acceptable.status)
+        for code in statuses:
+            responses.setdefault(
+                str(code),
+                {
+                    "description": HTTPStatus(code).phrase,
+                    "headers": {
+                        "Location": {
+                            "description": "Redirect target.",
+                            "schema": {"type": "string", "format": "uri-reference"},
+                        }
+                    },
+                },
+            )
 
     @staticmethod
     def document_redirect_and_html(

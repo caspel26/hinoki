@@ -54,8 +54,8 @@ from hinoki.events import RateLimited, events_var, listener
 from hinoki.http.answer import Answer
 from hinoki.http.middleware import MiddlewareRequest
 from hinoki.http.request import Request, media_type
+from hinoki.http.response import Redirect, encode_header
 from hinoki.http.response import Response as HandlerResponse
-from hinoki.http.response import encode_header
 from hinoki.http.security import same_site_origin
 from hinoki.http.stream import File, Streamed
 from hinoki.idempotency import (
@@ -75,10 +75,12 @@ from hinoki.parsers import JSONParser, Parser, choose, is_native_parser
 from hinoki.ratelimit import RateLimit, RateLimitContext
 from hinoki.renderers import (
     JSONRenderer,
+    RedirectRenderer,
     Renderer,
     XMLRenderer,
     is_default_json_renderer,
     negotiate,
+    not_acceptable_message,
 )
 from hinoki.routing import Found, MethodNotAllowed, Route
 from hinoki.runtime.answers import answer_headers, answer_status, other_body
@@ -278,16 +280,48 @@ def native_detail(
     )
 
 
+def _not_acceptable_error(accept: str, renderers: Sequence[Renderer]) -> HTTPError:
+    """Build a 406 ``HTTPError`` naming the rejected ``Accept`` and available
+    media types."""
+    wanted = ", ".join(r.media_type for r in renderers)
+    return HTTPError(
+        HTTPStatus.NOT_ACCEPTABLE,
+        "not_acceptable",
+        message=not_acceptable_message(accept, wanted),
+        available=wanted,
+    )
+
+
+def _resolve_renderer(
+    route: Route, renderer: Renderer | None, value: object, accept: str
+) -> Renderer | Redirect:
+    """Return ``renderer`` if it can encode ``value``, otherwise re-negotiate
+    across compatible renderers, apply ``on_not_acceptable``, or raise 406."""
+    if renderer is not None and renderer.can_render(value):
+        return renderer
+    compatible = [r for r in route.renderers if r.can_render(value)]
+    if not compatible and renderer is not None:
+        return renderer
+    chosen = negotiate(accept, compatible)
+    if chosen is not None:
+        return chosen
+    if route.on_not_acceptable is not None:
+        return route.on_not_acceptable
+    raise _not_acceptable_error(accept, compatible)
+
+
 def native_input_exception(error: NativeInputError) -> Exception:
     """Map Rust's bounded native input errors to the public pipeline errors."""
     code, message, available, details = error
     if code == "bad_path_encoding":
         mapped: Exception = HTTPError(HTTPStatus.BAD_REQUEST, code)
     elif code == "not_acceptable":
+        wanted = available or "application/json"
         mapped = HTTPError(
             HTTPStatus.NOT_ACCEPTABLE,
             code,
-            available=available or "application/json",
+            message=not_acceptable_message("", wanted),
+            available=wanted,
         )
     elif code == "invalid_query":
         mapped = InvalidBody(code, message)
@@ -356,7 +390,9 @@ class Pipeline:
         self.crud_plan_reasons: list[str] = []
         self.startup_url = app.startup_url
         self.document = self._document(app)
-        self.docs = docs_pages(app.openapi_url, app.docs_url, app.redoc_url)
+        self.docs = docs_pages(
+            app.openapi_url, app.docs_url, app.redoc_url, app.docs_brand
+        )
         self._add_llms(app)
         self.startup_response = (
             Response.json(HTTPStatus.OK, {"status": "ok"})
@@ -1144,6 +1180,8 @@ class Pipeline:
         https: bool,
         keeps_policy: bool = True,
         excluded: frozenset[bytes] | None = None,
+        *,
+        host_refusal: bool = False,
     ) -> tuple[tuple[tuple[bytes, bytes], ...], bool]:
         """The final headers but the request id, and whether the answer set its
         own ``allow_origin``. Fixed by the answer's own headers, the policy and
@@ -1156,7 +1194,9 @@ class Pipeline:
         # for one answer must not serve one with another policy.
         key: object
         if self.scoped or not keeps_policy or excluded is not None:
-            dropped = self.scopes.dropped(keeps_policy, excluded, response.status)
+            dropped = self.scopes.dropped(
+                keeps_policy, excluded, response.status, host_refusal=host_refusal
+            )
             policy = self.scopes.headers(https, dropped)
             key = (https, dropped, route_headers, tuple(response.headers))
         else:
@@ -1192,11 +1232,16 @@ class Pipeline:
             for secure in (True, False)
         }
         # Without any opt-out the answer context is never set or read.
-        self.route_answers, self.has_answers = route_answers_of(
+        self.route_answers, has_route_answers = route_answers_of(
             self.bindings, self.scopes.default
         )
+        self.has_answers = has_route_answers or self.scopes.host_refusal is not None
         # Whether an answer's headers depend on more than its scheme.
-        self.scoped = self.has_answers or bool(self.scopes.statuses)
+        self.scoped = (
+            self.has_answers
+            or bool(self.scopes.statuses)
+            or self.scopes.host_refusal is not None
+        )
 
     def answer_for(self, action: int | None) -> RouteAnswer | None:
         """The header opt-outs of an action, ``None`` when it has none."""
@@ -1210,6 +1255,7 @@ class Pipeline:
             scope.get("scheme", "") == "https",
             answer is None or answer.security_headers,
             None if answer is None else answer.excluded,
+            host_refusal=bool(answer and answer.host_refusal),
         )
         if answer is None or answer.request_id:
             headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]
@@ -1298,10 +1344,23 @@ class Pipeline:
         mapped = self._crud_error(binding, error)
         return mapped if mapped is not error else input_answer(binding, error)
 
+    def _db_error(self, binding: Binding, error: Exception) -> Exception:
+        """The route's declarative ``db_errors`` mapping, else ``error``."""
+        mapping = binding.route.db_errors
+        if mapping is None:
+            return error
+        translated = mapping.translate(error)
+        return error if translated is None else translated
+
     def _crud_error(self, binding: Binding, error: Exception) -> Exception:
-        """The mapped answer of a generated CRUD action's resource, else ``error``."""
+        """The mapped answer of a generated CRUD action's resource, or the
+        route's ``db_errors``, else ``error``."""
         plan = self.crud_errors.get(id(binding))
-        return error if plan is None else plan.translate(error)
+        if plan is not None:
+            mapped = plan.translate(error)
+            if mapped is not error:
+                return mapped
+        return self._db_error(binding, error)
 
     def _default_error(self, error: Exception) -> Exception:
         if (
@@ -1549,6 +1608,12 @@ class Pipeline:
     ) -> Response:
         """Authorize, negotiate, read only required bodies, and invoke."""
         principal, query, session, renderer = await self._admit(scope, binding, headers)
+        if renderer is None:
+            action = binding.route.on_not_acceptable
+            if isinstance(action, Redirect) or (
+                isinstance(action, RedirectRenderer) and action.is_static
+            ):
+                return self._redirect_response(action, None, None, vary=True)
         raw_body = (
             await self._body(source, headers.get("content-length", ""))
             if binding.route.method in BODY_METHODS
@@ -1673,7 +1738,7 @@ class Pipeline:
 
     async def _admit(
         self, scope: Scope, binding: Binding, headers: dict[str, str]
-    ) -> tuple[Caller[Any] | None, Any, Session | None, Renderer]:
+    ) -> tuple[Caller[Any] | None, Any, Session | None, Renderer | None]:
         """The session, CSRF, authorization, rate limit and content negotiation
         of a request: its principal, parsed query, session and renderer."""
         access = binding.route.access
@@ -1703,12 +1768,10 @@ class Pipeline:
             )
         if binding.route.rate_limit is not None:
             await self._rate_limit(binding, scope.get("client"), principal)
-        renderer = negotiate(headers.get("accept", ""), binding.route.renderers)
-        if renderer is None:
-            wanted = ", ".join(r.media_type for r in binding.route.renderers)
-            raise HTTPError(
-                HTTPStatus.NOT_ACCEPTABLE, "not_acceptable", available=wanted
-            )
+        accept = headers.get("accept", "")
+        renderer = negotiate(accept, binding.route.renderers)
+        if renderer is None and binding.route.on_not_acceptable is None:
+            raise _not_acceptable_error("", binding.route.renderers)
         return principal, query, session, renderer
 
     async def _request_session(self, headers: dict[str, str]) -> Session:
@@ -1935,6 +1998,8 @@ class Pipeline:
                 and routed_path(scope) in self.host_exempt
                 and names_one_host(scope, headers)
             ):
+                if self.scopes.host_refusal is not None:
+                    context.route_answer.set(RouteAnswer(True, True, host_refusal=True))
                 raise
             return True
         return False
@@ -2019,7 +2084,7 @@ class Pipeline:
         self,
         binding: Binding,
         request: Request | None,
-        renderer: Renderer,
+        renderer: Renderer | None,
         kwargs: dict[str, object],
         session: Session | None = None,
     ) -> Response:
@@ -2048,7 +2113,7 @@ class Pipeline:
         self,
         binding: Binding,
         request: Request | None,
-        renderer: Renderer,
+        renderer: Renderer | None,
         kwargs: dict[str, object],
     ) -> Response:
         """Keep streaming and transaction handling behind the session commit."""
@@ -2077,7 +2142,7 @@ class Pipeline:
         self,
         binding: Binding,
         request: Request | None,
-        renderer: Renderer,
+        renderer: Renderer | None,
         kwargs: dict[str, object],
     ) -> Response:
         """Run an action that streams: one of the worker's ``max_streams``
@@ -2129,17 +2194,35 @@ class Pipeline:
             StreamHandle(answer, location),
         )
 
+    def _redirect_response(
+        self,
+        action: RedirectRenderer | Redirect,
+        value: object,
+        request: Request | None,
+        *,
+        vary: bool,
+    ) -> Response:
+        """Build a 3xx redirect response from ``Redirect`` or ``RedirectRenderer``."""
+        if isinstance(action, Redirect):
+            headers = list(action.headers_in(self.cookie_format))
+            if vary and not any(k == b"vary" for k, _ in headers):
+                headers.append((b"vary", b"accept"))
+            return Response(action.status, b"", headers)
+        return Response(
+            action.status, b"", action.redirect_headers(value, request, vary=vary)
+        )
+
     async def _call(
         self,
         binding: Binding,
         request: Request | None,
-        renderer: Renderer,
+        renderer: Renderer | None,
         kwargs: dict[str, object],
     ) -> Response:
-        route = binding.route
         row_wire = (
             binding.row_wire
             if binding.row_wire is not None
+            and renderer is not None
             and (binding.default_json or is_default_json_renderer(renderer))
             else None
         )
@@ -2149,25 +2232,40 @@ class Pipeline:
         if isinstance(result, HandlerResponse):
             return self._handed(binding, request, renderer, result)
         exact = enforce_response(binding, result)
+        return self._render_result(binding, request, renderer, result, exact)
+
+    def _render_result(
+        self,
+        binding: Binding,
+        request: Request | None,
+        renderer: Renderer | None,
+        result: object,
+        exact: bool,
+    ) -> Response:
+        route = binding.route
+        accept = "" if request is None else request.headers.get("accept", "")
+        resolved = _resolve_renderer(route, renderer, result, accept)
+        vary = len(route.renderers) > 1 or route.on_not_acceptable is not None
+        if isinstance(resolved, (RedirectRenderer, Redirect)):
+            return self._redirect_response(resolved, result, request, vary=vary)
         if result is not None and route.status not in BODYLESS:
             # a built-in renderer encodes the declared fields itself (one type
             # lookup per request); any other takes objects as a readable view
-            view = renderer.consumes_objects and (
-                type(renderer) not in BUILTIN_OBJECTS or binding.wire_view
+            view = resolved.consumes_objects and (
+                type(resolved) not in BUILTIN_OBJECTS or binding.wire_view
             )
             result = shape_result(binding, result, exact, view)
-            shown = result if renderer.consumes_objects else encode(result)
+            shown = result if resolved.consumes_objects else encode(result)
             if request is None:  # only the stock JSON renderer runs without one
                 body = core.encode_json(shown, None, False, None)
             else:
-                body = renderer.render(shown, request)
-            many = len(route.renderers) > 1
+                body = resolved.render(shown, request)
             return Response.rendered(
                 route.status,
                 body,
-                renderer.content_type,
-                many,
-                renderer.response_headers(shown),
+                resolved.content_type,
+                vary,
+                resolved.response_headers(shown),
             )
         no_content = route.status == HTTPStatus.OK
         return Response(HTTPStatus.NO_CONTENT if no_content else route.status)
@@ -2176,7 +2274,7 @@ class Pipeline:
         self,
         binding: Binding,
         request: Request | None,
-        renderer: Renderer,
+        renderer: Renderer | None,
         result: HandlerResponse,
     ) -> Response:
         """A ``Response`` the action built, or an ``http.Answer`` to render."""
@@ -2190,7 +2288,7 @@ class Pipeline:
         self,
         binding: Binding,
         request: Request | None,
-        renderer: Renderer,
+        renderer: Renderer | None,
         answer: Answer,
     ) -> Response:
         """An ``http.Answer`` checked against the annotation or ``responses=``
@@ -2198,10 +2296,17 @@ class Pipeline:
         route = binding.route
         status = answer_status(route, binding.return_hint, answer)
         headers = answer_headers(route, answer.headers_in(self.cookie_format))
-        view = renderer.consumes_objects and (
-            type(renderer) not in BUILTIN_OBJECTS or binding.wire_view
-        )
         value = answer.value
+        accept = "" if request is None else request.headers.get("accept", "")
+        resolved = _resolve_renderer(route, renderer, value, accept)
+        vary = len(route.renderers) > 1 or route.on_not_acceptable is not None
+        if isinstance(resolved, (RedirectRenderer, Redirect)):
+            redirect = self._redirect_response(resolved, value, request, vary=vary)
+            redirect.headers.extend(headers)
+            return redirect
+        view = resolved.consumes_objects and (
+            type(resolved) not in BUILTIN_OBJECTS or binding.wire_view
+        )
         if status == route.status:
             exact = enforce_response(binding, value)
             if value is not None and status not in BODYLESS:
@@ -2210,18 +2315,17 @@ class Pipeline:
             value = narrow_instance(body, cast("Schema", value), view)
         if value is None or status in BODYLESS:
             return Response(status, b"", headers)
-        shown = value if renderer.consumes_objects else encode(value)
+        shown = value if resolved.consumes_objects else encode(value)
         if request is None:  # only the stock JSON renderer runs without one
             content = core.encode_json(shown, None, False, None)
         else:
-            content = renderer.render(shown, request)
-        many = len(route.renderers) > 1
+            content = resolved.render(shown, request)
         rendered = Response.rendered(
             status,
             content,
-            renderer.content_type,
-            many,
-            renderer.response_headers(shown),
+            resolved.content_type,
+            vary,
+            resolved.response_headers(shown),
         )
         rendered.headers.extend(headers)
         return rendered
@@ -2421,10 +2525,16 @@ class Pipeline:
     ) -> Response:
         """Run a selected no-Request JSON handler and encode through Rust; with
         ``atomic=True`` the commit follows the encoding, as in ``_invoke``."""
-        if not binding.route.atomic:
-            return await self._native_result(binding, args, native, defer=defer)
-        async with self.ctx.get(Database).atomic(commit_on_error=True):
-            return await self._native_result(binding, args, native, defer=defer)
+        try:
+            if not binding.route.atomic:
+                return await self._native_result(binding, args, native, defer=defer)
+            async with self.ctx.get(Database).atomic(commit_on_error=True):
+                return await self._native_result(binding, args, native, defer=defer)
+        except Exception as exc:
+            mapped = self._db_error(binding, exc)
+            if mapped is exc:
+                raise
+            raise mapped from exc
 
     async def _native_result(
         self,
@@ -2497,7 +2607,10 @@ class Pipeline:
                 raise RuntimeError(  # pragma: no cover - routing excludes this state
                     "native route answered an unacceptable request"
                 )
-            renderer = chosen
+            resolved = _resolve_renderer(route, chosen, result, accept)
+            if not isinstance(resolved, Renderer):  # pragma: no cover - gated off
+                raise RuntimeError("native route resolved a non-renderer")
+            renderer = resolved
         shown = result if renderer.consumes_objects else encode(result)
         body = renderer.render(shown, cast("Request", None))
         many = len(route.renderers) > 1

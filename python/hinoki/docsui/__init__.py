@@ -16,6 +16,8 @@ from html import escape
 from pathlib import Path
 
 from hinoki import jsontext
+from hinoki.docsui import brand as branding
+from hinoki.settings import DocsBrand
 
 STATIC = Path(__file__).parent / "static"
 HTML = "text/html; charset=utf-8"
@@ -45,27 +47,36 @@ def asset(name: str) -> str:
     return f"{stem}.{digest}{dot}{suffix}"
 
 
-def swagger_html(base: str) -> str:
+def swagger_html(base: str, brand: DocsBrand | None = None) -> str:
+    # The brand's tags are empty strings when it sets nothing, so an unbranded
+    # page is byte for byte what it always was.
+    head = branding.head(brand, "API documentation")
     base = escape(base)
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        "<title>API documentation</title>"
-        f'<link rel="stylesheet" href="{base}/assets/{asset("swagger-ui.css")}"></head>'
-        '<body><div id="swagger-ui"></div>'
+        f"{head}"
+        f'<link rel="stylesheet" href="{base}/assets/{asset("swagger-ui.css")}">'
+        f"{branding.stylesheets(brand, base)}</head>"
+        f"<body>{branding.header(brand, 'API documentation')}"
+        '<div id="swagger-ui"></div>'
+        f"{branding.footer(brand)}"
         f'<script src="{base}/assets/{asset("swagger-ui-bundle.js")}"></script>'
         f'<script src="{base}/assets/init.js"></script></body></html>'
     )
 
 
-def redoc_html(base: str) -> str:
+def redoc_html(base: str, brand: DocsBrand | None = None) -> str:
+    head = branding.head(brand, "API reference")
     base = escape(base)
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        "<title>API reference</title>"
+        f"{head}"
+        f"{branding.stylesheets(brand, base)}"
         "<style>body{margin:0}</style></head><body>"
-        '<div id="redoc"></div>'
+        f'{branding.header(brand, "API reference")}<div id="redoc"></div>'
+        f"{branding.footer(brand)}"
         f'<script type="module" src="{base}/assets/init.js"></script></body></html>'
     )
 
@@ -74,40 +85,56 @@ def read(name: str) -> bytes:
     return (STATIC / name).read_bytes()
 
 
-def swagger_pages(base: str, spec: str) -> dict[str, Page]:
+def swagger_pages(
+    base: str, spec: str, brand: DocsBrand | None = None
+) -> dict[str, Page]:
     options = f'{{url: {jsontext.dumps(spec)}, dom_id: "#swagger-ui"}}'
     init = f"window.ui = SwaggerUIBundle({options});"
     assets = f"{base}/assets"
-    return {
-        base: Page(swagger_html(base).encode(), HTML, False),
+    found = {
+        base: Page(swagger_html(base, brand).encode(), HTML, False),
         f"{assets}/{asset('swagger-ui.css')}": Page(read("swagger-ui.css"), CSS, True),
         f"{assets}/{asset('swagger-ui-bundle.js')}": Page(
             read("swagger-ui-bundle.js"), JS, True
         ),
         f"{assets}/init.js": Page(init.encode(), JS, False),
     }
+    return branding.add_stylesheet(found, brand, assets, "swagger")
 
 
-def redoc_pages(base: str, spec: str) -> dict[str, Page]:
+def redoc_pages(
+    base: str, spec: str, brand: DocsBrand | None = None
+) -> dict[str, Page]:
     # ReDoc 3 is an ES module: the page imports its ``init`` instead of reading
     # a ``<redoc>`` element. ReDoc 3 reports usage to a Redocly collector unless
     # ``disableTelemetry`` is set; the viewer must make no outside request.
+    extra = branding.redoc_options(brand)
+    # Unbranded pages keep their literal, byte for byte.
+    options = (
+        jsontext.dumps({"disableTelemetry": True, **extra})
+        if extra
+        else "{disableTelemetry: true}"
+    )
     init = (
         f'import {{init}} from "./{asset("redoc.standalone.js")}";'
-        f"init({jsontext.dumps(spec)}, {{disableTelemetry: true}}, "
+        f"init({jsontext.dumps(spec)}, {options}, "
         'document.getElementById("redoc"));'
     )
-    return {
-        base: Page(redoc_html(base).encode(), HTML, False),
+    found = {
+        base: Page(redoc_html(base, brand).encode(), HTML, False),
         f"{base}/assets/{asset('redoc.standalone.js')}": Page(
             read("redoc.standalone.js"), JS, True
         ),
         f"{base}/assets/init.js": Page(init.encode(), JS, False),
     }
+    return branding.add_stylesheet(found, brand, f"{base}/assets", "redoc")
 
 
 def pages(
-    openapi_url: str | None, docs_url: str | None, redoc_url: str | None
+    openapi_url: str | None,
+    docs_url: str | None,
+    redoc_url: str | None,
+    brand: DocsBrand | None = None,
 ) -> dict[str, Page]:
     """Every path the documentation viewers answer, by exact path."""
     found: dict[str, Page] = {}
@@ -116,9 +143,9 @@ def pages(
             raise ValueError("docs_url / redoc_url need openapi_url")
         return found
     if docs_url:
-        found.update(swagger_pages(docs_url, openapi_url))
+        found.update(swagger_pages(docs_url, openapi_url, brand))
     if redoc_url:
-        found.update(redoc_pages(redoc_url, openapi_url))
+        found.update(redoc_pages(redoc_url, openapi_url, brand))
     return found
 
 

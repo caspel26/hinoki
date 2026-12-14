@@ -102,10 +102,14 @@ def scope(site: Site, form: InlineForm, parent: Any) -> QuerySet[Any]:
 
 
 async def existing_row(site: Site, form: InlineForm, index: int, row: Any) -> RowForm:
-    editable = form.child.can(site.principal, "change", row)
+    editable = not form.inline.readonly and form.child.can(
+        site.principal, "change", row
+    )
     fields = row_fields(site, form, creating=False, editable=editable)
     values = await current_values(form.child, row, fields)
-    can_delete = form.child.can(site.principal, "delete", row)
+    can_delete = not form.inline.readonly and form.child.can(
+        site.principal, "delete", row
+    )
     return RowForm(index, row, fields, values, can_delete=can_delete)
 
 
@@ -132,13 +136,25 @@ def is_check(field: FormField) -> bool:
 
 def with_blanks(site: Site, form: InlineForm) -> None:
     """Fill the form up with empty rows, when the caller may add any."""
-    if not form.child.can(site.principal, "add"):
+    if form.inline.readonly or not form.child.can(site.principal, "add"):
         return
     used = {each.index for each in form.rows}
-    free = [i for i in range(INLINE_ROWS) if i not in used]
+    free = [i for i in range(form.inline.limit) if i not in used]
     shown = sum(1 for each in form.rows if each.row is None)
     for index in free[: max(BLANK_ROWS - shown, 0)]:
         form.rows.append(blank_row(site, form, index))
+
+
+async def _load_inline_rows(site: Site, form: InlineForm, parent: Any) -> None:
+    key = form.inline.model.__primary_key__
+    query = scope(site, form, parent).order_by(*(form.child.ordering or (key,)))
+    limit = form.inline.limit
+    rows = await query.limit(limit + 1)
+    form.more = len(rows) > limit
+    for row in rows[:limit]:
+        if form.child.can(site.principal, "view", row):
+            index = len(form.rows)
+            form.rows.append(await existing_row(site, form, index, row))
 
 
 async def load_inlines(
@@ -148,18 +164,13 @@ async def load_inlines(
     page."""
     found = []
     for position, inline in enumerate(entry.inlines):
+        if parent is None and inline.readonly:
+            continue
         form = inline_form(site, entry, position, inline)
         if form is None:
             continue
         if parent is not None:
-            key = inline.model.__primary_key__
-            query = scope(site, form, parent).order_by(*(form.child.ordering or (key,)))
-            rows = await query.limit(INLINE_ROWS + 1)
-            form.more = len(rows) > INLINE_ROWS
-            for row in rows[:INLINE_ROWS]:
-                if form.child.can(site.principal, "view", row):
-                    index = len(form.rows)
-                    form.rows.append(await existing_row(site, form, index, row))
+            await _load_inline_rows(site, form, parent)
         found.append(form)
     return found
 
@@ -314,7 +325,7 @@ async def parse_inlines(
     refused = ""
     for position, inline in enumerate(entry.inlines):
         form = inline_form(site, entry, position, inline)
-        if form is None:
+        if form is None or inline.readonly:
             if posted_indexes(inline, f"inline{position}-", post):
                 refused = NOT_ALLOWED
             continue
@@ -411,7 +422,10 @@ async def render_row(site: Site, form: InlineForm, row: RowForm, number: int) ->
     label = f"New {form.child.model.__name__.lower()}"
     if row.row is not None:
         key = getattr(row.row, form.child.model.__primary_key__)
-        hidden = f'<input type="hidden" name="{prefix}key" value="{escape(str(key))}">'
+        if not form.inline.readonly:
+            hidden = (
+                f'<input type="hidden" name="{prefix}key" value="{escape(str(key))}">'
+            )
         label = form.child.title_for(site.principal, row.row)
     if row.can_delete:
         checked = " checked" if row.delete else ""
@@ -436,8 +450,9 @@ async def render_inlines(site: Site, forms: list[InlineForm]) -> Raw:
             for number, row in enumerate(sorted(form.rows, key=lambda r: r.index), 1)
         ]
         if form.more:
+            limit = form.inline.limit
             rows.append(
-                f'<p class="hn-help">Only the first {INLINE_ROWS} are shown here.</p>'
+                f'<p class="hn-help">Only the first {limit} are shown here.</p>'
             )
         if not rows:
             continue

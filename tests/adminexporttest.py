@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
@@ -37,6 +39,16 @@ OPEN = Access(auth=Open(), permissions=[])
         ("@SUM(A1:A2)", "'@SUM(A1:A2)"),
         ("\tcmd", "'\tcmd"),
         ("\rcmd", "'\rcmd"),
+        ("\ncmd", "'\ncmd"),
+        (" +SUM(A1)", "' +SUM(A1)"),
+        ("\n=1", "'\n=1"),
+        ("\t@x", "'\t@x"),
+        ("  \x00=1+1", "'  \x00=1+1"),
+        ("\u200b=1+1", "'\u200b=1+1"),
+        ("   hello", "   hello"),
+        ("hello\nworld", "hello\nworld"),
+        ("   ", "   "),
+        ("'=1+1", "'=1+1"),
         ("\uff1d1+1", "'\uff1d1+1"),
         ("\uff0bcmd", "'\uff0bcmd"),
         ("\uff0d1", "'\uff0d1"),
@@ -266,5 +278,54 @@ async def test_custom_page_stream_download_keeps_database_active(
             assert res.status == 200
             lines = res.raw.decode("utf-8").splitlines()
             assert lines == ["id,title", "1,'=one", "2,two"]
+    finally:
+        database.close()
+
+
+async def test_model_export_csv_escapes_leading_whitespace_and_control_formulas(
+    tmp_path: Path,
+) -> None:
+    class ExportItemAdmin(ModelAdmin[ExportItem]):
+        slug = "items"
+        columns = ("id", "title")
+        export = True
+
+    site = Admin(users=accounts(), secret=SECRET)
+    site.register(ExportItemAdmin)
+    url = f"sqlite://{tmp_path / 'model_export_ws.sqlite3'}"
+    database = await Database.connect(url, max_size=2)
+    await migrator.apply(database, migrations_path(), namespace="admin")
+    await database.aexecute(
+        "CREATE TABLE export_items ("
+        "id integer PRIMARY KEY, owner text NOT NULL, "
+        "title text NOT NULL, secret_token text NOT NULL, deleted_at text)"
+    )
+    app = Hinoki(include=[site], modules=[DatabaseModule(url, max_size=2)])
+    try:
+        async with ASGIClient(app) as client:
+            with use_database(database):
+                for idx, title in enumerate(
+                    (" +SUM(A1)", "\n=1", "\t@x", "   neutral"), start=1
+                ):
+                    await ExportItem.acreate(
+                        id=idx,
+                        owner="alice",
+                        title=title,
+                        secret_token="",
+                    )
+                headers = await login_with_grants(
+                    client, site, "alice", [("items", "view")]
+                )
+
+            res = await client.get("/admin/items/export.csv", headers=headers)
+            assert res.status == 200
+            rows = list(csv.reader(io.StringIO(res.raw.decode("utf-8"))))
+            assert rows == [
+                ["id", "title"],
+                ["1", "' +SUM(A1)"],
+                ["2", "'\n=1"],
+                ["3", "'\t@x"],
+                ["4", "   neutral"],
+            ]
     finally:
         database.close()

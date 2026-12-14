@@ -35,23 +35,44 @@ uv run mypy notes
 
 Hinoki separates three checks: a preserved handler signature for the type checker, statically known fields on explicitly annotated `Schema` classes, and registration-time validation of the route contract when `Hinoki` builds its routes.
 
-## ORM method signatures
+## ORM method signatures and mypy plugin
 
-Model construction and common instance operations are typed. The keyword arguments of the write methods (`acreate`, `aupdate`, `assign` and similar) and the plain `field=value` conditions of `filter`, `aget` and similar are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field:
+Model construction and common instance operations are typed. The keyword arguments of the write methods (`acreate`, `create`, `aupdate`, `update`, `assign`, `aupdate_from`, `update_from`, `from_schema`, `aupdate_within`) and the plain `field=value` conditions of filter methods (`filter`, `exclude`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `adelete`, `get`, `get_or_none`, `get_as`, `get_or_none_as`, `delete`) are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field.
+
+Enable the plugin in `pyproject.toml`:
 
 ```toml
 [tool.mypy]
 plugins = ["hinoki.mypy_plugin"]
 ```
 
-```python
-task = Task(title="Write docs")  # constructor fields and values are checked
-await task.asave()
-await Task.acreate(titel="x")  # with the plugin: Unexpected field "titel" for "Task"
-await Task.aget(title=3)  # with the plugin: incompatible type, expected "str"
+Or in `mypy.ini`:
+
+```ini
+[mypy]
+plugins = hinoki.mypy_plugin
 ```
 
-The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for `Any` and `object` values, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
+```python
+from hinoki.orm import Model, field, pk
+
+
+class Task(Model):
+    id: int = pk()
+    title: str = field(max_length=50)
+    done: bool = False
+
+
+async def example() -> None:
+    task = Task(title="Write docs")  # constructor fields and values are checked
+    await task.asave()
+    await Task.acreate(
+        titel="x"
+    )  # with the plugin: Unexpected field "titel" for "Task"
+    await Task.aget(title=3)  # with the plugin: incompatible type, expected "str"
+```
+
+The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for `Any` and `object` values, for unparameterized `type[Model]` helpers, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
 
 Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.
 

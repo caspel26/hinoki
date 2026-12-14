@@ -375,6 +375,7 @@ def select_crud_plan(
         (not maps_validation(resource, action), "crud_validation_errors"),
         (binding.route.input_errors is None, "input_errors"),
         (not binding.route.forbidden_query, "forbidden_query"),
+        (not any(p.lax for p in binding.params), "lax_query_parameter"),
         (
             binding.route.access is None or binding.route.access.user is None,
             "user_resolver",
@@ -560,6 +561,7 @@ def public_route_is_plain(
         and resource.pagination.envelope is None
         and not resource.pagination.cap_page_size
         and resource.pagination.max_number == pagination_module.MAX_NUMBER
+        and resource.pagination.on_overflow == "reject"
         and owner_is_plain(owner)
         and owner_scope_is_plain(resource)
         and scope_is_plain(resource)

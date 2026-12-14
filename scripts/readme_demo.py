@@ -6,14 +6,18 @@ Run from the repository root after ``uv sync --locked``, with port 8000 free::
         --with brotli==1.1.0 python scripts/readme_demo.py
 
 The script runs the real ``hinoki`` CLI in pseudo-terminals inside a throw-away
-directory and records one story: the interactive ``hinoki new blog`` (answered
-with key presses, down to its last question, "Create an app now?", and the name
-``posts``), ``hinoki check`` passing, ``hinoki dev`` serving the project on Kiso
-with its docs URL and ``curl`` creating a post through it. A terminal
-emulator (pyte) keeps the screen; every frame of the animation is that screen drawn
-with IBM Plex Mono from ``theme/static/fonts`` inside a drawn window, between
-title cards made from ``lockup-dark.svg``. Glyphs Plex Mono lacks (the ``◢◤``
-mark, box lines and corners, spinners) are drawn as shapes.
+directory and records one story in an editor window drawn after VS Code's
+layout: the interactive ``hinoki new blog`` (answered with key presses, down to
+its last question, "Create an app now?", and the name ``posts``) in the terminal
+panel; then ``api.py`` opens above the terminal, ``hinoki check`` flags its write
+route for missing ``atomic=True``, the editor marks the line the check reported,
+types the fix and saves it to disk, and ``hinoki check`` passes; last,
+``hinoki dev`` serves the project on Kiso and ``curl`` creates a draft through
+it. A terminal emulator (pyte) keeps the terminal's screen; every frame of the
+animation is that screen and the editor drawn with IBM Plex Mono from
+``theme/static/fonts``, between title cards made from ``lockup-dark.svg``.
+Glyphs Plex Mono lacks (the ``◢◤`` mark, box lines and corners, spinners) are
+drawn as shapes.
 
 The children run as in a colour terminal; ``hinoki new`` draws its banner as a
 branch of text, so nothing needs to be replaced on the screen.
@@ -26,15 +30,15 @@ message changes.
 
 There is no shell: the script draws the prompt and the typing, and carries out
 ``cd`` and the ``&`` that leaves ``hinoki dev`` serving (a shell's job notice is
-not drawn). It writes the posts app's files (access policy, model and
-endpoint) after ``hinoki new``, and plans and applies the migration of the posts
-table off screen,
+not drawn). It writes the posts app's files (access policies, model, schemas
+and endpoints, as the README shows them) after ``hinoki new``, and plans and
+applies the migration of the posts table off screen,
 because ``hinoki migrations`` prints the absolute path of the throw-away
 database.
 
 Frames are timed on a 1/30 s grid and written as an APNG, which keeps exact
 frame delays that a GIF's hundredths-of-a-second timing cannot represent.
-The picture is 1992x1280 (the layout is drawn at twice its design size, ``S``).
+The layout is drawn at twice its design size (``S``).
 A frame that does not change the picture is merged into the
 previous one, so the file holds only distinct frames.
 
@@ -81,30 +85,35 @@ ASSETS = ROOT / "assets" / "readme"
 FONTS = ROOT / "theme" / "static" / "fonts"
 MAX_BYTES = 12_000_000
 PORT = 8000
-DOCS = f"http://localhost:{PORT}/docs"
 
-COLS, ROWS = 100, 24
-S = 2  # pixels per design unit: the 996x640 layout drawn at 1992x1280 (HD)
+S = 2  # pixels per design unit: the layout is drawn at twice its design size
 CELL_W, CELL_H, FONT_SIZE = 9 * S, 22 * S, 15 * S
-BAR, INSET_X, INSET_Y = 36 * S, 18 * S, 14 * S  # title bar; padding in the window
-WIN_W = COLS * CELL_W + 2 * INSET_X
-WIN_H = BAR + ROWS * CELL_H + 2 * INSET_Y
+COLS = 92  # the terminal panel and the editor share the window's width
+ED_ROWS = 11  # code lines the editor shows
+TERM_ROWS = 12  # terminal rows under the editor
+BAR, ACT_W = 36 * S, 44 * S  # title bar; activity bar on the left
+TAB_H, CRUMB_H = 34 * S, 24 * S  # editor tabs; breadcrumbs under them
+EDITOR_H = TAB_H + CRUMB_H + ED_ROWS * CELL_H + 10 * S
+PANEL_H, STATUS_H = 32 * S, 24 * S  # the panel's tabs; the status bar
+INSET_X, INSET_Y = 16 * S, 8 * S  # padding around the terminal's cells
+# With no file open the terminal panel fills the editor area as well.
+FULL_ROWS = TERM_ROWS + EDITOR_H // CELL_H
+GUTTER = 6  # columns of line numbers before the code
+WIN_W = ACT_W + COLS * CELL_W + 2 * INSET_X
+WIN_H = BAR + EDITOR_H + PANEL_H + TERM_ROWS * CELL_H + 2 * INSET_Y + STATUS_H
 MARGIN_X, MARGIN_Y, RADIUS = 30 * S, 24 * S, 12 * S  # backdrop around the window
 WIDTH, HEIGHT = WIN_W + 2 * MARGIN_X, WIN_H + 2 * MARGIN_Y
-PAD_X = MARGIN_X + INSET_X
-PAD_Y = MARGIN_Y + BAR + INSET_Y
-TITLE = "hinoki \u2014 blog"
+PAD_X = MARGIN_X + ACT_W + INSET_X
 TAGLINE = "Typed Python APIs. Architecture rules you can run."
 SITE = "hinoki.caspel.dev"
-CARD_MS = 1600  # the title card before and after the session
 
 ENTER, DOWN = "\r", "\x1b[B"
 SGR_256 = 5  # 38;5;n selects an indexed colour, 38;2;r;g;b a true colour
 BRAILLE = range(0x2800, 0x2900)
 FPS = 30
 TICK = 1000 / FPS  # ms: one frame at 30 fps
-PACE = 1.3  # keystroke and pause scale: a little slower than the first recording
-INTRO_MS, OUTRO_MS = 1400, 700  # the title card that opens and closes the loop
+PACE = 1.0  # keystroke and pause scale
+INTRO_MS, OUTRO_MS = 1300, 1500  # the title card that opens and closes the loop
 FADE_MS = 200  # cross-fade between the title card and the terminal
 BLINK_MS = 500  # the cursor's on and off phases while the terminal waits
 OUTPUT_CAP_MS = 400  # longest pause kept between two outputs of a program
@@ -128,7 +137,39 @@ COLORS = {
     "comment": "#9d9ca9",
     "backdrop": "#17171c",
     "backdrop_glow": "#2a2734",
+    # The editor chrome, after VS Code's layout in Hinoki's colours.
+    "chrome": "#15111d",  # activity bar, tab strip
+    "icon": "#6f6a80",
+    "accent": "#b98cff",
+    "status": "#6b4bbf",
+    "status_fg": "#f4effc",
+    "gutter": "#5c5670",
+    "gutter_on": "#c9c2dc",
+    "line_on": "#231d30",
+    "error": "#ff7a8a",
+    "error_bg": "#3a1f2c",
+    "fixed": "#86cfb3",
+    "fixed_bg": "#1d3330",
 }
+# Syntax colours of the editor, from the terminal palette.
+SYNTAX = {
+    "str": "#86cfb3",
+    "deco": "#cdaefc",
+    "kw": "#b9a0e7",
+    "num": "#ffb38a",
+    "func": "#8fb8e0",
+    "type": "#e0bc7d",
+    "param": "#ffb38a",
+}
+TOKENS = re.compile(
+    r'(?P<str>"[^"]*")'
+    r"|(?P<deco>@[\w.]+)"
+    r"|(?P<kw>\b(?:from|import|async|def|return|await|class|None|True)\b)"
+    r"|(?P<num>\b\d+\b)"
+    r"|(?P<type>\b[A-Z]\w*\b)"
+    r"|(?P<func>(?<=def )\w+|\b\w+(?=\())"
+    r"|(?P<param>\b\w+(?==))"
+)
 LIGHTS = ("#ff5f57", "#febc2e", "#28c840")  # close, minimise, zoom
 # Named ANSI colours mapped to the dark values of ``hinoki.terminal.PALETTE``.
 ANSI = {
@@ -145,13 +186,14 @@ ANSI = {
 
 # Not ``journal``: systemd's JOURNAL_STREAM would read as an unknown setting.
 PROJECT, APP = "blog", "posts"
-ACCESS = '''"""Who may write posts."""
-
-from hinoki import Access, Caller
+# The posts app as the README writes it; ``api.py`` starts without
+# ``atomic=True`` on its write route, which the editor then adds.
+ACCESS = """from hinoki import Access, Caller
 from hinoki.auth import BearerAuth, Permission
 
 
 class PostPermission(Permission):
+    READ = "posts:read"
     WRITE = "posts:write"
 
 
@@ -159,66 +201,81 @@ class Tokens(BearerAuth[str]):
     async def resolve_token(self, token: str) -> Caller[str] | None:
         if token != "demo-token":
             return None
-        return Caller(id="ann", user="ann", permissions={PostPermission.WRITE})
+        return Caller(id="ann", user="ann", permissions=set(PostPermission))
 
 
-editors = Access(auth=Tokens(), permissions=[PostPermission.WRITE])
-'''
+readers = Access(auth=Tokens(), permissions=[PostPermission.READ])
+writers = Access(auth=Tokens(), permissions=[PostPermission.WRITE])
+"""
 
-MODEL = '''"""Models owned by this app."""
+MODEL = """from uuid import UUID, uuid4
 
-from uuid import UUID, uuid4
-
+from hinoki import db
 from hinoki.orm import Model, field, pk
 
 
+@db.table("posts")
 class Post(Model):
     id: UUID = pk(default_factory=uuid4)
-    title: str = field(max_length=80)
-    body: str = ""
-'''
+    title: str = field(max_length=80, index=True)
+    body: str = field(max_length=2000, default="")
+"""
 
-API = f"""from typing import Annotated
+SCHEMAS = """from typing import Annotated
+from uuid import UUID
 
-from hinoki import Field, RouteGroup, Schema
-from hinoki.schema import derive
-
-from {PROJECT}.apps.posts.access import editors
-from {PROJECT}.apps.posts.models import Post
+from hinoki import Field, Schema
 
 
 class PostIn(Schema):
     title: Annotated[str, Field(min_length=1, max_length=80)]
+    body: Annotated[str, Field(max_length=2000)] = ""
 
 
-@derive(Post)
-class PostOut(Schema): ...
+class PostOut(Schema):
+    id: UUID
+    title: str
+    body: str
 
 
-posts = RouteGroup(access=editors)
-
-
-@posts.post("/", status=201)
-async def create_post(data: PostIn) -> PostOut:
-    return PostOut.from_model(await Post.acreate(data))
+class PostStats(Schema):
+    total: int
 """
 
-ROUTES = f'''"""Routes of the posts app, mounted at /posts in {PROJECT}/routes.py."""
+API = f"""from hinoki import http
 
-from {PROJECT}.apps.posts.api import posts
+from {PROJECT}.apps.{APP}.access import readers, writers
+from {PROJECT}.apps.{APP}.models import Post
+from {PROJECT}.apps.{APP}.schemas import PostIn, PostOut, PostStats
 
-routes = [posts]
-'''
 
-PROJECT_ROUTES = f'''"""The project's route map."""
+@http.get("/stats", access=readers)
+async def stats() -> PostStats:
+    return PostStats(total=await Post.all().acount())
 
-from hinoki import Includable, Mount
+
+@http.post("/drafts", access=writers, status=201)
+async def create_draft(data: PostIn) -> PostOut:
+    return PostOut.from_model(await Post.acreate(data))
+"""
+API_LINES = tuple(API.splitlines())
+FIX_AFTER, FIX = "access=writers", ", atomic=True"  # typed in the editor
+FIX_LINE = next(n for n, line in enumerate(API_LINES, 1) if "/drafts" in line)
+
+ROUTES = f"""from hinoki import Includable
+
+from {PROJECT}.apps.{APP}.api import create_draft, stats
+
+routes: list[Includable] = [stats, create_draft]
+"""
+
+PROJECT_ROUTES = f"""from hinoki import Includable, Mount
 
 from {PROJECT}.api import health
 from {PROJECT}.apps.{APP}.routes import routes as posts_routes
 
 routes: list[Includable] = [health, Mount("/{APP}", posts_routes)]
-'''
+"""
 APP_DIR = f"{PROJECT}/apps/{APP}"
 TOKEN = "demo-token"  # noqa: S105 - accepted only by the throw-away app
 POST = '{"title":"Ship it"}'
@@ -259,6 +316,17 @@ class Scene:
         return (self.shown or shlex.join(self.argv)) + (" &" if self.until else "")
 
 
+@dataclass(frozen=True)
+class Editor:
+    """What the editor shows: ``api.py``, a caret while it has the focus and a
+    line marked after ``hinoki check`` named it."""
+
+    lines: tuple[str, ...]
+    caret: tuple[int, int] | None = None  # 1-based line, 0-based column
+    mark: tuple[int, str] | None = None  # line and "error" or "fixed"
+    dirty: bool = False  # typed but not saved
+
+
 @dataclass
 class Frame:
     rows: tuple[Row, ...]
@@ -270,6 +338,9 @@ class Frame:
     strip: tuple[Row, ...] = ()  # rows a smooth scroll moves through
     offset: int = 0  # pixels of ``strip`` scrolled past the top of the screen
     fade: tuple[Frame, Frame, float] | None = None  # from, to and how far
+    editor: Editor | None = (
+        None  # ``None``: no file open, the terminal fills the window
+    )
 
 
 @dataclass
@@ -319,10 +390,10 @@ def read_master(master: int) -> bytes | None:
         return None
 
 
-def spawn(argv: list[str], cwd: Path, env: dict[str, str]) -> Job:
+def spawn(argv: list[str], cwd: Path, env: dict[str, str], rows: int) -> Job:
     """Start ``argv`` in a fresh pty sized like the screen."""
     master, slave = os.openpty()
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, COLS, 0, 0))
     process = subprocess.Popen(
         argv,
         cwd=cwd,
@@ -357,8 +428,9 @@ class Session:
 
     def __init__(self, env: dict[str, str]) -> None:
         self.env = env
-        self.screen = DemoScreen(COLS, ROWS)
+        self.screen = DemoScreen(COLS, FULL_ROWS)
         self.stream = pyte.ByteStream(self.screen)
+        self.editor: Editor | None = None
         self.frames: list[Frame] = []
         self.rows: dict[Row, Row] = {}
         self.prompted = False
@@ -393,7 +465,7 @@ class Session:
 
     def snapshot(self) -> tuple[tuple[Row, ...], tuple[int, int] | None]:
         rows = []
-        for y in range(ROWS):
+        for y in range(self.screen.lines):
             line = self.screen.buffer[y]
             row = tuple(cell(line[x]) for x in range(COLS))
             rows.append(self.rows.setdefault(row, row))
@@ -403,11 +475,19 @@ class Session:
     def snap(self, duration: float, *, pinned: bool = False) -> None:
         rows, cursor = self.snapshot()
         last = self.frames[-1] if self.frames else None
-        if last and not last.card and last.rows == rows and last.cursor == cursor:
+        if (
+            last
+            and not last.card
+            and last.rows == rows
+            and last.cursor == cursor
+            and last.editor == self.editor
+        ):
             last.duration += duration
             last.pinned = last.pinned or pinned
             return
-        self.frames.append(Frame(rows, cursor, duration, pinned, group=self.group))
+        self.frames.append(
+            Frame(rows, cursor, duration, pinned, group=self.group, editor=self.editor)
+        )
 
     def card(self, duration: int) -> None:
         """Show the title card (drawn by the painter, not terminal output)."""
@@ -452,7 +532,7 @@ class Session:
     def run(self, scene: Scene, cwd: Path) -> None:
         """Type and run ``scene``; leave it running when it ends with ``&``."""
         self.type_line(scene.command)
-        job = spawn(scene.argv, cwd, self.env)
+        job = spawn(scene.argv, cwd, self.env, self.screen.lines)
         self.clock = time.monotonic()
         try:
             Pump(self, job, scene).run()
@@ -466,6 +546,44 @@ class Session:
             check_status(scene, job.process.returncode, self.text())
         self.prompt()
         self.hold(scene.hold_ms)
+
+    def open_editor(self, lines: tuple[str, ...]) -> None:
+        """Open ``lines`` in the editor: the terminal panel shrinks under it and
+        starts empty, as a new terminal would."""
+        self.screen = DemoScreen(COLS, TERM_ROWS)
+        self.stream = pyte.ByteStream(self.screen)
+        self.editor = Editor(lines)
+        self.prompted = False
+        self.group += 1
+        self.prompt()
+
+    def opened(self) -> Editor:
+        if self.editor is None:
+            raise DemoError("no file is open in the editor")
+        return self.editor
+
+    def show(self, duration: int, **changes: Any) -> None:
+        """Change what the editor shows and keep it for ``duration``."""
+        self.editor = replace(self.opened(), **changes)
+        self.group += 1
+        self.snap(duration, pinned=True)
+
+    def type_in_editor(self, line: int, after: str, text: str) -> None:
+        """Click after ``after`` on ``line`` and type ``text`` there."""
+        column = self.opened().lines[line - 1].index(after) + len(after)
+        self.show(round(500 * PACE), caret=(line, column))
+        for index, char in enumerate(text):
+            lines = list(self.opened().lines)
+            lines[line - 1] = lines[line - 1][:column] + char + lines[line - 1][column:]
+            column += 1
+            delay = max(keystroke(self.rng, text, index), round(TICK))
+            self.show(delay, lines=tuple(lines), caret=(line, column), dirty=True)
+
+    def save(self, path: Path) -> None:
+        """Write the editor's text to ``path``; the old diagnostic goes stale."""
+        path.write_text("\n".join(self.opened().lines) + "\n")
+        self.show(500, dirty=False, mark=None)
+        self.show(0, caret=None)
 
     def stop(self) -> None:
         """Stop the commands left running with ``&``."""
@@ -587,22 +705,22 @@ def child_env(hinoki: Path) -> dict[str, str]:
 
 def new_keys(session: Session) -> list[Key]:
     """Answers to ``hinoki new``: ``blog``, SQLite, no ``uv sync``, app ``posts``."""
-    typed = session.keys(PROJECT, 900)
+    typed = session.keys(PROJECT, 700)
     # The banner image arrives before the prompt reads keys: wait for the prompt.
     typed[0] = replace(typed[0], wait_for="Project name")
     return [
         *typed,
-        Key(ENTER, 400),  # name
-        Key(ENTER, 600),  # parent directory: .
-        Key(DOWN, 800),  # database: none -> sqlite
-        Key(ENTER, 450),
-        Key(ENTER, 700),  # server: kiso
-        *(Key(ENTER, 380) for _ in range(4)),  # agent files, mcp, skills, git
-        Key("n", 600),  # install: this checkout's hinoki is already on the PATH
+        Key(ENTER, 300),  # name
+        Key(ENTER, 350),  # parent directory: .
+        Key(DOWN, 500),  # database: none -> sqlite
+        Key(ENTER, 300),
+        Key(ENTER, 400),  # server: kiso
+        *(Key(ENTER, 220) for _ in range(4)),  # agent files, mcp, skills, git
+        Key("n", 400),  # install: this checkout's hinoki is already on the PATH
+        Key(ENTER, 250),
+        Key(ENTER, 550, wait_for="Create an app now?"),  # yes: the default
+        *replace_first(session.keys(APP, 500), wait_for="App name"),
         Key(ENTER, 350),
-        Key(ENTER, 800, wait_for="Create an app now?"),  # yes: the default
-        *replace_first(session.keys(APP, 700), wait_for="App name"),
-        Key(ENTER, 500),
     ]
 
 
@@ -616,6 +734,7 @@ def write_app(project: Path) -> None:
     package = project / APP_DIR
     (package / "access.py").write_text(ACCESS)
     (package / "models.py").write_text(MODEL)
+    (package / "schemas.py").write_text(SCHEMAS)
     (package / "api.py").write_text(API)
     (package / "routes.py").write_text(ROUTES)
     (project / PROJECT / "routes.py").write_text(PROJECT_ROUTES)
@@ -654,7 +773,7 @@ def refuse(session: Session, *texts: str) -> None:
 
 def create_project(session: Session, workdir: Path) -> Path:
     """``hinoki new blog`` with its app, then ``cd blog``."""
-    new = Scene(["hinoki", "new"], keys=new_keys(session), hold_ms=1800, timeout_s=600)
+    new = Scene(["hinoki", "new"], keys=new_keys(session), hold_ms=1100, timeout_s=600)
     session.run(new, workdir)
     project = workdir / PROJECT
     if not (project / "hinoki.toml").is_file():
@@ -665,60 +784,55 @@ def create_project(session: Session, workdir: Path) -> Path:
     return project
 
 
+def flagged_line(session: Session) -> int:
+    """The line of ``api.py`` that ``hinoki check`` reported."""
+    found = re.search(rf"{APP_DIR}/api\.py:(\d+)", session.text())
+    if found is None or int(found[1]) != FIX_LINE:
+        raise DemoError(f"hinoki check did not flag api.py:{FIX_LINE}")
+    return FIX_LINE
+
+
 def check_rules(session: Session, project: Path) -> None:
-    """Show ``hinoki check`` flagging missing ``atomic=True``, then passing."""
-    # From here to the request everything fits on one screen: no scrolling.
-    session.run(Scene(["clear"], hold_ms=200), project)
-    session.run(Scene(["hinoki", "check"], status=1, hold_ms=4200), project)
+    """Open ``api.py``; ``hinoki check`` flags the write route, the editor adds
+    ``atomic=True`` and saves, and ``hinoki check`` passes."""
+    session.open_editor(API_LINES)
+    session.hold(900)
+    session.run(Scene(["hinoki", "check"], status=1, hold_ms=700), project)
     expect(session, "HNK-TXN-001", "atomic=True", "1 violated")
-    fix_script = (
-        f"from pathlib import Path; p = Path('{APP_DIR}/api.py'); "
-        "p.write_text(p.read_text().replace("
-        "'access=editors)', 'access=editors, atomic=True)'))"
-    )
-    shown_fix = (
-        f"sed -i 's/access=editors)/access=editors, atomic=True)/' {APP_DIR}/api.py"
-    )
-    session.run(
-        Scene(["python3", "-c", fix_script], shown=shown_fix, hold_ms=900),
-        project,
-    )
-    session.run(Scene(["hinoki", "check"], status=0, hold_ms=2000), project)
+    line = flagged_line(session)
+    session.show(1300, mark=(line, "error"))
+    session.type_in_editor(line, FIX_AFTER, FIX)
+    session.save(project / APP_DIR / "api.py")
+    session.run(Scene(["hinoki", "check"], status=0, hold_ms=300), project)
     expect(session, "0 violated")
+    session.show(1000, mark=(line, "fixed"))
+    session.show(0, mark=None)
 
 
 def serve(session: Session, project: Path) -> None:
-    """Create the posts table, serve the project on Kiso and create a post."""
+    """Create the posts table, serve the project on Kiso and create a draft."""
     offscreen(["hinoki", "migrations", "plan", APP], project, session.env)
     offscreen(["hinoki", "migrations", "apply"], project, session.env)
     # The worker imports the app after the banner: wait until it is quiet.
-    dev = Scene(["hinoki", "dev"], hold_ms=700, until="listening on", settle_s=2.5)
+    dev = Scene(["hinoki", "dev"], hold_ms=500, until="listening on", settle_s=2.5)
     session.run(dev, project)
     refuse(session, "Traceback", "WARNING")
     expect(session, f"docs: http://127.0.0.1:{PORT}/docs")
     curl = Scene(
         [
             "curl",
-            "-s",
-            f"localhost:{PORT}/{APP}",
-            "-H",
-            f"authorization: Bearer {TOKEN}",
+            f"localhost:{PORT}/{APP}/drafts",
+            "--oauth2-bearer",
+            TOKEN,
             "--json",
             POST,
         ],
-        hold_ms=2600,
+        hold_ms=3200,
         settle_s=0.8,  # the server logs the request just after curl exits
     )
     session.run(curl, project)
     expect(session, '"title":"Ship it"', " 201 ")
     refuse(session, "Traceback")
-    docs = Scene(
-        ["curl", "-so", "/dev/null", "-w", "%{http_code} %{url}\\n", DOCS],
-        hold_ms=2400,
-        settle_s=0.8,
-    )
-    session.run(docs, project)
-    expect(session, f"200 {DOCS}")
 
 
 def record(workdir: Path, env: dict[str, str]) -> list[Frame]:
@@ -736,7 +850,9 @@ def record(workdir: Path, env: dict[str, str]) -> list[Frame]:
 
 
 def changed_rows(before: Frame, after: Frame) -> set[int]:
-    return {y for y in range(ROWS) if before.rows[y] is not after.rows[y]}
+    if len(before.rows) != len(after.rows):
+        return set(range(len(after.rows)))
+    return {y for y, row in enumerate(after.rows) if before.rows[y] is not row}
 
 
 def single_row(frames: list[Frame], index: int) -> int | None:
@@ -790,7 +906,7 @@ def blank(row: Row) -> bool:
 def matches(before: Frame, after: Frame, k: int) -> bool:
     """Whether ``after`` is ``before`` scrolled up by ``k`` lines (its last line,
     which the program may still have been writing, aside)."""
-    overlap = range(ROWS - 1 - k)
+    overlap = range(len(after.rows) - 1 - k)
     if all(blank(after.rows[i]) for i in overlap):
         return False
     return all(after.rows[i] is before.rows[i + k] for i in overlap)
@@ -798,10 +914,13 @@ def matches(before: Frame, after: Frame, k: int) -> bool:
 
 def scrolled(before: Frame, after: Frame) -> int:
     """How many lines the screen scrolled from ``before`` to ``after``."""
-    at_bottom = before.cursor is not None and before.cursor[1] == ROWS - 1
-    if before.card or not (at_bottom or not blank(before.rows[-1])):
+    rows = len(after.rows)
+    if before.card or len(before.rows) != rows:
         return 0
-    return next((k for k in range(1, ROWS - 1) if matches(before, after, k)), 0)
+    at_bottom = before.cursor is not None and before.cursor[1] == rows - 1
+    if not (at_bottom or not blank(before.rows[-1])):
+        return 0
+    return next((k for k in range(1, rows - 1) if matches(before, after, k)), 0)
 
 
 def bursts(frames: list[Frame]) -> Iterator[tuple[Frame | None, list[Frame]]]:
@@ -820,7 +939,7 @@ def scroll_strip(before: Frame, burst: list[Frame]) -> tuple[tuple[Row, ...], in
     for frame in burst:
         top += scrolled(previous, frame)
         strip.extend(frame.rows[len(strip) - top :])
-        strip[top : top + ROWS] = frame.rows
+        strip[top : top + len(frame.rows)] = frame.rows
         previous = frame
     return tuple(strip), top
 
@@ -902,7 +1021,13 @@ def blink(frames: list[Frame]) -> list[Frame]:
     """Blink the cursor while the screen waits, as a terminal does."""
     out: list[Frame] = []
     for frame in frames:
-        if frame.cursor is None or frame.strip or frame.duration < 1.5 * BLINK_MS:
+        focused = frame.editor is None or frame.editor.caret is None
+        if (
+            frame.cursor is None
+            or not focused
+            or frame.strip
+            or frame.duration < 1.5 * BLINK_MS
+        ):
             out.append(frame)
             continue
         left, shown = frame.duration, True
@@ -919,7 +1044,7 @@ def fades(frames: list[Frame]) -> list[Frame]:
     out: list[Frame] = [frames[0]]
     steps = round(FADE_MS / TICK)
     for before, after in pairwise(frames):
-        if before.card != after.card:
+        if before.card != after.card or opened(before) != opened(after):
             out.extend(
                 replace(
                     after, duration=TICK, fade=(before, after, ease_in_out(i / steps))
@@ -930,9 +1055,14 @@ def fades(frames: list[Frame]) -> list[Frame]:
     return out
 
 
+def opened(frame: Frame) -> bool:
+    """Whether the frame shows the editor above the terminal."""
+    return frame.editor is not None and not frame.card
+
+
 def same(one: Frame, two: Frame) -> bool:
     """Whether two frames draw the same picture."""
-    keys = ("rows", "cursor", "card", "strip", "offset", "fade")
+    keys = ("rows", "cursor", "card", "strip", "offset", "fade", "editor")
     return all(getattr(one, key) == getattr(two, key) for key in keys)
 
 
@@ -1047,8 +1177,70 @@ def lockup(scratch: Path, *, width: int = 0, height: int = 0) -> Image.Image:
     return Image.open(out).convert("RGBA")
 
 
+def term_top(*, split: bool) -> int:
+    """The top of the terminal's first row, under the editor when one is open."""
+    return MARGIN_Y + BAR + (EDITOR_H if split else 0) + PANEL_H + INSET_Y
+
+
+def highlight(line: str) -> Iterator[tuple[int, str, str]]:
+    """``line`` cut into runs: start column, text and colour."""
+    column = 0
+    for found in TOKENS.finditer(line):
+        if found.start() > column:
+            yield column, line[column : found.start()], COLORS["fg"]
+        yield found.start(), found[0], SYNTAX[found.lastgroup or ""]
+        column = found.end()
+    if column < len(line):
+        yield column, line[column:], COLORS["fg"]
+
+
+def squiggle(draw: ImageDraw.ImageDraw, left: int, right: int, y: int) -> None:
+    """A wavy underline, as an editor marks a diagnostic."""
+    step = 2 * S
+    points = [
+        (x, y + (S if (x - left) // step % 2 else -S))
+        for x in range(left, right + 1, step)
+    ]
+    draw.line(points, fill=COLORS["error"], width=S)
+
+
+ICONS: dict[str, list[tuple[str, list[tuple[int, int]]]]] = {
+    "files": [
+        ("box", [(-6, -8), (4, 6)]),
+        ("lines", [(-2, -11), (8, -11), (8, 3)]),
+    ],
+    "search": [("ring", [(-7, -8), (3, 2)]), ("lines", [(1, 0), (8, 7)])],
+    "branch": [
+        ("ring", [(-7, -10), (-3, -6)]),
+        ("ring", [(-7, 6), (-3, 10)]),
+        ("ring", [(3, -6), (7, -2)]),
+        ("lines", [(-5, -6), (-5, 6)]),
+        ("lines", [(5, -2), (5, 0), (-5, 4)]),
+    ],
+    "blocks": [
+        ("box", [(-8, -2), (-1, 5)]),
+        ("box", [(1, -2), (8, 5)]),
+        ("box", [(-8, 7), (-1, 14)]),
+        ("box", [(2, -12), (9, -5)]),
+    ],
+}
+
+
+def icon(draw: ImageDraw.ImageDraw, name: str, cx: int, cy: int, color: str) -> None:
+    """An activity bar icon, drawn with thin lines."""
+    for pen, points in ICONS[name]:
+        xy = [(cx + x * S, cy + y * S) for x, y in points]
+        if pen == "box":
+            draw.rectangle(xy, outline=color, width=S + S // 2)
+        elif pen == "ring":
+            draw.ellipse(xy, outline=color, width=S + S // 2)
+        else:
+            draw.line(xy, fill=color, width=S + S // 2, joint="curve")
+
+
 class Painter:
-    """Draws frames: the window on its backdrop, then the cell grid in IBM Plex Mono."""
+    """Draws frames: an editor window on its backdrop, after VS Code's layout,
+    with ``api.py`` above and the terminal's cell grid below in IBM Plex Mono."""
 
     def __init__(self, scratch: Path) -> None:
         regular = plex("ibm-plex-mono-latin-400.woff2", scratch)
@@ -1057,33 +1249,43 @@ class Painter:
         self.bold = ImageFont.truetype(bold, FONT_SIZE)
         sans = plex("plex-sans-latin-wght.woff2", scratch)
         self.sans = ImageFont.truetype(sans, 13 * S)
+        self.small = ImageFont.truetype(sans, 11 * S)
         self.tagline = ImageFont.truetype(sans, 17 * S)
         self.cmap = set(TTFont(FONTS / "ibm-plex-mono-latin-400.woff2").getBestCmap())
         ascent, descent = self.regular.getmetrics()
         self.offset = (CELL_H - ascent - descent) // 2
         self.fallbacks: dict[str, ImageFont.FreeTypeFont] = {}
-        self.lockup = lockup(scratch, width=360 * S)
-        self.base = self.window(lockup(scratch, height=14 * S))
+        self.lockup = lockup(scratch, width=340 * S)
+        mark = lockup(scratch, height=14 * S)
+        self.bases = {split: self.window(mark, split=split) for split in (False, True)}
         self.strips: dict[tuple[Row, ...], Image.Image] = {}
 
     def render(self, frame: Frame) -> Image.Image:
         if frame.fade is not None:
             before, after, amount = frame.fade
             return Image.blend(self.render(before), self.render(after), amount)
-        image = self.base.copy()
+        split = opened(frame)
+        image = self.bases[split].copy()
         draw = ImageDraw.Draw(image)
         if frame.card:
             self.title_card(image, draw)
             return image
+        if frame.editor is not None:
+            self.editor(draw, frame.editor)
+        self.status(draw, frame.editor)
+        top = term_top(split=split)
         if frame.strip:
-            top = frame.offset
             strip = self.strip(frame.strip)
-            image.paste(
-                strip.crop((0, top, strip.width, top + ROWS * CELL_H)), (PAD_X, PAD_Y)
+            box = (
+                0,
+                frame.offset,
+                strip.width,
+                frame.offset + len(frame.rows) * CELL_H,
             )
+            image.paste(strip.crop(box), (PAD_X, top))
             return image
         for y, row in enumerate(frame.rows):
-            self.row(draw, (PAD_X, PAD_Y + y * CELL_H), row)
+            self.row(draw, (PAD_X, top + y * CELL_H), row)
         if frame.cursor is not None:
             self.cursor(draw, frame, *frame.cursor)
         return image
@@ -1099,8 +1301,8 @@ class Painter:
             self.strips = {rows: image}
         return self.strips[rows]
 
-    def window(self, mark: Image.Image) -> Image.Image:
-        """The backdrop, the shadow and the empty window, drawn once."""
+    def window(self, mark: Image.Image, *, split: bool) -> Image.Image:
+        """The backdrop, the shadow and the window's fixed chrome, drawn once."""
         image = backdrop()
         box = (MARGIN_X, MARGIN_Y, MARGIN_X + WIN_W - 1, MARGIN_Y + WIN_H - 1)
         shadow = Image.new("RGBA", image.size, (0, 0, 0, 0))
@@ -1108,32 +1310,37 @@ class Painter:
         ImageDraw.Draw(shadow).rounded_rectangle(drop, RADIUS, fill=(0, 0, 0, 150))
         image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10 * S)))
         draw = ImageDraw.Draw(image)
-        draw.rounded_rectangle(
-            box, RADIUS, fill=COLORS["bg"], outline=COLORS["border"], width=S
-        )
-        bar = (box[0], box[1], box[2], box[1] + BAR)
-        draw.rounded_rectangle(
-            bar,
-            RADIUS,
-            fill=COLORS["bar"],
-            outline=COLORS["border"],
-            width=S,
-            corners=(True, True, False, False),
-        )
-        draw.line((box[0], bar[3], box[2], bar[3]), fill=COLORS["border"], width=S)
-        self.title_bar(image, draw, mark)
+        draw.rounded_rectangle(box, RADIUS, fill=COLORS["bg"])
+        self.title_bar(image, draw, box, mark, split=split)
+        self.activity_bar(draw, box)
+        if split:
+            self.tabs(draw, box)
+        self.panel(draw, box, split=split)
+        draw.rounded_rectangle(box, RADIUS, outline=COLORS["border"], width=S)
         return image.convert("RGB")
 
     def title_bar(
-        self, image: Image.Image, draw: ImageDraw.ImageDraw, mark: Image.Image
+        self,
+        image: Image.Image,
+        draw: ImageDraw.ImageDraw,
+        box: tuple[int, int, int, int],
+        mark: Image.Image,
+        *,
+        split: bool,
     ) -> None:
+        bar = (box[0], box[1], box[2], box[1] + BAR)
+        draw.rounded_rectangle(
+            bar, RADIUS, fill=COLORS["bar"], corners=(True, True, False, False)
+        )
+        draw.line((box[0], bar[3], box[2], bar[3]), fill=COLORS["border"], width=S)
         middle = MARGIN_Y + BAR // 2
         for index, color in enumerate(LIGHTS):
             x = MARGIN_X + (20 + 20 * index) * S
             image.alpha_composite(light(color), (x - 6 * S, middle - 6 * S))
+        title = f"api.py \u2014 {PROJECT}" if split else PROJECT
         draw.text(
             (WIDTH / 2, middle),
-            TITLE,
+            title,
             font=self.sans,
             fill=COLORS["title"],
             anchor="mm",
@@ -1143,11 +1350,180 @@ class Painter:
         left = MARGIN_X + WIN_W - 16 * S - faint.width
         image.alpha_composite(faint, (left, middle - faint.height // 2))
 
+    def activity_bar(
+        self, draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int]
+    ) -> None:
+        """The column of view icons on the left; the explorer is selected."""
+        top, bottom = box[1] + BAR + S, box[3] - STATUS_H
+        right = box[0] + ACT_W
+        draw.rectangle((box[0] + S, top, right, bottom), fill=COLORS["chrome"])
+        draw.line((right, top, right, bottom), fill=COLORS["border"], width=S)
+        centre = box[0] + ACT_W // 2
+        for index, name in enumerate(ICONS):
+            cy = top + (26 + 44 * index) * S
+            color = COLORS["fg"] if index == 0 else COLORS["icon"]
+            icon(draw, name, centre, cy, color)
+        draw.rectangle(
+            (box[0] + S, top + 12 * S, box[0] + 3 * S, top + 40 * S),
+            fill=COLORS["accent"],
+        )
+
+    def tabs(self, draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int]) -> None:
+        """The tab strip with ``api.py`` open, and its breadcrumbs."""
+        left, top = box[0] + ACT_W + S, box[1] + BAR + S
+        draw.rectangle((left, top, box[2] - S, top + TAB_H), fill=COLORS["chrome"])
+        tab = (left, top, left + 150 * S, top + TAB_H)
+        draw.rectangle(tab, fill=COLORS["bg"])
+        draw.line((tab[0], top, tab[2], top), fill=COLORS["accent"], width=2 * S)
+        draw.line((tab[2], top, tab[2], tab[3]), fill=COLORS["border"], width=S)
+        middle = top + TAB_H // 2
+        x = left + 16 * S
+        draw.polygon(
+            [
+                (x, middle - 5 * S),
+                (x + 5 * S, middle),
+                (x, middle + 5 * S),
+                (x - 5 * S, middle),
+            ],
+            fill=SYNTAX["func"],
+        )
+        draw.text(
+            (x + 12 * S, middle),
+            "api.py",
+            font=self.sans,
+            fill=COLORS["fg"],
+            anchor="lm",
+        )
+        crumbs = " \u203a ".join((*APP_DIR.split("/"), "api.py", "create_draft"))
+        draw.text(
+            (PAD_X, top + TAB_H + CRUMB_H // 2),
+            crumbs,
+            font=self.small,
+            fill=COLORS["title"],
+            anchor="lm",
+        )
+
+    def panel(
+        self, draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], *, split: bool
+    ) -> None:
+        """The panel's tabs, with the terminal selected."""
+        top = box[1] + BAR + (EDITOR_H if split else 0)
+        if split:
+            draw.line(
+                (box[0] + ACT_W, top, box[2], top), fill=COLORS["border"], width=S
+            )
+        middle, x = top + PANEL_H // 2, PAD_X
+        for name in ("PROBLEMS", "OUTPUT", "DEBUG CONSOLE", "TERMINAL"):
+            on = name == "TERMINAL"
+            draw.text(
+                (x, middle),
+                name,
+                font=self.small,
+                fill=COLORS["fg"] if on else COLORS["icon"],
+                anchor="lm",
+            )
+            width = round(draw.textlength(name, font=self.small))
+            if on:
+                y = top + PANEL_H - 6 * S
+                draw.line((x, y, x + width, y), fill=COLORS["accent"], width=S)
+            x += width + 22 * S
+
+    def status(self, draw: ImageDraw.ImageDraw, editor: Editor | None) -> None:
+        """The status bar: the project on the left, the caret's place on the right."""
+        left, right = MARGIN_X, MARGIN_X + WIN_W - 1
+        bottom = MARGIN_Y + WIN_H - 1
+        bar = (left, bottom - STATUS_H, right, bottom)
+        draw.rounded_rectangle(
+            bar, RADIUS, fill=COLORS["status"], corners=(False, False, True, True)
+        )
+        middle = bar[1] + STATUS_H // 2
+        draw.text(
+            (left + 14 * S, middle),
+            PROJECT,
+            font=self.small,
+            fill=COLORS["status_fg"],
+            anchor="lm",
+        )
+        items = ["UTF-8", "Python"]
+        if editor is not None:
+            items.insert(0, "Spaces: 4")
+        if editor is not None and editor.caret is not None:
+            line, column = editor.caret
+            items.insert(0, f"Ln {line}, Col {column + 1}")
+        draw.text(
+            (right - 14 * S, middle),
+            "     ".join(items),
+            font=self.small,
+            fill=COLORS["status_fg"],
+            anchor="rm",
+        )
+
+    def editor(self, draw: ImageDraw.ImageDraw, editor: Editor) -> None:
+        """The code, scrolled so its last line shows, with the caret and the mark."""
+        if editor.dirty:
+            self.dirty_dot(draw)
+        first = max(1, len(editor.lines) - ED_ROWS + 1)
+        top = MARGIN_Y + BAR + TAB_H + CRUMB_H + 2 * S
+        for index in range(ED_ROWS):
+            number = first + index
+            if number > len(editor.lines):
+                break
+            self.code_line(draw, editor, number, top + index * CELL_H)
+
+    def dirty_dot(self, draw: ImageDraw.ImageDraw) -> None:
+        """The tab's unsaved-changes dot."""
+        x = MARGIN_X + ACT_W + 134 * S
+        y = MARGIN_Y + BAR + S + TAB_H // 2
+        r = 4 * S
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=COLORS["fg"])
+
+    def code_line(
+        self, draw: ImageDraw.ImageDraw, editor: Editor, number: int, y: int
+    ) -> None:
+        text = editor.lines[number - 1]
+        kind = editor.mark[1] if editor.mark and editor.mark[0] == number else ""
+        caret = editor.caret if editor.caret and editor.caret[0] == number else None
+        back = {"error": "error_bg", "fixed": "fixed_bg"}.get(kind)
+        if back is None and caret is not None:
+            back = "line_on"
+        if back is not None:
+            span = (MARGIN_X + ACT_W + S, y, MARGIN_X + WIN_W - 2 * S, y + CELL_H - 1)
+            draw.rectangle(span, fill=COLORS[back])
+        gutter = COLORS[kind] if kind else COLORS["gutter_on" if back else "gutter"]
+        draw.text(
+            (PAD_X + (GUTTER - 2) * CELL_W, y + self.offset),
+            str(number),
+            font=self.regular,
+            fill=gutter,
+            anchor="ra",
+        )
+        code = PAD_X + GUTTER * CELL_W
+        for column, run, color in highlight(text):
+            draw.text(
+                (code + column * CELL_W, y + self.offset),
+                run,
+                font=self.regular,
+                fill=color,
+            )
+        if kind == "error":
+            start = len(text) - len(text.lstrip())
+            squiggle(
+                draw,
+                code + start * CELL_W,
+                code + len(text) * CELL_W,
+                y + CELL_H - 4 * S,
+            )
+        if caret is not None:
+            x = code + caret[1] * CELL_W
+            draw.rectangle(
+                (x, y + 3 * S, x + S, y + CELL_H - 4 * S), fill=COLORS["accent"]
+            )
+
     def title_card(self, image: Image.Image, draw: ImageDraw.ImageDraw) -> None:
-        """The lockup, the tagline and the site, centred where the terminal is;
+        """The lockup, the tagline and the site, centred in the empty window;
         the same card opens and closes the loop."""
-        centre_x = MARGIN_X + WIN_W // 2
-        centre_y = PAD_Y + ROWS * CELL_H // 2 - 30 * S
+        centre_x = MARGIN_X + ACT_W + (WIN_W - ACT_W) // 2
+        centre_y = MARGIN_Y + BAR + (WIN_H - BAR - STATUS_H) // 2 - 36 * S
         logo = self.lockup
         image.paste(
             logo, (centre_x - logo.width // 2, centre_y - logo.height // 2), logo
@@ -1167,6 +1543,7 @@ class Painter:
             fill=COLORS["prompt"],
             anchor="mm",
         )
+        self.status(draw, None)
 
     def row(
         self,
@@ -1210,13 +1587,16 @@ class Painter:
         return self.fallbacks[char]
 
     def cursor(self, draw: ImageDraw.ImageDraw, frame: Frame, x: int, y: int) -> None:
-        if not (0 <= x < COLS and 0 <= y < ROWS):
+        """A block cursor; hollow while the editor has the focus."""
+        if not (0 <= x < COLS and 0 <= y < len(frame.rows)):
             return
-        left, top = PAD_X + x * CELL_W, PAD_Y + y * CELL_H
-        draw.rectangle(
-            (left, top + 2 * S, left + CELL_W - 1, top + CELL_H - 3 * S),
-            fill=COLORS["cursor"],
-        )
+        left = PAD_X + x * CELL_W
+        top = term_top(split=opened(frame)) + y * CELL_H
+        box = (left, top + 2 * S, left + CELL_W - 1, top + CELL_H - 3 * S)
+        if frame.editor is not None and frame.editor.caret is not None:
+            draw.rectangle(box, outline=COLORS["cursor"], width=S)
+            return
+        draw.rectangle(box, fill=COLORS["cursor"])
         self.glyph(draw, (left, top), frame.rows[y][x], COLORS["bg"])
 
 

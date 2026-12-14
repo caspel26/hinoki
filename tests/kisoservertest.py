@@ -2716,6 +2716,11 @@ async def scoped_gone() -> dict[str, str]:
     raise NotFound
 
 
+@http.get("/scoped/bad")
+async def scoped_bad() -> http.Response:
+    return http.Response(400, '{"error":"bad_input"}', content_type="application/json")
+
+
 SCOPED_SECURITY = SecuritySettings(
     excluded_headers=(SecurityHeader.REFERRER_POLICY,),
     status_exclusions=(400, 404),
@@ -2731,6 +2736,7 @@ def scoped_app(security: SecuritySettings | None = SCOPED_SECURITY) -> Hinoki:
         settings=settings,
         include=[
             scoped_plain,
+            scoped_bad,
             Mount(
                 "/embed",
                 scoped_embedded,
@@ -2796,5 +2802,61 @@ async def test_a_disallowed_host_keeps_every_header_by_default() -> None:
             asgi = await client.request("GET", "/scoped/plain", headers={"host": host})
             assert native.status == asgi.status == status
             assert policy_names(native.headers) == policy_names(asgi.headers) == every
+    finally:
+        await worker.stop()
+
+
+async def test_host_refusal_excluded_headers_scopes_only_disallowed_host() -> None:
+    security = SecuritySettings(
+        host_refusal_excluded_headers=(SecurityHeader.X_FRAME_OPTIONS,)
+    )
+    app = scoped_app(security=security)
+    client = Client(app.asgi())
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    port = await worker.start()
+    every = {"x-frame-options", "referrer-policy", "x-content-type-options"}
+    no_frame = {"referrer-policy", "x-content-type-options"}
+    cases = [
+        ("GET", "/scoped/plain", "evil", 400, no_frame),
+        ("HEAD", "/scoped/plain", "evil", 400, no_frame),
+        ("GET", "/scoped/bad", "t", 400, every),
+        ("GET", "/scoped/plain", "t", 200, every),
+    ]
+    try:
+        for method, path, host, status, expected in cases:
+            native = await fetch(port, method, path, host=host)
+            asgi = await client.request(method, path, headers={"host": host})
+            assert native.status == asgi.status == status, (method, path, host)
+            assert policy_names(native.headers) == expected, (method, path, host)
+            assert policy_names(asgi.headers) == expected, (method, path, host)
+    finally:
+        await worker.stop()
+
+
+async def test_host_refusal_excluded_headers_beats_status_and_global_exclusions() -> (
+    None
+):
+    security = SecuritySettings(
+        excluded_headers=(SecurityHeader.REFERRER_POLICY,),
+        status_exclusions=(400,),
+        status_excluded_headers=(SecurityHeader.REFERRER_POLICY,),
+        host_refusal_excluded_headers=(SecurityHeader.X_FRAME_OPTIONS,),
+    )
+    app = scoped_app(security=security)
+    client = Client(app.asgi())
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    port = await worker.start()
+    no_frame = {"referrer-policy", "x-content-type-options"}
+    no_referrer = {"x-frame-options", "x-content-type-options"}
+    try:
+        for path, host, expected in (
+            ("/scoped/plain", "evil", no_frame),
+            ("/scoped/bad", "t", no_referrer),
+        ):
+            native = await fetch(port, "GET", path, host=host)
+            asgi = await client.request("GET", path, headers={"host": host})
+            assert native.status == asgi.status == 400
+            assert policy_names(native.headers) == expected
+            assert policy_names(asgi.headers) == expected
     finally:
         await worker.stop()

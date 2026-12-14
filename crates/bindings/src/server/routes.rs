@@ -1179,7 +1179,14 @@ impl Core {
                 own.push((k, v));
             }
         }
-        self.policy_reply(asked, status, own, body)
+        let override_policy = (early == Early::DisallowedHost)
+            .then(|| {
+                self.host_refusal_policies
+                    .as_ref()
+                    .map(|pair| pair[usize::from(asked.https)].as_ref())
+            })
+            .flatten();
+        self.policy_reply_with(asked, status, own, body, override_policy)
     }
 
     fn policy_reply(
@@ -1189,11 +1196,23 @@ impl Core {
         own: Vec<Header>,
         body: Vec<u8>,
     ) -> Result<Reply, String> {
+        self.policy_reply_with(asked, status, own, body, None)
+    }
+
+    fn policy_reply_with(
+        &self,
+        asked: &Asked,
+        status: u16,
+        own: Vec<Header>,
+        body: Vec<u8>,
+        override_policy: Option<&super::core::RequestPolicy>,
+    ) -> Result<Reply, String> {
         if asked.id_ignored {
             self.ignored_ids.fetch_add(1, Ordering::Relaxed);
         }
         let cors = self.cors_headers(asked);
-        let policy = self.request_policy(asked.action, asked.https).at(status);
+        let policy = override_policy
+            .unwrap_or_else(|| self.request_policy(asked.action, asked.https).at(status));
         let headers = final_headers(
             own,
             &policy.native_policy,

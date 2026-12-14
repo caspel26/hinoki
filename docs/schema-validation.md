@@ -155,7 +155,7 @@ A number is never read as text, and a value that does not convert (`5.5` for an 
 Notes:
 
 * Laxness is a property of the schema, not of the app: a schema is a contract shared by the docs, MCP and the admin. The base class is the per-project switch. Nested schemas keep their own config, and the OpenAPI schema of a lax class carries `x-hinoki-coerce: lax`.
-* A plain scalar parameter (`limit: int`) stays strict; use `Query[LaxQuery]` for loose query input.
+* A plain scalar parameter (`limit: int`) stays strict; use `Query[LaxQuery]`, or [`query_coerce=Coerce.LAX`](endpoints.md#read-loose-query-parameters) on the action, its group or the application, for loose query input.
 * A lax schema does not take the one-pass JSON body reader or the GIL-free validator: `Schema.validate_json` returns `None` and the ordinary decode and validate run, with the coercion pass in front. `Schema(...)` stays strict, since lax is for input only. A generated `crud(...)` whose `read`, `create` or `update` schema is lax leaves the native plan with the reason `lax_schema`.
 * A value of a `UUID`, `datetime` or `int` field inside a union is not coerced.
 

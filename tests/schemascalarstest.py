@@ -126,7 +126,7 @@ def test_the_new_types_register_as_their_own_kinds() -> None:
             "min_length 5 exceeds the maximum 4",
         ),
         (Annotated[Decimal, Field(ge=Decimal(1), le=0.5)], "le must be an int"),
-        (Annotated[int, Field(ge=Decimal(1))], "ge must be a number"),
+        (Annotated[int, Field(ge=Decimal("1.5"))], "ge must be a number"),
     ],
 )
 def test_unsupported_constraints_fail_at_class_creation(

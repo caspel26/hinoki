@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from hinoki import core
 from hinoki.errors import ErrorDetail, ValidationError
@@ -14,8 +14,10 @@ MIN_SECRET = 32  # bytes; the Rust codec enforces the same floor
 MAX_LOOSE = 64  # characters; a longer value is never converted
 DEFAULT_PAGE_SIZE = 20
 MAX_NUMBER = 1_000_000_000  # the largest page number accepted
+MAX_SQL_OFFSET = (1 << 63) - 1  # signed 64-bit SQL OFFSET ceiling
 MAX_DIGITS = 18
 DEFAULT_MAX_PAGE_SIZE = 100
+OverflowAction = Literal["reject", "clamp"]
 
 
 class _LooseInteger(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
@@ -56,6 +58,13 @@ def check_bool(name: str, value: object) -> None:
         raise TypeError(f"{name} must be a bool")
 
 
+def check_overflow(value: object) -> None:
+    if not isinstance(value, str):
+        raise TypeError("on_overflow must be 'reject' or 'clamp'")
+    if value not in {"reject", "clamp"}:
+        raise ValueError("on_overflow must be 'reject' or 'clamp'")
+
+
 def check_positive_int(name: str, value: object, *, upper: int = MAX_NUMBER) -> None:
     if type(value) is not int:
         raise TypeError(f"{name} must be an int")
@@ -84,6 +93,7 @@ class PageParams:
     page: int
     page_size: int
     stable: bool = True
+    overflow: bool = False
 
     @property
     def offset(self) -> int:
@@ -99,6 +109,9 @@ class PageNumberPagination:
     A size given here always wins; pass ``max_page_size=MAX_NUMBER`` to lift
     the size ceiling to the engine's integer limit (1 000 000 000).
     ``max_number`` bounds ``page`` (defaults to ``MAX_NUMBER``).
+    ``on_overflow="clamp"`` clamps ``page_size`` above ``max_page_size`` to
+    ``max_page_size`` and answers an empty ``200`` page when ``page`` exceeds
+    ``max_number`` without sending an overflowing offset to the database.
     ``stable=False`` leaves the queryset's ``ORDER BY`` as-is instead of
     appending the primary key as a tie-breaker. ``coerce=Coerce.LAX`` also
     reads the integers a lax ``Schema`` reads, such as ``" 2 "`` and ``"+2"``.
@@ -111,11 +124,13 @@ class PageNumberPagination:
     coerce: Coerce = Coerce.STRICT
     stable: bool = True
     max_number: int = MAX_NUMBER
+    on_overflow: OverflowAction = "reject"
     names: ClassVar[tuple[str, ...]] = ("page", "page_size")
 
     def __post_init__(self) -> None:
         check_coerce(self.coerce)
         check_bool("stable", self.stable)
+        check_overflow(self.on_overflow)
         check_positive_int("max_number", self.max_number)
         if self.page_size is not None:
             check_positive_int("page_size", self.page_size)
@@ -159,14 +174,16 @@ class PageNumberPagination:
             coerce=self.coerce,
             stable=self.stable,
             max_number=self.max_number,
+            on_overflow=self.on_overflow,
         )
 
     def parse(self, query: dict[str, list[str]]) -> PageParams:
         """Read and validate the query; every problem is reported at once."""
         default_size, upper = self.sizes()
-        parse_upper = MAX_NUMBER if self.cap_page_size else upper
+        clamp = self.on_overflow == "clamp"
+        parse_upper = MAX_NUMBER if self.cap_page_size and not clamp else upper
         query = read_query(query, self.names, self.coerce)
-        if self.max_number == MAX_NUMBER:
+        if not clamp and self.max_number == MAX_NUMBER:
             page, size, errors = core.parse_page_params(
                 query, default_size, parse_upper
             )
@@ -181,15 +198,26 @@ class PageNumberPagination:
                         for err in errors
                     ]
                 )
+            overflow = False
         else:
             details: list[ErrorDetail] = []
-            page = self.number(query, "page", 1, self.max_number, details)
-            size = self.number(query, "page_size", default_size, parse_upper, details)
+            page, overflow = _parse_bounded(
+                query, "page", 1, self.max_number, details, minimum=1, clamp=clamp
+            )
+            size, _ = _parse_bounded(
+                query,
+                "page_size",
+                default_size,
+                parse_upper,
+                details,
+                minimum=1,
+                clamp=clamp,
+            )
             if details:
                 raise ValidationError(details)
-        if self.cap_page_size and size > upper:
+        if (self.cap_page_size or clamp) and size > upper:
             size = upper
-        return PageParams(page, size, stable=self.stable)
+        return PageParams(page, size, stable=self.stable, overflow=overflow)
 
     @staticmethod
     def number(
@@ -373,6 +401,7 @@ class OffsetParams:
     limit: int
     offset: int
     stable: bool = True
+    overflow: bool = False
 
     @property
     def page_size(self) -> int:
@@ -422,7 +451,10 @@ class LimitOffsetPagination:
 
     Pass ``max_limit=MAX_NUMBER`` to lift the limit ceiling to the engine's
     integer limit (1 000 000 000). ``max_number`` bounds ``offset`` (defaults
-    to ``MAX_NUMBER``). ``stable=False`` preserves the queryset's ``ORDER BY``
+    to ``MAX_NUMBER``). ``on_overflow="clamp"`` clamps ``limit`` above
+    ``max_limit`` to ``max_limit`` and answers an empty ``200`` page when
+    ``offset`` exceeds ``max_number`` without sending an overflowing offset to
+    the database. ``stable=False`` preserves the queryset's ``ORDER BY``
     without appending a primary-key tie-breaker. ``coerce=Coerce.LAX`` as in
     ``PageNumberPagination``.
     """
@@ -434,11 +466,13 @@ class LimitOffsetPagination:
     coerce: Coerce = Coerce.STRICT
     stable: bool = True
     max_number: int = MAX_NUMBER
+    on_overflow: OverflowAction = "reject"
     names: ClassVar[tuple[str, ...]] = ("limit", "offset")
 
     def __post_init__(self) -> None:
         check_coerce(self.coerce)
         check_bool("stable", self.stable)
+        check_overflow(self.on_overflow)
         check_positive_int("max_number", self.max_number)
         if self.limit is not None:
             check_positive_int("limit", self.limit)
@@ -472,22 +506,26 @@ class LimitOffsetPagination:
             coerce=self.coerce,
             stable=self.stable,
             max_number=self.max_number,
+            on_overflow=self.on_overflow,
         )
 
     def parse(self, query: dict[str, list[str]]) -> OffsetParams:
         default_size, upper = self.sizes()
         errors: list[ErrorDetail] = []
-        limit_upper = MAX_NUMBER if self.cap_limit else upper
+        clamp = self.on_overflow == "clamp"
+        limit_upper = MAX_NUMBER if self.cap_limit and not clamp else upper
         query = read_query(query, self.names, self.coerce)
-        limit = PageNumberPagination.number(
-            query, "limit", default_size, limit_upper, errors
+        limit, _ = _parse_bounded(
+            query, "limit", default_size, limit_upper, errors, minimum=1, clamp=clamp
         )
-        offset = _non_negative_number(query, "offset", 0, self.max_number, errors)
+        offset, overflow = _parse_bounded(
+            query, "offset", 0, self.max_number, errors, minimum=0, clamp=clamp
+        )
         if errors:
             raise ValidationError(errors)
-        if self.cap_limit and limit > upper:
+        if (self.cap_limit or clamp) and limit > upper:
             limit = upper
-        return OffsetParams(limit, offset, stable=self.stable)
+        return OffsetParams(limit, offset, stable=self.stable, overflow=overflow)
 
 
 def _is_negative_int(raw: str) -> bool:
@@ -500,6 +538,81 @@ def _is_negative_int(raw: str) -> bool:
     )
 
 
+def _wrong_arity_problem(
+    name: str, count: int, minimum: int, upper: int
+) -> ErrorDetail:
+    expected = (
+        "expected a positive integer"
+        if minimum == 1
+        else "expected a non-negative integer"
+    )
+    code, msg = (
+        ("duplicate", "given more than once") if count > 1 else ("type", expected)
+    )
+    return query_problem(name, code, msg, minimum=minimum, upper=upper)
+
+
+def _parse_bounded_raw(
+    raw: str,
+    name: str,
+    default: int,
+    upper: int,
+    errors: list[ErrorDetail],
+    *,
+    minimum: int,
+    clamp: bool,
+) -> tuple[int, bool]:
+    digits = raw.isascii() and raw.isdigit()
+    short = digits and len(raw) <= MAX_DIGITS
+    if _is_negative_int(raw) or (short and int(raw) < minimum):
+        errors.append(
+            query_problem(
+                name, "ge", f"must be at least {minimum}", minimum=minimum, upper=upper
+            )
+        )
+        return default, False
+    if not digits:
+        expected = (
+            "expected a positive integer"
+            if minimum == 1
+            else "expected a non-negative integer"
+        )
+        errors.append(
+            query_problem(name, "type", expected, minimum=minimum, upper=upper)
+        )
+        return default, False
+    if not short or int(raw) > upper:
+        if not clamp:
+            errors.append(
+                query_problem(
+                    name, "le", f"must be at most {upper}", minimum=minimum, upper=upper
+                )
+            )
+        return (upper, True) if clamp else (default, False)
+    return int(raw), False
+
+
+def _parse_bounded(
+    query: dict[str, list[str]],
+    name: str,
+    default: int,
+    upper: int,
+    errors: list[ErrorDetail],
+    *,
+    minimum: int,
+    clamp: bool,
+) -> tuple[int, bool]:
+    values = query.get(name)
+    if values is None:
+        return default, False
+    if len(values) != 1:
+        errors.append(_wrong_arity_problem(name, len(values), minimum, upper))
+        return default, False
+    return _parse_bounded_raw(
+        values[0], name, default, upper, errors, minimum=minimum, clamp=clamp
+    )
+
+
 def _non_negative_number(
     query: dict[str, list[str]],
     name: str,
@@ -507,39 +620,10 @@ def _non_negative_number(
     upper: int,
     errors: list[ErrorDetail],
 ) -> int:
-    values = query.get(name)
-    if values is None:
-        return default
-    if len(values) != 1:
-        code, msg = (
-            ("duplicate", "given more than once")
-            if len(values) > 1
-            else ("type", "expected a non-negative integer")
-        )
-        errors.append(query_problem(name, code, msg, minimum=0, upper=upper))
-        return default
-    raw = values[0]
-    digits = raw.isascii() and raw.isdigit()
-    short = digits and len(raw) <= MAX_DIGITS
-    if _is_negative_int(raw):
-        errors.append(
-            query_problem(name, "ge", "must be at least 0", minimum=0, upper=upper)
-        )
-    elif not digits:
-        errors.append(
-            query_problem(
-                name, "type", "expected a non-negative integer", minimum=0, upper=upper
-            )
-        )
-    elif not short or int(raw) > upper:
-        errors.append(
-            query_problem(
-                name, "le", f"must be at most {upper}", minimum=0, upper=upper
-            )
-        )
-    else:
-        return int(raw)
-    return default
+    value, _ = _parse_bounded(
+        query, name, default, upper, errors, minimum=0, clamp=False
+    )
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -560,6 +644,8 @@ class Page[T]:
     @classmethod
     def of(cls, rows: Sequence[T], params: PageParams) -> Page[T]:
         """Slice an in-memory sequence. Pages past the end are empty."""
+        if params.overflow:
+            return cls([], params.page, params.page_size, len(rows))
         window = rows[params.offset : params.offset + params.page_size]
         return cls(list(window), params.page, params.page_size, len(rows))
 

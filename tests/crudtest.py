@@ -806,6 +806,37 @@ def test_a_required_column_is_not_covered_by_an_optional_create_field() -> None:
         resource.check()
 
 
+def test_missing_primary_key_default_explains_key_options() -> None:
+    class Entry(Model, table="dx_entries"):
+        id: int = field(primary_key=True)
+        title: str
+
+    class EntryIn(Schema):
+        title: str
+
+    class EntryOut(Schema):
+        id: int
+        title: str
+
+    with pytest.raises(RegistrationError) as exc_info:
+        Hinoki(
+            include=[
+                crud(
+                    Entry,
+                    path="/entries",
+                    read=EntryOut,
+                    create=EntryIn,
+                    access=writer,
+                )
+            ]
+        )
+
+    message = str(exc_info.value)
+    assert "no way to set required columns ['id']" in message
+    assert "uuid_pk()" in message
+    assert "pk(default_factory=...)" in message
+
+
 def test_a_caller_without_an_owner_value_may_change_nothing() -> None:
     resource = _CrudConfig(
         model=Memo, read=MemoOut, owner="owner", identity_key=lambda _: None

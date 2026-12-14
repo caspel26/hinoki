@@ -25,8 +25,9 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 from weakref import WeakValueDictionary
 
 from hinoki.core import UniqueViolation, encode_json
@@ -268,11 +269,14 @@ class APIError(Exception):
     message: str = "Internal server error."
     commit: bool = False
     details_schema: ClassVar[type[Schema] | None] = None
+    datetime_utc: ClassVar[Literal["+00:00", "Z"] | None] = None
+    datetime_precision: ClassVar[Literal["us", "ms"] | None] = None
     _detail_items: tuple[Schema, ...] | None = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         checked_details_schema(cls.details_schema)
+        checked_datetime_wire(cls.datetime_utc, cls.datetime_precision)
 
     def __init__(
         self,
@@ -280,7 +284,14 @@ class APIError(Exception):
         *,
         code: str | None = None,
         status: int | None = None,
-        details: Schema | Sequence[Schema] | list[dict[str, Any]] | None = None,
+        details: (
+            Schema
+            | Sequence[Schema]
+            | list[Any]
+            | tuple[Any, ...]
+            | Mapping[str, Any]
+            | None
+        ) = None,
         headers: dict[str, str] | None = None,
         commit: bool | None = None,
     ) -> None:
@@ -292,8 +303,8 @@ class APIError(Exception):
         self.message = message or type(self).message
         self.status = status or type(self).status
         self.code = code or type(self).code
-        self.details: list[dict[str, Any]] | None = normalized_details(
-            type(self).details_schema, details
+        self.details: list[Any] | tuple[Any, ...] | Mapping[str, Any] | None = (
+            normalized_details(type(self).details_schema, details)
         )
         self._detail_items: tuple[Schema, ...] | None = _detail_items(
             type(self).details_schema, details
@@ -307,6 +318,21 @@ def _detail_items(
     if schema is None or details is None:
         return None
     return tuple(_items(details))
+
+
+def checked_datetime_wire(datetime_utc: object, datetime_precision: object) -> None:
+    """``ValueError`` unless ``datetime_utc`` and ``datetime_precision`` are
+    ``None`` or a supported wire mode."""
+    if datetime_utc is not None and datetime_utc not in ("+00:00", "Z"):
+        raise ValueError(
+            f"datetime_utc must be one of ('+00:00', 'Z'), got {datetime_utc!r}"
+        )
+    if datetime_precision is not None and datetime_precision not in ("us", "ms"):
+        msg = (
+            "datetime_precision must be one of ('us', 'ms'), "
+            f"got {datetime_precision!r}"
+        )
+        raise ValueError(msg)
 
 
 def checked_details_schema(schema: object) -> None:
@@ -333,7 +359,7 @@ def is_schema_instance(value: object) -> bool:
 
 def normalized_details(
     schema: type[Schema] | None, details: Any
-) -> list[dict[str, Any]] | None:
+) -> list[Any] | tuple[Any, ...] | Mapping[str, Any] | None:
     """The ``details`` an ``APIError`` carries. Without a ``details_schema`` they
     are taken as given. With one, ``None``, an instance or a list or tuple of
     instances of exactly that schema are accepted and dumped; anything else is a
@@ -349,7 +375,7 @@ def normalized_details(
                 "details holds a Schema instance, but this error class has no "
                 "details_schema: set one, or pass plain dicts"
             )
-        return cast("list[dict[str, Any]]", details)
+        return cast("list[Any] | tuple[Any, ...] | Mapping[str, Any]", details)
     items = _items(details)
     if any(type(item) is not schema for item in items):
         raise TypeError(
@@ -795,6 +821,12 @@ def _define(
         "message": spec.message,
         "commit": commit,
         **({} if spec.details is None else {"details_schema": spec.details}),
+        **({} if spec.datetime_utc is None else {"datetime_utc": spec.datetime_utc}),
+        **(
+            {}
+            if spec.datetime_precision is None
+            else {"datetime_precision": spec.datetime_precision}
+        ),
         "__module__": module,
         "_defined_error_key": key,
     }
@@ -810,7 +842,7 @@ def _define(
     return created
 
 
-def define(
+def define(  # noqa: PLR0913 - one keyword per documented option
     name: str,
     *,
     code: str,
@@ -819,6 +851,8 @@ def define(
     base: type[APIError] = APIError,
     commit: bool = False,
     details: type[Schema] | None = None,
+    datetime_utc: Literal["+00:00", "Z"] | None = None,
+    datetime_precision: Literal["us", "ms"] | None = None,
 ) -> type[APIError]:
     """A catalogue entry in one call: ``NotFound = errors.define("IdpNotFound",
     code="011_001", status=404, message="...")``. The result is an ordinary
@@ -827,7 +861,14 @@ def define(
     it, and the class is attributed to the module that calls ``define``.
     ``details=`` is the ``Schema`` of one item of the error's ``details``."""
     module = sys._getframe(1).f_globals.get("__name__", __name__)
-    spec = ErrorSpec(code=code, status=status, message=message, details=details)
+    spec = ErrorSpec(
+        code=code,
+        status=status,
+        message=message,
+        details=details,
+        datetime_utc=datetime_utc,
+        datetime_precision=datetime_precision,
+    )
     return _define(name, spec, base=base, commit=commit, module=module)
 
 
@@ -848,6 +889,8 @@ class ErrorSpec:
     details: type[Schema] | None = None
     base: type[APIError] | None = None
     name: str | None = None
+    datetime_utc: Literal["+00:00", "Z"] | None = None
+    datetime_precision: Literal["us", "ms"] | None = None
 
 
 ErrorRow = ErrorSpec | tuple[int, str] | str
@@ -1005,6 +1048,85 @@ def define_many(
 INPUT_SOURCES = ("path", "query", "body")
 
 
+class ValidationType(StrEnum):
+    """The stable ``type`` of a request validation problem: Hinoki's own codes,
+    the ones ``ErrorDetail.code`` carries. A code a custom validator raises
+    itself is not a member and reaches an ``input_errors`` answer as plain text.
+    """
+
+    REQUIRED = "required"
+    TYPE = "type"
+    NULL = "null"
+    NUL = "nul"
+    FINITE = "finite"
+    UUID = "uuid"
+    DATETIME = "datetime"
+    DATE = "date"
+    TIME = "time"
+    TIME_TZ = "time_tz"
+    DURATION = "duration"
+    DECIMAL = "decimal"
+    BYTES = "bytes"
+    PATH = "path"
+    IPV4 = "ipv4"
+    IPV6 = "ipv6"
+    IPV4_NETWORK = "ipv4network"
+    IPV6_NETWORK = "ipv6network"
+    ONE_OF = "one_of"
+    PATTERN = "pattern"
+    MIN_LENGTH = "min_length"
+    MAX_LENGTH = "max_length"
+    GE = "ge"
+    LE = "le"
+    GT = "gt"
+    LT = "lt"
+    MULTIPLE_OF = "multiple_of"
+    UNION = "union"
+    DISCRIMINATOR_UNKNOWN = "discriminator_unknown"
+    DISCRIMINATOR_REQUIRED = "discriminator_required"
+    DISCRIMINATOR_TYPE = "discriminator_type"
+    KEY_MIN_LENGTH = "key_min_length"
+    KEY_MAX_LENGTH = "key_max_length"
+    KEY_PATTERN = "key_pattern"
+    DUPLICATE = "duplicate"
+    DUPLICATE_FIELD = "duplicate_field"
+    EXTRA_FORBIDDEN = "extra_forbidden"
+    UNKNOWN = "unknown"
+    DEPTH = "depth"
+    TOO_DEEP = "too_deep"
+    INVALID_INPUT = "invalid_input"
+
+
+VALIDATION_TYPES = {member.value: member for member in ValidationType}
+
+
+@dataclass(frozen=True, slots=True)
+class InputProblem:
+    """One request validation problem, as an ``input_errors`` answer sees it.
+
+    ``source`` is ``"path"``, ``"query"`` or ``"body"`` (``None`` when it
+    cannot be told), ``loc`` the source, parameter and path
+    (``("body", "payload", "name")``), ``field`` the last name in ``loc``,
+    ``path`` the dotted path of the default ``details`` (``"payload.name"``),
+    ``type`` a ``ValidationType`` (a custom validator's own code as text),
+    ``msg`` Hinoki's message and ``ctx`` the bound broken (``{"max_length":
+    5}``) or ``None``. ``detail`` is the ``ErrorDetail`` behind it. None of them
+    holds the rejected input.
+    """
+
+    source: str | None
+    loc: tuple[str | int, ...]
+    field: str
+    path: str
+    type: ValidationType | str
+    msg: str
+    ctx: Mapping[str, object] | None
+    detail: ErrorDetail
+
+
+type InputAnswer = Callable[[tuple[InputProblem, ...]], APIError | None]
+
+
 @dataclass(frozen=True, slots=True)
 class InputErrors:
     """How an action answers request input that fails validation, per source.
@@ -1022,16 +1144,33 @@ class InputErrors:
             status, code, message = 400, "bad_payload", "Invalid payload."
 
         @http.post("/items", input_errors=errors.InputErrors(body=BadPayload))
+
+    ``answer`` is a plain (not ``async``) function that receives every problem
+    of the request at once as ``InputProblem`` objects and returns the
+    ``APIError`` to answer with (4xx, not committing), or ``None`` to leave the
+    failure to the classes above. ``declares`` lists the classes it may return,
+    for the OpenAPI document and ``strict_errors``. ``input_errors=answer`` is
+    short for ``InputErrors(answer=answer)``.
     """
 
     body: type[APIError] | None = None
     query: type[APIError] | None = None
     path: type[APIError] | None = None
     default: type[APIError] | None = None
+    answer: InputAnswer | None = field(default=None, kw_only=True)
+    declares: Sequence[type[APIError]] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         for name in (*INPUT_SOURCES, "default"):
             checked_input_error(name, getattr(self, name))
+        checked_answer_function(self.answer)
+        if isinstance(self.declares, (str, bytes)) or not isinstance(
+            self.declares, Iterable
+        ):
+            raise TypeError("InputErrors(declares=...) takes a list of classes")
+        object.__setattr__(self, "declares", tuple(self.declares))
+        for cls in self.declares:
+            checked_input_error("declares", cls)
 
     def answer_for(self, source: str | None) -> type[APIError] | None:
         """The class that answers a failure of ``source`` (``None``: unknown)."""
@@ -1040,9 +1179,43 @@ class InputErrors:
 
     @property
     def classes(self) -> tuple[type[APIError], ...]:
-        """The distinct classes, in field order."""
+        """The distinct classes, declared ones first, then in field order."""
         found = (getattr(self, n) for n in (*INPUT_SOURCES, "default"))
-        return tuple(dict.fromkeys(c for c in found if c is not None))
+        named = (*self.declares, *found)
+        return tuple(dict.fromkeys(c for c in named if c is not None))
+
+
+def checked_answer_function(answer: object) -> None:
+    """``TypeError`` unless ``answer`` is ``None`` or a plain callable."""
+    if answer is None:
+        return
+    if not callable(answer):
+        raise TypeError(f"InputErrors(answer=...) takes a function, got {answer!r}")
+    if inspect.iscoroutinefunction(answer):
+        raise TypeError("InputErrors(answer=...) must be a plain function, not async")
+
+
+def checked_input_answer(answer: object) -> APIError | None:
+    """What an ``InputErrors.answer`` returned, if it can answer a request."""
+    if answer is None:
+        return None
+    if inspect.isawaitable(answer):
+        close = getattr(answer, "close", None)
+        if callable(close):
+            close()
+        raise TypeError("InputErrors(answer=...) returned an awaitable")
+    if not isinstance(answer, APIError):
+        raise TypeError(
+            f"InputErrors(answer=...) returned {type(answer).__name__}, "
+            "not an APIError or None"
+        )
+    status = answer.status
+    client_errors = range(HTTPStatus.BAD_REQUEST, HTTPStatus.INTERNAL_SERVER_ERROR)
+    if isinstance(status, bool) or status not in client_errors or answer.commit:
+        raise TypeError(
+            "InputErrors(answer=...) must return a 4xx APIError that does not commit"
+        )
+    return answer
 
 
 def checked_input_error(name: str, cls: object) -> None:
@@ -1381,3 +1554,11 @@ class ErrorRegistry:
         except Exception:
             return None
         return result if isinstance(result, APIError) else None
+
+
+# Re-exported at module end to avoid a circular import with hinoki.dberrors.
+from hinoki.dberrors import CheckConflict as CheckConflict  # noqa: E402, PLC0414
+from hinoki.dberrors import DbErrors as DbErrors  # noqa: E402, PLC0414
+from hinoki.dberrors import ForeignKeyConflict as ForeignKeyConflict  # noqa: E402, PLC0414
+from hinoki.dberrors import NotNullConflict as NotNullConflict  # noqa: E402, PLC0414
+from hinoki.dberrors import on_duplicate as on_duplicate  # noqa: E402, PLC0414

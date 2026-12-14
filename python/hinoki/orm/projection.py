@@ -505,6 +505,8 @@ def _is_plain_schema(schema: type[Schema]) -> bool:
         and type(schema.__normalizers__) is tuple
         and not schema.__normalizers__
         and not schema.__computed_specs__
+        and schema.__schema_config__.datetime_utc is None
+        and schema.__schema_config__.datetime_precision is None
         and inspect.getattr_static(schema, "__post_init__", None) is None
         and inspect.getattr_static(schema, "__new__")
         is inspect.getattr_static(object, "__new__")
@@ -534,6 +536,7 @@ def _scalar_field_ok(
         and field_type.enum_class is None
         and model_type.enum_class is None
         and not field_type.info.constraints()
+        and not field_type.info.wire_options()
         and not field_type.allows_unset
         and field_type.item is None
         and field_type.schema is None

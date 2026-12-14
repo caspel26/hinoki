@@ -78,6 +78,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `docs` | `redoc_url` | `None` | ReDoc route; requires `openapi_url` |
 | `docs` | `llms_url` | `None` | llms.txt route; does not need `openapi_url` |
 | `docs` | `openapi_version` | `3.2` | `3.2` or `3.1`: the document's `openapi` version; `Hinoki(openapi_version=...)` overrides it. See [the document version](openapi.md#the-document-version) |
+| `docs` | `brand` | empty | Branding of the OpenAPI document, Swagger UI and ReDoc: `title`, `logo`, `logo_background`, `favicon`, `accent_color`, `font_family`, `css`, `footer`, `description_markdown`, `contact.{name,url,email}`, `license.{name,identifier,url}`; `Hinoki(docs_brand=...)` overrides it, `None` disables it. See [brand the document and the viewers](openapi.md#brand) |
 | `server` | `server` | `kiso` | `granian` or `kiso`; `--server` overrides it. See [Kiso server](kiso.md) |
 | `server` | `interface` | `asgi` | `asgi` or `wsgi`: what `hinoki serve` calls (a Hinoki application or a WSGI callable); `--interface` overrides it. See [WSGI](serving.md#wsgi) |
 | `pagination` | `page_size` | `20` | Page size an action's `PageNumberPagination()` leaves out; `1` to `max_page_size`. See [Pagination](pagination.md) |
@@ -140,6 +141,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `security` | `excluded_headers` | `()` | `settings.SecurityHeader` names (`x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`) every answer leaves out unless a `Mount` or a status rule says otherwise ([exclusions](web-security.md#security-header-exclusions)) |
 | `security` | `status_exclusions` | `()` | Statuses (`100` to `599`) whose answers leave out `status_excluded_headers` instead, before routing too (`400 disallowed_host`, unmatched `404`) |
 | `security` | `status_excluded_headers` | `()` | The `settings.SecurityHeader` names left out of the `status_exclusions` answers; needs `status_exclusions` |
+| `security` | `host_refusal_excluded_headers` | `()` | The `settings.SecurityHeader` names left out of `400 disallowed_host` refusals only, leaving valid action `400` answers untouched; takes precedence over `status_exclusions` and `excluded_headers` |
 | (top level) | `timezone` | `UTC` | IANA timezone name used by `app.now()` |
 | (top level) | `debug` | `false` | Adds exception details to `500` answers; development only |
 | (top level) | `allowed_hosts` | `*` | Host names, `.domain` or `*`; other `Host` values receive `400` (except on [`check_host=False`](web-security.md#check_host) actions); `*` with `debug` off refuses to start an app that includes the admin or a WebSocket route; with `debug` on, such an app accepts loopback hosts only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) |

@@ -19,6 +19,8 @@ from hinoki.api import API
 from hinoki.cache import CacheModule
 from hinoki.core import Router
 from hinoki.db import DatabaseModule
+from hinoki.dberrors import DbErrors, check_db_errors
+from hinoki.docsui import brand as docs_brand_checks
 from hinoki.docsui import check_llms_url
 from hinoki.docsui import pages as docs_pages
 from hinoki.errors import (
@@ -26,6 +28,7 @@ from hinoki.errors import (
     ErrorFormatter,
     ErrorRegistrar,
     ErrorRegistry,
+    InputAnswer,
     InputErrors,
     RegistrationError,
 )
@@ -56,6 +59,7 @@ from hinoki.project import ProjectError, ProjectManifest, manifest_declaring
 from hinoki.renderers import DEFAULT_RENDERERS, Renderer, check_renderers
 from hinoki.routing import (
     ASSET_ATTR,
+    KEEP_TRAILING_SLASH_ATTR,
     Found,
     Includable,
     MethodNotAllowed,
@@ -64,6 +68,8 @@ from hinoki.routing import (
     RouteGroup,
     check_flag,
     check_input_errors,
+    check_query_coerce,
+    declared_at,
     refuse_static_overlap,
     refuse_tail_paths,
     route_of,
@@ -80,17 +86,20 @@ from hinoki.runtime.binding import (
 from hinoki.runtime.config import RuntimeConfig
 from hinoki.runtime.lifespan import Hook
 from hinoki.runtime.session import blocking_session
+from hinoki.schemaconfig import Coerce
 from hinoki.settings import (
     AdminSettings,
     AppSettings,
     CacheSettings,
     DatabaseSettings,
+    DocsBrand,
     DocsSettings,
     EmailSettings,
     ResponseSettings,
     SecurityHeader,
     Settings,
 )
+from hinoki.tagmeta import TagMetadata, check_tag_metadata
 from hinoki.ui.components import load_components
 from hinoki.ui.page import PageRenderer
 from hinoki.ui.templates import TemplateError, Templates, TemplatesDirectory
@@ -227,9 +236,15 @@ class Hinoki:
     ``waivers`` names the owner's waiver file applied to the startup rules; it
     must exist. Without it, ``hinoki-rules.toml`` at the project root is used.
 
-    ``input_errors`` (an ``errors.InputErrors``) answers request validation
-    failures of every route that states none itself, in its class or group, or
-    in a ``Mount``.
+    ``input_errors`` (an ``errors.InputErrors``, or a function as its
+    ``answer``) answers request validation failures of every route that states
+    none itself, in its class or group, or in a ``Mount``. ``query_coerce``
+    (``Coerce.LAX``) reads the bare scalar query parameters of every route that
+    states none itself, in its class or group, the way a lax ``Schema`` would.
+
+    ``tags`` lists ``TagMetadata`` that the OpenAPI document writes, in this
+    order, as its top-level ``tags``; a duplicate or invalid declaration stops
+    the application at startup.
     """
 
     def __init__(
@@ -252,6 +267,8 @@ class Hinoki:
         redoc_url: str | Unset | None = UNSET,
         llms_url: str | Unset | None = UNSET,
         openapi_version: Literal["3.1", "3.2"] | None = None,
+        docs_brand: DocsBrand | Unset | None = UNSET,
+        tags: Sequence[TagMetadata] = (),
         rules: RuleSet | None = None,
         enforce_rules: bool = True,
         waivers: str | Path | None = None,
@@ -262,7 +279,9 @@ class Hinoki:
         error_contract: ErrorContract | None = None,
         profile: Profile | None = None,
         implicit_head: bool = True,
-        input_errors: InputErrors | None = None,
+        input_errors: InputErrors | InputAnswer | None = None,
+        db_errors: DbErrors | None = None,
+        query_coerce: Coerce | None = None,
     ) -> None:
         caller = sys._getframe(1)
         # Where this application is built: hinoki.toml's ``components`` modules
@@ -300,6 +319,12 @@ class Hinoki:
         # What request validation failures answer where no action, class,
         # group or ``Mount`` states it; ``None`` keeps ``422 validation_error``.
         self.input_errors = check_input_errors(input_errors)
+        # How database constraint failures answer where no action, class,
+        # group or ``Mount`` states it; ``None`` leaves defaults unchanged.
+        self.db_errors = check_db_errors(db_errors)
+        # How bare scalar query parameters read where no action, class or group
+        # states it; ``None`` keeps them strict.
+        self.query_coerce = check_query_coerce(query_coerce)
         self._configure_runtime(built_in, runtime)
         self._configure_docs(
             docs,
@@ -310,7 +335,9 @@ class Hinoki:
             redoc_url,
             llms_url=llms_url,
             openapi_version=openapi_version,
+            docs_brand=docs_brand,
         )
+        self.tag_metadata = check_tag_metadata(tags)
         self._configure_policy(built_in, rules, enforce_rules, parsers, renderers)
         # An explicit waiver file wins over the project's ``hinoki-rules.toml``.
         self.waiver_file: Path | None = None if waivers is None else Path(waivers)
@@ -469,6 +496,7 @@ class Hinoki:
         *,
         llms_url: str | Unset | None,
         openapi_version: str | None,
+        docs_brand: DocsBrand | Unset | None,
     ) -> None:
         self.title = title if title is not None else docs.title
         self.version = version if version is not None else docs.version
@@ -492,6 +520,10 @@ class Hinoki:
         self.llms_url = docs.llms_url if isinstance(llms_url, Unset) else llms_url
         docs_pages(openapi_url, docs_url, redoc_url)  # fail early on a bad combination
         check_llms_url(self.llms_url, openapi_url, docs_url, redoc_url)
+        # ``None`` disables the brand even when the settings set one.
+        brand = docs.brand if isinstance(docs_brand, Unset) else docs_brand
+        docs_brand_checks.check(brand)
+        self.docs_brand = brand if docs_brand_checks.enabled(brand) else None
 
     def _configure_policy(
         self,
@@ -738,18 +770,28 @@ class Hinoki:
         """A router with the WebSocket routes, refusing a path an HTTP ``GET``
         route also takes: the handshake is a ``GET``, so one would hide the other."""
         staged = Router()
-        for index, found in enumerate([*self._websockets, *sockets]):
+        all_sockets = [*self._websockets, *sockets]
+        for index, found in enumerate(all_sockets):
             try:
                 staged.add("GET", found.path, index)
             except ValueError as exc:
-                raise RegistrationError(f"{found.name}: {exc}") from exc
-        taken = {
-            route.path for route in [*self._routes, *pending] if route.method == "GET"
-        }
-        for found in [*self._websockets, *sockets]:
-            if found.path in taken:
                 raise RegistrationError(
-                    f"{found.name}: {found.path} is also an HTTP GET route"
+                    _websocket_conflict_message(found, all_sockets[:index], exc)
+                ) from exc
+        taken = {
+            route.path: route
+            for route in [*self._routes, *pending]
+            if route.method == "GET"
+        }
+        for found in all_sockets:
+            existing = taken.get(found.path)
+            if existing is not None:
+                raise RegistrationError(
+                    f"{found.name}: WebSocket {found.path} "
+                    f"(declared at {declared_at(found.handler)}) is also an HTTP GET "
+                    f"route {existing.name} (GET {existing.path}, declared at "
+                    f"{declared_at(existing.handler)}); change one path or mount one "
+                    "under a distinct Mount('/prefix', ...)"
                 )
         return staged
 
@@ -771,7 +813,7 @@ class Hinoki:
         pending: list[Route] = []
         groups: list[RouteGroup] = []
         sockets: list[WebSocketRoute] = []
-        for item, prefix, head, excluded, inputs in flatten(items):
+        for item, prefix, head, excluded, inputs, dbs in flatten(items):
             declared = websocket_of(item)
             if declared is not None:
                 sockets.append(self._mounted(declared, prefix).resolved())
@@ -783,10 +825,10 @@ class Hinoki:
                 )
             if isinstance(item, RouteGroup):
                 if item in self._included_groups or item in groups:
-                    raise RegistrationError("a RouteGroup can be included only once")
+                    raise RegistrationError(_duplicate_group_message(item))
                 groups.append(item)
                 sockets.extend(self._group_websockets(item, prefix))
-            pending.extend(self._routes_in(item, prefix, head, excluded, inputs))
+            pending.extend(self._routes_in(item, prefix, head, excluded, inputs, dbs))
         return pending, groups, sockets
 
     def _routes_in(
@@ -796,6 +838,7 @@ class Hinoki:
         head: bool | None,
         excluded: tuple[SecurityHeader, ...] | None,
         inputs: InputErrors | None,
+        dbs: DbErrors | None,
     ) -> list[Route]:
         """The routes of one included item under its prefix and mount scope."""
         bind_mount = getattr(item, "bind_mount", None)
@@ -804,7 +847,19 @@ class Hinoki:
         found = self.routes_of(item)
         refuse_bare_paths(found)
         scoped = inputs if inputs is not None else self.input_errors
-        return [self._mounted(route, prefix, head, excluded, scoped) for route in found]
+        scoped_db = dbs if dbs is not None else self.db_errors
+        return [
+            self._coerced(
+                self._mounted(route, prefix, head, excluded, scoped, scoped_db)
+            )
+            for route in found
+        ]
+
+    def _coerced(self, route: Route) -> Route:
+        """``route`` with the application's ``query_coerce`` unless it has one."""
+        if self.query_coerce is None or route.query_coerce is not None:
+            return route
+        return dataclasses.replace(route, query_coerce=self.query_coerce)
 
     def _group_websockets(self, group: RouteGroup, prefix: str) -> list[WebSocketRoute]:
         collected: list[WebSocketRoute] = []
@@ -822,10 +877,16 @@ class Hinoki:
         implicit_head: bool | None = None,
         excluded: tuple[SecurityHeader, ...] | None = None,
         input_errors: InputErrors | None = None,
+        db_errors: DbErrors | None = None,
     ) -> R:
         changes: dict[str, object] = {}
         if prefix:
-            changes["path"] = prefix + ("" if route.path == "/" else route.path)
+            keep_slash = isinstance(route, Route) and getattr(
+                route.handler, KEEP_TRAILING_SLASH_ATTR, False
+            )
+            changes["path"] = prefix + (
+                "" if route.path == "/" and not keep_slash else route.path
+            )
         if (
             isinstance(route, Route)
             and excluded is not None
@@ -838,6 +899,12 @@ class Hinoki:
             and route.input_errors is None
         ):
             changes["input_errors"] = input_errors
+        if (
+            isinstance(route, Route)
+            and db_errors is not None
+            and route.db_errors is None
+        ):
+            changes["db_errors"] = db_errors
         if (
             isinstance(route, Route)
             and route.method == "GET"
@@ -855,7 +922,10 @@ class Hinoki:
             try:
                 staged.add(route.method, route.path, len(self._routes) + offset)
             except ValueError as exc:
-                raise RegistrationError(f"{route.name}: {exc}") from exc
+                existing = [*self._routes, *pending[:offset]]
+                raise RegistrationError(
+                    _route_conflict_message(route, existing, exc)
+                ) from exc
         return staged
 
     @staticmethod
@@ -1078,7 +1148,7 @@ class Hinoki:
                     and renderer not in self._page_renderers
                 ):
                     raise RegistrationError(
-                        f"{route.name} uses a ui.PageRenderer that this "
+                        f"{route.name} uses {renderer!r} in renderers= that this "
                         "application does not include; add it to include=[...]"
                     )
 
@@ -1192,6 +1262,93 @@ class Hinoki:
             raise RegistrationError("application is already serving; it is frozen")
 
 
+def _find_conflicting_route(route: Route, existing: Sequence[Route]) -> Route | None:
+    """The earlier route in ``existing`` that conflicts with ``route``."""
+    for candidate in existing:
+        if candidate.method == route.method and candidate.path == route.path:
+            return candidate
+    for candidate in existing:
+        if candidate.method != route.method:
+            continue
+        probe = Router()
+        probe.add(candidate.method, candidate.path, 0)
+        try:
+            probe.add(route.method, route.path, 1)
+        except ValueError:
+            return candidate
+    return None
+
+
+def _route_conflict_message(
+    route: Route, existing: Sequence[Route], exc: ValueError
+) -> str:
+    conflict = _find_conflicting_route(route, existing)
+    if conflict is None:
+        return (
+            f"{route.name} ({route.method} {route.path}, declared at "
+            f"{declared_at(route.handler)}): {exc}; change the path or HTTP method, "
+            "or mount under a distinct Mount('/prefix', ...)"
+        )
+    fix = (
+        "remove the duplicate include or mount one under a distinct "
+        "Mount('/prefix', ...)"
+        if conflict.handler is route.handler
+        else "change one route's path or HTTP method, or mount one under a distinct "
+        "Mount('/prefix', ...)"
+    )
+    return (
+        f"{route.name} ({route.method} {route.path}, declared at "
+        f"{declared_at(route.handler)}) conflicts with {conflict.name} "
+        f"({conflict.method} {conflict.path}, declared at "
+        f"{declared_at(conflict.handler)}): {exc}; {fix}"
+    )
+
+
+def _find_conflicting_websocket(
+    socket: WebSocketRoute, existing: Sequence[WebSocketRoute]
+) -> WebSocketRoute | None:
+    for candidate in existing:
+        if candidate.path == socket.path:
+            return candidate
+    for candidate in existing:
+        probe = Router()
+        probe.add("GET", candidate.path, 0)
+        try:
+            probe.add("GET", socket.path, 1)
+        except ValueError:
+            return candidate
+    return None
+
+
+def _websocket_conflict_message(
+    socket: WebSocketRoute, existing: Sequence[WebSocketRoute], exc: ValueError
+) -> str:
+    conflict = _find_conflicting_websocket(socket, existing)
+    if conflict is None:
+        return (
+            f"{socket.name} (WebSocket {socket.path}, declared at "
+            f"{declared_at(socket.handler)}): {exc}; change the path or mount under "
+            "a distinct Mount('/prefix', ...)"
+        )
+    return (
+        f"{socket.name} (WebSocket {socket.path}, declared at "
+        f"{declared_at(socket.handler)}) conflicts with {conflict.name} "
+        f"(WebSocket {conflict.path}, declared at {declared_at(conflict.handler)}): "
+        f"{exc}; change one WebSocket path or mount one under a distinct "
+        "Mount('/prefix', ...)"
+    )
+
+
+def _duplicate_group_message(group: RouteGroup) -> str:
+    label = f"RouteGroup(prefix={group.prefix!r})" if group.prefix else "RouteGroup"
+    first = next(iter(group.handlers), None) or next(iter(group.websockets), None)
+    where = f" (first action at {declared_at(first)})" if first is not None else ""
+    return (
+        f"{label}{where} can be included only once; include each RouteGroup once "
+        "or create a separate RouteGroup for each Mount"
+    )
+
+
 def refuse_duplicate_operation_ids(routes: Sequence[Route]) -> None:
     """An ``operation_id`` names one operation in the OpenAPI document."""
     seen: dict[str, Route] = {}
@@ -1202,7 +1359,11 @@ def refuse_duplicate_operation_ids(routes: Sequence[Route]) -> None:
         if first is not route:
             raise RegistrationError(
                 f"operation_id {route.operation_id!r} is declared by "
-                f"{first.name} and {route.name}; it must be unique"
+                f"{first.name} ({first.method} {first.path}, declared at "
+                f"{declared_at(first.handler)}) and {route.name} "
+                f"({route.method} {route.path}, declared at "
+                f"{declared_at(route.handler)}); it must be unique — give one "
+                "action a distinct operation_id=..."
             )
 
 
@@ -1221,15 +1382,18 @@ def refuse_shared_names(routes: Sequence[Route]) -> None:
     """Two different API classes must not give an action the same qualified name:
     one rule pattern, waiver or MCP tool would then silently cover both. The same
     class mounted twice keeps one name."""
-    owners: dict[str, tuple[type, str]] = {}
+    owners: dict[str, tuple[type, Route]] = {}
     for route in routes:
         if route.owner is None:
             continue
         name = qualified(route)
-        first = owners.setdefault(name, (route.owner, route.path))
+        first = owners.setdefault(name, (route.owner, route))
         if first[0] is not route.owner:
+            other = first[1]
             raise RegistrationError(
-                f"{name} is declared by two classes ({first[1]} and {route.path}); "
+                f"{name} is declared by two classes "
+                f"({other.method} {other.path} at {declared_at(first[0])} and "
+                f"{route.method} {route.path} at {declared_at(route.owner)}); "
                 + shared_name_hint(route)
             )
 
@@ -1287,6 +1451,7 @@ class MountedItem(NamedTuple):
     implicit_head: bool | None
     excluded_security_headers: tuple[SecurityHeader, ...] | None = None
     input_errors: InputErrors | None = None
+    db_errors: DbErrors | None = None
 
 
 def mount_formatters(
@@ -1303,31 +1468,61 @@ def mount_formatters(
             yield from mount_formatters(item, prefix)
 
 
+def _mount_scope(
+    item: Mount,
+    prefix: str,
+    implicit_head: bool | None,
+    excluded: tuple[SecurityHeader, ...] | None,
+    input_errors: InputErrors | None,
+    db_errors: DbErrors | None,
+) -> tuple[
+    str,
+    bool | None,
+    tuple[SecurityHeader, ...] | None,
+    InputErrors | None,
+    DbErrors | None,
+]:
+    return (
+        prefix + item.prefix,
+        implicit_head if item.implicit_head is None else item.implicit_head,
+        excluded
+        if item.excluded_security_headers is None
+        else item.excluded_security_headers,
+        input_errors if item.input_errors is None else item.input_errors,
+        db_errors if item.db_errors is None else item.db_errors,
+    )
+
+
 def flatten(
     items: Sequence[object],
     prefix: str = "",
     implicit_head: bool | None = None,
     excluded: tuple[SecurityHeader, ...] | None = None,
     input_errors: InputErrors | None = None,
+    db_errors: DbErrors | None = None,
 ) -> Iterator[MountedItem]:
-    """``MountedItem(item, prefix, implicit_head, excluded, input_errors)`` for
-    the items of ``include``: nested lists and tuples are spread in place and a
-    ``Mount`` adds its prefix, ``implicit_head``, header exclusion and
-    ``input_errors`` to what it holds."""
+    """``MountedItem(item, prefix, implicit_head, excluded, input_errors, db_errors)``
+    for the items of ``include``: nested lists and tuples are spread in place and
+    a ``Mount`` adds its prefix, ``implicit_head``, header exclusion,
+    ``input_errors`` and ``db_errors`` to what it holds."""
     for item in items:
         if isinstance(item, Mount):
-            next_head = (
-                implicit_head if item.implicit_head is None else item.implicit_head
+            next_prefix, next_head, next_excluded, next_inputs, next_dbs = _mount_scope(
+                item, prefix, implicit_head, excluded, input_errors, db_errors
             )
-            own = item.excluded_security_headers
             yield from flatten(
                 item.items,
-                prefix + item.prefix,
+                next_prefix,
                 next_head,
-                excluded if own is None else own,
-                input_errors if item.input_errors is None else item.input_errors,
+                next_excluded,
+                next_inputs,
+                next_dbs,
             )
         elif isinstance(item, list | tuple):
-            yield from flatten(item, prefix, implicit_head, excluded, input_errors)
+            yield from flatten(
+                item, prefix, implicit_head, excluded, input_errors, db_errors
+            )
         else:
-            yield MountedItem(item, prefix, implicit_head, excluded, input_errors)
+            yield MountedItem(
+                item, prefix, implicit_head, excluded, input_errors, db_errors
+            )
