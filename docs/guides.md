@@ -49,7 +49,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Choose the error answers of a CRUD resource](crud.md#choose-the-error-answers): `errors=CrudErrors(...)` sets the status and code of the duplicate, validation, not-found and foreign-key answers.
 - [Filter, order and search a CRUD list](crud.md#filter-order-and-search-the-list): `FilterSet` with `Eq`, `In`, `Range`, `Search` and an ordering allow-list.
 - [Parsers and renderers](codecs.md): other body formats in and out.
-- [OpenAPI document](openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations.
+- [OpenAPI document](openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations, with tag descriptions and per-action or per-group `deprecated`.
 - [Import an OpenAPI document](import-openapi.md): `hinoki import openapi` turns a JSON document into schemas, errors, access stubs and routes whose handlers raise `NotImplementedError`.
 - [Compare two servers](parity.md): `hinoki parity` sends one request catalogue to a reference and a candidate server and compares status, headers and JSON by structure, type and key order, with strict known divergences.
 - [Diff two contracts](diff-contract.md): `hinoki diff-contract` compares two OpenAPI documents and optionally live GET answers, with an allowlist and a nonzero exit on unapproved differences.
