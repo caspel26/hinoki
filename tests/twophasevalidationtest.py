@@ -4,17 +4,16 @@ after user resolution and row lookup, on both ASGI and Kiso."""
 
 import io
 import json
-import sys
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 from typing import Annotated, Any
 
 import pytest
 
-from hinoki import UNSET, Caller, Hinoki, Unset, http
+from hinoki import UNSET, Caller, Hinoki, RouteGroup, Unset, http
 from hinoki.auth import Access, BearerAuth
 from hinoki.cli.actioninfo import describe_action_detail, render_action_text
-from hinoki.cli.routes import list_routes
+from hinoki.cli.routes import describe_validation, list_routes
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import (
     APIError,
@@ -25,7 +24,7 @@ from hinoki.errors import (
 from hinoki.orm import Model, field, use_database
 from hinoki.orm.migrations import EMPTY, diff, models_of, render, state_of, statements
 from hinoki.runtime.kiso import KisoWorker
-from hinoki.schema import Field, Schema
+from hinoki.schema import Field, Invalid, Schema, field_check
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
 
@@ -373,11 +372,143 @@ async def test_openapi_diagnostics_and_defaults(tmp_path: Any) -> None:
 
 
 def test_non_deferable_validation_types_are_rejected() -> None:
-    for bad_type in (ValidationType.TYPE, ValidationType.REQUIRED, ValidationType.NULL):
+    for bad_type in (
+        ValidationType.TYPE,
+        ValidationType.REQUIRED,
+        ValidationType.NULL,
+        ValidationType.NUL,
+        "key_nul",
+        "too_many_errors",
+    ):
         with pytest.raises(ValueError, match="structural and cannot be deferred"):
             InputErrors(defer=(bad_type,))
     with pytest.raises(TypeError, match="sequence of ValidationType or str"):
         InputErrors(defer="min_length")
     with pytest.raises(TypeError, match="ValidationType or non-empty str"):
         InputErrors(defer=("",))
-    assert sys.version_info >= (3, 12)
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_nul_byte_in_short_string_fails_phase_one(
+    tmp_path: Any, lane: str
+) -> None:
+    app, db = await make_db_app(tmp_path)
+    try:
+        nul_payload = json.dumps({"username": "\x00"}).encode()
+        for name in ("nobody", "bob", "alice"):
+            status, body = await send(
+                app, lane, "PUT", "/archives/a1", caller_name=name, raw=nul_payload
+            )
+            assert status == 422, (name, body)
+            assert body["details"][0]["code"] == "nul"
+    finally:
+        db.close()
+
+
+class NestedProfile(Schema):
+    display_name: Annotated[str, Field(min_length=2)]
+    age: int
+
+
+class NestedUpdateIn(Schema):
+    profile: NestedProfile
+
+    @field_check("profile")
+    def check_reserved(self, value: NestedProfile) -> None:
+        if value.display_name == "reserved":
+            raise Invalid("reserved_name", "name is reserved")
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_nested_schema_and_field_check_two_phase(lane: str) -> None:
+    @http.put(
+        "/nested/{item_id}",
+        access=ACCESS,
+        input_errors=InputErrors(
+            defer=(ValidationType.MIN_LENGTH, "reserved_name"),
+            deferred=BadPayload,
+        ),
+    )
+    async def update_nested(
+        caller: Caller[DomainUser],
+        item_id: str,
+        payload: http.Deferred[NestedUpdateIn],
+    ) -> dict[str, str]:
+        if item_id != "owned" or caller.user.id != "alice":
+            raise NotFound()
+        return {"display_name": payload.value().profile.display_name}
+
+    app = Hinoki(include=[update_nested])
+
+    # Mixed structural + semantic inside nested schema: Phase 1 fails 422 on age only.
+    mixed = json.dumps({"profile": {"display_name": "x", "age": "bad"}}).encode()
+    status, body = await send(
+        app, lane, "PUT", "/nested/missing", caller_name="nobody", raw=mixed
+    )
+    assert status == 422
+    assert [d["path"] for d in body["details"]] == ["payload.profile.age"]
+
+    # Deferred nested min_length & custom field_check: 403/404 before 400.
+    for bad_name in ("x", "reserved"):
+        raw = json.dumps({"profile": {"display_name": bad_name, "age": 10}}).encode()
+        assert (
+            await send(app, lane, "PUT", "/nested/owned", caller_name="nobody", raw=raw)
+        )[0] == 403
+        assert (
+            await send(app, lane, "PUT", "/nested/other", caller_name="alice", raw=raw)
+        )[0] == 404
+        status, body = await send(
+            app, lane, "PUT", "/nested/owned", caller_name="alice", raw=raw
+        )
+        assert (status, body["error"]) == (400, "022_001")
+
+
+def test_group_inheritance_openapi_and_before_binding_diagnostics() -> None:
+    group = RouteGroup("/g", input_errors=TWO_PHASE)
+
+    @group.get("/ping")
+    async def ping() -> dict[str, bool]:
+        return {"ok": True}
+
+    @group.post("/eager")
+    async def eager(payload: ArchiveUpdateIn) -> dict[str, str]:
+        return {"username": str(payload.username)}
+
+    @http.put(
+        "/full-def",
+        input_errors=InputErrors(deferred=BadPayload),
+    )
+    async def full_def(
+        payload: http.Deferred[ArchiveUpdateIn],
+    ) -> dict[str, str]:
+        return {"username": str(payload.value().username)}
+
+    before_access = Access(
+        auth=TokenAuth(), user=lookup_domain_user, user_timing="before_binding"
+    )
+
+    @http.put("/before", access=before_access, input_errors=TWO_PHASE)
+    async def before_route(
+        caller: Caller[DomainUser], payload: http.Deferred[ArchiveUpdateIn]
+    ) -> dict[str, str]:
+        return {"username": str(payload.value().username)}
+
+    app = Hinoki(include=[group, full_def, before_route])
+    spec = app.openapi()
+    assert "400" not in spec["paths"]["/g/ping"]["get"]["responses"]
+    assert "400" not in spec["paths"]["/g/eager"]["post"]["responses"]
+    assert "422" not in spec["paths"]["/full-def"]["put"]["responses"]
+    assert "400" in spec["paths"]["/full-def"]["put"]["responses"]
+
+    ping_route = next(r for r in app.routes if r.path == "/g/ping")
+    assert describe_validation(ping_route)["precedence"] == ["handler"]
+
+    before_route_obj = next(r for r in app.routes if r.path == "/before")
+    assert describe_validation(before_route_obj)["precedence"] == [
+        "auth",
+        "user_resolution",
+        "body_parse",
+        "structural_binding",
+        "handler",
+        "deferred_validation",
+    ]
