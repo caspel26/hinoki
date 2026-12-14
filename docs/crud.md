@@ -274,103 +274,11 @@ class Devices(UserOwned):
         return Device.filter(label=self.owner_label())
 ```
 
-### Rows owned by a base class: `OwnedMixin`
+### Built-in mixins
 
-Use a mixin when several resources of one project share the same owner
-criterion; use `scope=owned_by(...)` when one resource needs it. `OwnedMixin`
-is plain Python inheritance: it declares `owner_column`, optionally
-`owner_claim` and `owner_key`, and builds the same `owned_by(...)` row scope,
-so lookups, updates and deletes follow the single scope implementation. It adds
-no hook, so it composes with a base that supplies `get_queryset`.
-
-<!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
-```python
-from hinoki.resources import OwnedMixin, from_user
-
-
-class UserOwned(OwnedMixin):  # application mixin: one project convention
-    owner_column = "user_id"
-    owner_key = from_user("id")
-
-
-@crud(Note, path="/notes", read=NoteOut, delete=True, access=signed_in)
-class Notes(UserOwned): ...
-```
-
-Redeclaring an owner attribute on the decorated class is the override. Passing
-`crud(scope=...)` next to the mixin, or two unrelated bases supplying the same
-owner attribute, is a `RegistrationError` naming both declarations. The
-function form of `crud(...)` does not take mixins. `hinoki doctor --action`
-and its JSON show `scope from:` with the class that supplied each attribute.
-
-Naming: a *mixin* is Python inheritance, a *scope* or *policy* is behaviour
-Hinoki composes from a declaration, and a *hook* is one visible phase of a
-route. ### Soft delete and restore: `SoftDeleteMixin`
-
-For a `@db.soft_delete()` model the list, retrieve and update already hide
-deleted rows and the generated `delete` marks them. `SoftDeleteMixin` shares
-the one remaining part, `POST /{item_id}/restore`, across resources: it reads
-`Model.only_deleted()` narrowed by the row scope (another owner's deleted row
-is a 404, a live row is a 404), calls `arestore()` in the route's transaction
-and answers the `read` schema through `to_schema`. Restoring needs the
-`update` access. Declare your own `restore` to replace it; a model that is not
-a soft-delete model is a `RegistrationError`.
-
-<!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
-```python
-@crud(Note, path="/notes", read=NoteOut, delete=True, access=signed_in)
-class Notes(UserOwned, SoftDeleteMixin): ...
-```
-
-The handwritten equivalent is a `@http.post("/{item_id}/restore", access=...,
-atomic=True, errors=(NotFound,))` method of about nine lines plus its imports,
-repeated per resource. A value held by a soft-deleted row stays reserved for a
-unique column. `hinoki doctor --action` shows `restore: ...SoftDeleteMixin`.
-
-### Tenant scope: `TenantMixin`
-
-`TenantMixin` is `OwnedMixin` whose owner is the verified `tenant` claim
-compared with `tenant_id`. It is the same row scope, so another tenant's row is
-a 404 on read, update, delete and restore. Redeclare `owner_column` or
-`owner_claim` to name other ones; the second resource below keeps the mixin and
-changes only the column.
-
-<!-- doctest: skip reason="fragment: models and schemas are defined outside this block" -->
-```python
-@crud(Doc, path="/docs", read=DocOut, access=signed_in)
-class Docs(TenantMixin): ...
-
-
-class OrgScoped(TenantMixin):
-    owner_column = "org_id"
-
-
-@crud(Invoice, path="/invoices", read=InvoiceOut, access=signed_in)
-class Invoices(OrgScoped): ...
-```
-
-### Mutation audit: `AuditMixin`
-
-`AuditMixin` calls one of two methods per generated `create`, `update`,
-`delete` (and `restore`) with an `AuditEvent(action, model, key, actor, phase)`:
-
-| Method | Runs | If it raises |
-| --- | --- | --- |
-| `audit(event)` | inside the write's transaction | the write rolls back |
-| `audit_after_commit(event)` | after the commit | logged; the write stays |
-
-Neither runs when the write fails or the row is outside the scope. Both do
-nothing by default; override the one you need. A class that overrides either runs
-its generated actions on the Python lane, because Rust cannot call the method.
-`hinoki doctor --action` shows `audit: audit from ..., audit_after_commit from ...`.
-
-### Filterable lists need no mixin
-
-`crud(filters=..., pagination=...)` with a `FilterSet` already composes
-filters, allowed orderings, pagination and the typed envelope declaratively
-(see [Filter, order and search the list](#filter-order-and-search-the-list)),
-and mixins combine with it: `class Notes(UserOwned, SoftDeleteMixin)` plus
-`filters=NoteFilters` narrows only what the scope returned.
+`OwnedMixin`, `TenantMixin`, `SoftDeleteMixin` and `AuditMixin` share the recurring
+mechanisms across resources, and you can write your own. See
+[CRUD mixins](crud-mixins.md).
 
 ## Field selection: `fields=`
 

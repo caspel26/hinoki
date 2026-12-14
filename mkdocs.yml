@@ -121,6 +121,7 @@ nav:
           - Store uploaded files: storage.md
           - Store files in S3: storage-s3.md
           - Generate CRUD routes: crud.md
+          - CRUD mixins: crud-mixins.md
           - Errors: errors.md
           - Stream a response: streaming.md
           - Serve static files: static-files.md
