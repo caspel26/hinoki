@@ -25,7 +25,7 @@ PYPROJECT = """[project]
 name = "{name}"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["hinoki-api[server]"]
+dependencies = ["hinoki-api[granian]"]
 
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio", "ruff", "mypy"]

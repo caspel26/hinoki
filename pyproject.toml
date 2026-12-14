@@ -41,7 +41,7 @@ Changelog = "https://github.com/caspel26/hinoki/blob/main/CHANGELOG.md"
 hinoki = "hinoki.__main__:main"
 
 [project.optional-dependencies]
-server = ["granian[reload]>=2.8.8,<3"]
+granian = ["granian[reload]>=2.8.8,<3"]
 
 [dependency-groups]
 dev = [
