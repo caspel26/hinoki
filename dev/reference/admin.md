@@ -22,7 +22,7 @@
 
 - `hinoki.admin.Event(text: 'str', when: 'str', icon: 'str' = 'pencil', tone: 'Tone | str' = <Tone.ACCENT: 'accent'>) -> None`: One line of the recent-activity panel. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Event)
 
-- `hinoki.admin.Link(label: 'str', href: 'str', icon: 'str' = 'settings') -> None`: A link: a block of its own on a page or in a section, a table cell or a detail value, or an extra admin sidebar link (``icon`` is used there). [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Link)
+- `hinoki.admin.Link(label: 'str', href: 'str', icon: 'str' = 'settings', *, css_class: 'str' = '', attrs: 'Mapping[str, str]' = mappingproxy({})) -> None`: A link: a block of its own on a page or in a section, a table cell or a detail value, or an extra admin sidebar link (``icon`` is used there). [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Link)
 
 - `hinoki.admin.Stat(...)`: A dashboard card. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stat)
 
@@ -42,19 +42,19 @@
 
 `Block` is the base class of every page block (`Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Chart`, `Link`, `Form`, `ActionButton` and any [`ui.Component`](https://hinoki.caspel.dev/dev/reference/ui.md#hinoki.ui.Component)); annotate a block function that returns several blocks as `tuple[Block, ...]`. It is the class `hinoki.ui.Block`, and the read-only blocks are the classes of [`hinoki.ui`](https://hinoki.caspel.dev/dev/reference/ui.md).
 
-- `hinoki.admin.Section(title: 'str', *blocks: 'Block') -> 'None'`: A titled card holding other blocks; sections do not nest. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Section)
+- `hinoki.admin.Section(title: 'str', *blocks: 'Block | Literal[False] | None', css_class: 'str' = '', attrs: 'Mapping[str, str] | None' = None) -> 'None'`: A titled card holding other blocks; sections do not nest. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Section)
 
-- `hinoki.admin.Text(text: 'str') -> None`: A paragraph. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Text)
+- `hinoki.admin.Text(text: 'str', *, css_class: 'str' = '', attrs: 'Mapping[str, str]' = mappingproxy({})) -> None`: A paragraph. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Text)
 
-- `hinoki.admin.Notice(text: 'str', kind: 'str' = 'info') -> None`: A message box; ``kind`` is ``"info"``, ``"ok"`` or ``"error"``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Notice)
+- `hinoki.admin.Notice(text: 'str', kind: 'str' = 'info', *, css_class: 'str' = '', attrs: 'Mapping[str, str]' = mappingproxy({})) -> None`: A message box; ``kind`` is ``"info"``, ``"ok"`` or ``"error"``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Notice)
 
-- `hinoki.admin.Table(columns: 'Sequence[str]', rows: 'Sequence[Sequence[Cell]]', empty: 'str' = 'Nothing to show.', caption: 'str' = '') -> None`: A plain read-only table. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Table)
+- `hinoki.admin.Table(...)`: A plain read-only table. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Table)
 
-- `hinoki.admin.Details(fields: 'Mapping[str, Cell]', empty: 'str' = 'Nothing to show.') -> None`: A record's labelled values, one per line: ``Details({"Title": post.title})``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Details)
+- `hinoki.admin.Details(fields: 'Mapping[str, Cell]', empty: 'str' = 'Nothing to show.', *, css_class: 'str' = '', attrs: 'Mapping[str, str]' = mappingproxy({})) -> None`: A record's labelled values, one per line: ``Details({"Title": post.title})``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Details)
 
 - `hinoki.admin.DetailPage()`: One row's read-only admin page. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.DetailPage)
 
-- `hinoki.admin.Stats(*stats: 'Stat') -> 'None'`: A row of stat cards. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stats)
+- `hinoki.admin.Stats(*stats: 'Stat', css_class: 'str' = '', attrs: 'Mapping[str, str] | None' = None) -> 'None'`: A row of stat cards. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Stats)
 
 - `hinoki.admin.Form(submit: 'str' = 'Save', initial: 'Mapping[str, Any]' = <factory>, cancel: 'str' = '') -> None`: The page's ``form=`` schema as a form. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Form)
 

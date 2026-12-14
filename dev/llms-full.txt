@@ -9408,9 +9408,13 @@ A page holds these blocks. They are the classes the admin uses (`admin.Table is 
 | `ui.Details(fields)` | a record's labelled values, one per line; a value is any table cell |
 | `ui.Stats(*stats)` | a row of `ui.Stat(label, value, icon=, tone=, series=, href=)` cards |
 | `ui.Chart(kind, labels, series)` | a bar or line chart drawn as SVG on the server, with its numbers in a table ([charts](https://hinoki.caspel.dev/dev/admin-customize.md#charts)) |
-| `ui.Link(label, href)` | a link as a block of its own, in a section, or in a cell. An address that is not a same-site path or `http(s)` is shown as plain text |
+| `ui.Link(label, href)` | a link as a block of its own, in a section, or in a cell. Same-site paths, `http(s)`, `mailto:` and `tel:` render as `<a>`; other schemes are shown as plain text |
 | a [`ui.Component`](https://hinoki.caspel.dev/dev/ui-components.md) | your own block, from a checked template |
 | `ui.use("Name", **values)` | a [template-only component](https://hinoki.caspel.dev/dev/templates.md), a file `components/Name.html` |
+
+`Text`, `Notice`, `Table`, `Details`, `Stats`, `Section` and `Link` also accept keyword-only `css_class=` (space-separated CSS class tokens) and `attrs=` (a mapping of safe HTML attributes: `id`, `role`, `title`, `lang`, `dir`, `tabindex`, `data-*` and `aria-*`; event handlers and `style` are refused). When a key in `attrs` matches a default attribute on the block's root element (such as `role` on `Notice`, or `tabindex`, `role`, and `aria-label` on `Table`), the value in `attrs` overrides the default. `ui.Page` and `ui.Section` skip `None` and `False` entries in `*blocks`, so conditional expressions such as `retry and ui.Link("Try again", "/")` work inline.
+
+In page templates (`components/Name.html`), `{% if val is none %}` and `{% if val is not none %}` test explicitly for `None`, so falsy values such as `0` or `""` are preserved instead of being treated as empty. Both forms guard non-`None` branches for parameter inference.
 
 `ui.Badge`, `ui.Avatar` and `ui.Tone` are cell values and colours; `ui.Stat` goes inside `ui.Stats`. Text, numbers, dates and `None` in a cell or a detail value are escaped as text; a `datetime` is shown as `YYYY-MM-DD HH:MM` in the application's timezone (`timezone` in the [settings](https://hinoki.caspel.dev/dev/utilities.md#application-timezone)); the page above shows `2026-12-01 23:30` for 22:30 UTC under `Europe/Rome`. `Raw` is not special in a cell: it is escaped like any text.
 
@@ -9420,16 +9424,29 @@ The `UiDocument` component uses the shared `Document` skeleton for the page head
 
 <!-- doctest: skip reason="fragment: ui is defined outside this block" -->
 ```python
-ui.Page(*blocks, title, subtitle="", stylesheets=(), scripts=())
+ui.Page(
+    *blocks,
+    title,
+    subtitle="",
+    head_title=None,
+    heading=True,
+    body_class="",
+    stylesheets=(),
+    scripts=(),
+    inline_scripts=(),
+)
 ```
 
 * `title` is required: it is the `<title>` (followed by the renderer's `site`) and the page's `<h1>`. An empty one is a `ValueError` (`a ui.Page needs a title`).
+* `head_title` overrides `<title>` independently of the visible `<h1>`; set `heading=False` to omit the `<h1>` element while keeping `<title>`.
+* `body_class` adds space-separated CSS classes to `<body>`.
 * `stylesheets` and `scripts` are same-origin paths added after the renderer's own; a script is loaded with `defer`. Anything that is not a path on this origin, such as `https://cdn.example/x.css`, `//host/x.js` or `x.css`, is a `ValueError` when the `Page` or the renderer is built:
 
 ```text
 ValueError: stylesheets: 'https://cdn.example/x.css' is not a same-origin path such as '/static/app.css' (the page's CSP only allows its own origin)
 ```
 
+* `inline_scripts` is an opt-in sequence of inline JavaScript strings rendered as `<script nonce="...">...</script>` at the end of `<body>`. Each `Page` with `inline_scripts` gets a fresh per-page cryptographic nonce, and the renderer adds `script-src 'self' 'nonce-<nonce>'` to that response's `Content-Security-Policy` header automatically. Strings containing `</script` or `<!--` are refused with `ValueError`.
 * A `Form`, an `ActionButton` or an `ActionForm`, anywhere in the page (also in a section, a cell or a detail value), is a `TypeError` when the page is built, because a ui page is read-only:
 
 ```text
@@ -9440,7 +9457,19 @@ TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages ar
 
 <!-- doctest: skip reason="signature sketch, not code" -->
 ```python
-ui.PageRenderer(*, assets="/_ui", theme=None, site="", stylesheets=(), scripts=(), lang="en", templates=None)
+ui.PageRenderer(
+    *,
+    assets="/_ui",
+    theme=None,
+    site="",
+    stylesheets=(),
+    scripts=(),
+    lang="en",
+    templates=None,
+    icons=None,
+    minimal=False,
+    check_uses=(),
+)
 ```
 
 | Option | Meaning |
@@ -9451,8 +9480,34 @@ ui.PageRenderer(*, assets="/_ui", theme=None, site="", stylesheets=(), scripts=(
 | `assets` | the path under which the theme's stylesheet and [assets](https://hinoki.caspel.dev/dev/themes.md#assets) are served, `/_ui` by default; each renderer has its own; a literal path such as `/_ui` or `/assets/ui` |
 | `lang` | the `lang` of the document |
 | `templates` | a directory of [template-only components](https://hinoki.caspel.dev/dev/templates.md), `components/Name.html`, for this renderer only; they win over the app's templates directory (`[ui] templates` in `hinoki.toml`). A relative path is resolved against the current directory when the renderer starts |
+| `icons` | SVG icon sprite mode: `"all"` (default) embeds the full sprite, `"used"` embeds only `<symbol>` elements referenced by the rendered page (none if no icons are used), `"none"` omits the sprite |
+| `minimal` | when `True`, omits the built-in theme stylesheet `<link>` and defaults `icons` to `"used"` for lean standalone pages |
+| `check_uses` | modules, functions or Python source paths whose literal `ui.use(...)` calls are checked against this renderer's templates at startup (`prepare()` and `reload()`). You can also call `ui.check_uses(target, renderer)` directly in tests |
 
 Use the renderer as the `renderers=[...]` of a route whose handler returns a `ui.Page`. Returning anything else is a `TypeError`, so a `500` (`ui.PageRenderer renders a ui.Page, not str`). Nothing is read when the renderer is created; it reads its templates (its `templates=` directory, the app's templates directory and the built-in components) and builds its stylesheet when the application starts.
+
+### Fragments and reloading templates
+
+Use `pages.fragment(*blocks)` to render one or more blocks as an HTML fragment without the `<!doctype html>` wrapper, or `pages.respond_fragment(*blocks, status=200)` to return an `http.HTML` response with the renderer's `Content-Security-Policy` and `Cache-Control: no-store` headers. Call `pages.reload()` to re-read and re-compile templates from disk in-process (keeping the previous prepared templates intact if a template has an error).
+
+<!-- doctest: skip reason="fragment: ui is imported outside this block" -->
+
+```python
+pages = ui.PageRenderer(minimal=True, stylesheets=["/static/standalone.css"])
+
+
+@http.get("/callback", renderers=[pages])
+async def callback() -> ui.Page:
+    return ui.Page(
+        ui.Notice("Signed in.", "ok", css_class="card"),
+        ui.Link("Contact support", "mailto:support@example.com"),
+        title="Signed in",
+        head_title="Callback",
+        heading=False,
+        body_class="standalone",
+        inline_scripts=['window.location.replace("/app");'],
+    )
+```
 
 ### The stylesheet route
 
@@ -14461,7 +14516,13 @@ rules = RuleSet(Actions.require_consistent_errors())
 
 ## An opt-in rule: security headers and request id
 
-`Actions.require_security_headers(match="*", except_=())` (`HNK-SEC-001`, phase `startup`) runs when you add it to your `RuleSet`. Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) and request id (`X-Request-Id`) are enabled by default in Hinoki, so an application using the defaults reports zero findings. The rule reports a violation only when a route, a `Mount`, or `SecuritySettings` actively disables them (`security_headers=False`, `request_id=False`, `Mount(..., excluded_security_headers=...)`, `SecuritySettings.excluded_headers`, `SecuritySettings.frame_options=None`, or `SecuritySettings.status_exclusions` with `status_excluded_headers`), with a fix hint naming the exact option to change. A `Mount(..., excluded_security_headers=())` that restores all headers overrides `SecuritySettings.excluded_headers` for its routes and passes.
+`Actions.require_security_headers(match="*", except_=())` (`HNK-SEC-001`, phase `startup`) runs when you add it to your `RuleSet`. Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) and request id (`X-Request-Id`) are enabled by default in Hinoki, so an application using the defaults reports zero findings. The rule reports a violation only when a route, a `Mount`, or `SecuritySettings` actively disables them (`security_headers=False`, `request_id=False`, `Mount(..., excluded_security_headers=...)`, `SecuritySettings.excluded_headers`, `SecuritySettings.frame_options=None`, or `SecuritySettings.status_exclusions` with `status_excluded_headers`), with a fix hint naming the exact option to change. A `Mount(..., excluded_security_headers=())` that restores all headers overrides `SecuritySettings.excluded_headers` for its routes and passes. A project created by `hinoki new` turns the rule on for its package. Without it, `hinoki check` still [lists the route opt-outs](https://hinoki.caspel.dev/dev/inspect.md#check) and adds a note naming the rule and the handlers to put in `except_`; a probe that answers without the headers on purpose is accepted that way:
+
+```python
+from hinoki.rules import Actions
+
+Actions.require_security_headers(match="shop.*", except_=["shop.api.health"])
+```
 
 ```python
 from hinoki import Hinoki, http
@@ -17901,7 +17962,7 @@ uv run hinoki new notes --no-input --database sqlite --git --install
 notes/
 ├── hinoki.toml          project registry: application, routes, apps
 ├── hinoki-rules.toml    rule waivers (an example, commented out)
-├── pyproject.toml       dependencies, pytest, Ruff
+├── pyproject.toml       dependencies, pytest, Ruff, the mypy plugin
 ├── README.md
 ├── AGENTS.md            agent instructions (with CLAUDE.md)
 ├── .mcp.json            development MCP server config
@@ -18158,7 +18219,14 @@ before.
 An action with the header opt-outs is listed the same way, for example `GET /health
 (probes.main.health): no security headers, no request id`, under `Header opt-outs:`;
 the JSON entries are `{"method", "path", "handler", "security_headers",
-"request_id"}`.
+"request_id"}`. When no rule of the check is
+[`HNK-SEC-001`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-security-headers-and-request-id), standard
+error also carries a note that names the rule with the listed handlers in
+`except_`, so the opt-outs can be accepted explicitly and new ones are reported:
+
+```text
+note: 1 action(s) turn off security headers or the request id and no rule enforces them; add rules.Actions.require_security_headers(except_=['probes.main.health']) (HNK-SEC-001) to accept these and report new ones
+```
 
 A `GET` action declared with `atomic=True` or `atomic=db.NoTransaction(...)` that
 explicitly sets `head=True` (see [turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)) is
@@ -18583,7 +18651,7 @@ Hinoki separates three checks: a preserved handler signature for the type checke
 
 Model construction and common instance operations are typed. The keyword arguments of the write methods (`acreate`, `create`, `aupdate`, `update`, `assign`, `aupdate_from`, `update_from`, `from_schema`, `aupdate_within`) and the plain `field=value` conditions of filter methods (`filter`, `exclude`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `adelete`, `get`, `get_or_none`, `get_as`, `get_or_none_as`, `delete`) are checked by an optional mypy plugin; without it a checker sees only broad keyword signatures and does not catch a misspelled field.
 
-Enable the plugin in `pyproject.toml`:
+A project created by `hinoki new` enables it. In another project, enable it in `pyproject.toml`:
 
 ```toml
 [tool.mypy]
@@ -18599,11 +18667,13 @@ plugins = hinoki.mypy_plugin
 
 <!-- doctest: skip reason="fragment: Task is defined outside this block" -->
 ```python
+from uuid import UUID, uuid4
+
 from hinoki.orm import Model, field, pk
 
 
 class Task(Model):
-    id: int = pk()
+    id: UUID = pk(default_factory=uuid4)
     title: str = field(max_length=50)
     done: bool = False
 
@@ -18614,10 +18684,16 @@ async def example() -> None:
     await Task.acreate(
         titel="x"
     )  # with the plugin: Unexpected field "titel" for "Task"
-    await Task.aget(title=3)  # with the plugin: incompatible type, expected "str"
+    await Task.aget(
+        title=3
+    )  # with the plugin: incompatible type, expected "str | None"
+
+
+async def find(title: str | None) -> Task | None:
+    return await Task.filter(title=title).afirst()  # None means IS NULL: accepted
 ```
 
-The plugin reports a keyword that is not a column of the model and a value whose type does not fit the column. It stays quiet for `Any` and `object` values, for unparameterized `type[Model]` helpers, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
+The plugin reports a keyword that is not a column of the model (error code `call-arg`) and a value whose type does not fit the column (`arg-type`), so `# type: ignore[arg-type]` silences one finding without hiding others. A filter condition also takes `None`, which matches `IS NULL` on any column, so an optional value such as `UUID | None` is accepted there; a write keeps the column's own type. It stays quiet for `Any` and `object` values, for unparameterized `type[Model]` helpers, for query expressions such as `F("views") + 1`, for lookups (`title__contains`) and for relation names, since reverse relations are not known statically. `returning` is accepted on the write methods.
 
 Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.
 
@@ -18664,6 +18740,30 @@ tickets = Repository(Ticket)
 ```
 
 A type variable used in `QuerySet[M]` or `type[M]` is bounded by `Model` or a subclass (`[M: Model]`). A `QuerySet` is invariant, so a function that accepts the queries of every subclass is generic (`def count[M: Keyed](query: QuerySet[M])`) rather than annotated `QuerySet[Keyed]`. A queryset is not iterable: iterate `await query`, or `query.list()` in sync code.
+
+## Error factories
+
+`APIError(details=...)` takes a `Schema` (or a sequence of them), a list, a tuple or a mapping. A helper that builds errors forwards the same shape instead of narrowing it to one form, so callers can pass `["invalid date"]` or `{"__all__": ["duplicate"]}`:
+
+```python
+from collections.abc import Mapping
+from typing import Any
+
+from hinoki import errors
+
+
+def contract_error(
+    spec: tuple[str, str, int],
+    details: list[Any] | Mapping[str, Any] | None = None,
+) -> errors.APIError:
+    code, message, status = spec
+    return errors.APIError(message, code=code, status=status, details=details)
+
+
+INVALID = ("022_001", "Payload not valid.", 400)
+by_field = contract_error(INVALID, {"__all__": ["duplicate"]})
+listed = contract_error(INVALID, ["invalid date"])
+```
 
 ## Narrowing `Unset` fields
 
@@ -19280,7 +19380,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 * The title (up to 200 characters) and body (up to 2,000) are plain text; the admin escapes both. Anything else is a `ValueError`.
 * The function runs only when the confirmation page is shown, inside a savepoint. The signed `_confirmed` token binds what it binds for a fixed text (caller, CSRF nonce, action and the exact selection), so changing the selection after confirming still answers `403`; the text is never read back from the `POST`.
 * An exception in the function is logged and answered with `409` and "This confirmation could not be prepared.", without details; `Refusal("...")` answers `409` with its own message, and `NotFound` answers `404`. A function that returns something other than a `Confirmation` is refused the same way. The restore and hard-delete confirmations keep their fixed text.
-* **Where the user lands after confirming**: a bulk action redirects back to the model's list URL with its current filter/page query and `?done=...`. When a request posts a safe relative `return_to` path inside the mounted admin (for example `return_to="/admin/posts?q=draft"`), the confirmation page keeps `return_to` in a hidden field, uses it for the **Cancel** link, and redirects there with `?done=...` merged after confirming; external URLs, protocol-relative URLs and paths outside the admin fall back to the model list.
+* **Where the user lands after confirming**: a bulk action redirects back to the model's list URL with its current filter/page query and `?done=...`. When a request posts a safe relative `return_to` path inside the mounted admin (for example `return_to="/admin/posts?q=draft"`), the confirmation page keeps `return_to` in a hidden field, uses it for the **Cancel** link, and redirects there with `?done=...` merged after confirming; external URLs, protocol-relative URLs and paths outside the admin fall back to the model list. A list opened with `?return_to=` posts it with its selection, so the same applies to rows selected there; see [Select rows and return to a page](https://hinoki.caspel.dev/dev/admin-customize.md#select-rows-and-return-to-a-page).
 
 ### Protected and restricted deletes
 
@@ -19846,6 +19946,27 @@ async def purge(action: admin.ActionRequest[None], key: int) -> admin.Redirect:
 ```
 
 The first `POST` without `_confirmed` runs `confirm_purge`, renders the confirmation page (`200`) with a signed `_confirmed` token and a hidden `return_to` input (safe admin paths only), and sets **Cancel** to `return_to` (or the admin root if `return_to` was omitted or unsafe). Submitting that form verifies the signed token and runs `purge`, which redirects (`303`) to `dest` with `?done=...` merged into its query string.
+
+### Select rows and return to a page
+
+A custom page that needs the caller to pick several rows links to the model's list with `return_to=` set to itself. The list keeps `return_to` in its search, filter, sort and page links, shows a **Back** link to it and posts it with the selection, so a bulk action and its [confirmation built from the rows](https://hinoki.caspel.dev/dev/admin-customize.md#build-the-confirmation-from-the-rows) both lead back to the page:
+
+<!-- doctest: skip reason="fragment: site and Finder are defined outside this block" -->
+
+```python
+# blog/apps/blog/adminsite.py (continued)
+@site.page("/post-finder", title="Post finder", form=Finder)
+async def post_finder(page: admin.PageRequest[Finder]) -> admin.Page:
+    back_here = page.admin_url("posts", return_to=page.path)
+    return admin.Page(
+        admin.Form(submit="Search"),
+        admin.Link("Publish several posts", back_here),
+    )
+```
+
+* The link opens `/admin/posts?return_to=%2Fadmin%2Fpost-finder`. The editor filters, selects rows and runs **Publish**; the confirmation page names the selected posts and its **Cancel** link returns to `/admin/post-finder`. Confirming runs the action on the selected rows (at most 200, within `queryset` and `can`) and redirects (`303`) to `/admin/post-finder?done=...`, and the custom page shows the action's completion notice.
+* `return_to` is accepted only as a relative path inside the mounted admin, up to 2,000 characters. An external URL, a protocol-relative URL, a path outside the admin or a longer value is dropped, and the list behaves as if it had none.
+* Built-in bulk deletes, restores and hard deletes follow the same path. The [Blog example](https://github.com/caspel26/hinoki/blob/main/examples/blog/blog/apps/blog/adminsite.py) wires this flow from its post finder.
 
 ## Show a row's history
 
@@ -20440,7 +20561,7 @@ A test runs this block against the installed package, so the names and syntax ab
 | File | Purpose |
 | --- | --- |
 | `AGENTS.md` | Commands, conventions, a pointer to [Hinoki's docs for agents](https://hinoki.caspel.dev/dev/ai-workflow.md#docs-for-agents) and where the agent's authority ends; `CLAUDE.md` points to it |
-| `rules.py` | Eight rules on from the start (below), listed in `hinoki.toml` as `[project] rules = ["<package>.rules:project_rules"]` so the application loads them without a `rules=` argument; the model rules `HNK-DB-001` and `HNK-DB-002` commented out until the first model exists, because a model rule that matches no model fails |
+| `rules.py` | Nine rules on from the start (below), listed in `hinoki.toml` as `[project] rules = ["<package>.rules:project_rules"]` so the application loads them without a `rules=` argument; the model rules `HNK-DB-001` and `HNK-DB-002` commented out until the first model exists, because a model rule that matches no model fails |
 | `.mcp.json` | Starts the [development MCP](https://hinoki.caspel.dev/dev/dev-mcp.md) |
 | `hinoki-rules.toml` | The owner's waivers |
 
@@ -20449,6 +20570,7 @@ A test runs this block against the installed package, so the names and syntax ab
 | `HNK-ACC-001`, `HNK-ACC-002` | Every action names an access policy and a permission |
 | `HNK-API-001`, `HNK-API-002` | Responses are concrete `Schema` types (or `hinoki.schema.JsonObject` when keys are decided at runtime) |
 | `HNK-API-003` | Lists are paginated |
+| `HNK-SEC-001` | Responses keep the security headers and the request id |
 | `HNK-TXN-001` | Writes run in a transaction |
 | `HNK-SCH-001` | Fields such as `password_hash` never appear in a response `Schema` |
 | `HNK-SCH-002` | Request text has a length limit |
@@ -21187,7 +21309,7 @@ HTTPS terminates somewhere you control (`Admin(secure_cookies=True)` behind a pr
 
 ## 10. Rules to turn on from day one
 
-`hinoki new` enables eight rules (`HNK-ACC-001`, `HNK-ACC-002`, `HNK-API-001`, `HNK-API-002`, `HNK-API-003`, `HNK-TXN-001`, `HNK-SCH-001`, `HNK-SCH-002`) and leaves the model rules `HNK-DB-001` and `HNK-DB-002` commented out until the first model exists. Turn those on then, and add `Imports.forbid` (`HNK-IMP-001`) for the direction in [section 1](https://hinoki.caspel.dev/dev/patterns.md#1-three-layers-one-direction). List the rule modules in the manifest, `[project] rules = ["tracker.rules:policy", "tracker.rules:layers"]`, and `Hinoki()` loads them; project-wide `middleware` is listed the same way (see [rules](https://hinoki.caspel.dev/dev/rules.md) and [middleware](https://hinoki.caspel.dev/dev/middleware.md#declaring-middleware-in-hinokitoml)). Waivers live in `hinoki-rules.toml`, are the owner's decision, carry a reason and a bounded target, and are never edited by tools or agents to pass a check.
+`hinoki new` enables nine rules (`HNK-ACC-001`, `HNK-ACC-002`, `HNK-API-001`, `HNK-API-002`, `HNK-API-003`, `HNK-SEC-001`, `HNK-TXN-001`, `HNK-SCH-001`, `HNK-SCH-002`) and leaves the model rules `HNK-DB-001` and `HNK-DB-002` commented out until the first model exists. Turn those on then, and add `Imports.forbid` (`HNK-IMP-001`) for the direction in [section 1](https://hinoki.caspel.dev/dev/patterns.md#1-three-layers-one-direction). List the rule modules in the manifest, `[project] rules = ["tracker.rules:policy", "tracker.rules:layers"]`, and `Hinoki()` loads them; project-wide `middleware` is listed the same way (see [rules](https://hinoki.caspel.dev/dev/rules.md) and [middleware](https://hinoki.caspel.dev/dev/middleware.md#declaring-middleware-in-hinokitoml)). Waivers live in `hinoki-rules.toml`, are the owner's decision, carry a reason and a bounded target, and are never edited by tools or agents to pass a check.
 
 ## 11. Anti-patterns
 

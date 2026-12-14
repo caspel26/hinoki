@@ -570,7 +570,7 @@
           <h1 id="check-architecture-with-rules">Check architecture with rules<a class="headerlink" href="#check-architecture-with-rules" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></span>
             <span>20 min read</span>
           </p>
           
@@ -733,7 +733,11 @@ routes, which open their own short transactions.</p>
 <span class="n">rules</span> <span class="o">=</span> <span class="n">RuleSet</span><span class="p">(</span><span class="n">Actions</span><span class="o">.</span><span class="n">require_consistent_errors</span><span class="p">())</span>
 </code></pre></div>
 <h2 id="an-opt-in-rule-security-headers-and-request-id">An opt-in rule: security headers and request id<a class="headerlink" href="#an-opt-in-rule-security-headers-and-request-id" title="Permanent link">&para;</a></h2>
-<p><code>Actions.require_security_headers(match="*", except_=())</code> (<code>HNK-SEC-001</code>, phase <code>startup</code>) runs when you add it to your <code>RuleSet</code>. Security headers (<code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>, <code>Referrer-Policy</code>) and request id (<code>X-Request-Id</code>) are enabled by default in Hinoki, so an application using the defaults reports zero findings. The rule reports a violation only when a route, a <code>Mount</code>, or <code>SecuritySettings</code> actively disables them (<code>security_headers=False</code>, <code>request_id=False</code>, <code>Mount(..., excluded_security_headers=...)</code>, <code>SecuritySettings.excluded_headers</code>, <code>SecuritySettings.frame_options=None</code>, or <code>SecuritySettings.status_exclusions</code> with <code>status_excluded_headers</code>), with a fix hint naming the exact option to change. A <code>Mount(..., excluded_security_headers=())</code> that restores all headers overrides <code>SecuritySettings.excluded_headers</code> for its routes and passes.</p>
+<p><code>Actions.require_security_headers(match="*", except_=())</code> (<code>HNK-SEC-001</code>, phase <code>startup</code>) runs when you add it to your <code>RuleSet</code>. Security headers (<code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>, <code>Referrer-Policy</code>) and request id (<code>X-Request-Id</code>) are enabled by default in Hinoki, so an application using the defaults reports zero findings. The rule reports a violation only when a route, a <code>Mount</code>, or <code>SecuritySettings</code> actively disables them (<code>security_headers=False</code>, <code>request_id=False</code>, <code>Mount(..., excluded_security_headers=...)</code>, <code>SecuritySettings.excluded_headers</code>, <code>SecuritySettings.frame_options=None</code>, or <code>SecuritySettings.status_exclusions</code> with <code>status_excluded_headers</code>), with a fix hint naming the exact option to change. A <code>Mount(..., excluded_security_headers=())</code> that restores all headers overrides <code>SecuritySettings.excluded_headers</code> for its routes and passes. A project created by <code>hinoki new</code> turns the rule on for its package. Without it, <code>hinoki check</code> still <a href="../inspect/#check">lists the route opt-outs</a> and adds a note naming the rule and the handlers to put in <code>except_</code>; a probe that answers without the headers on purpose is accepted that way:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.rules</span><span class="w"> </span><span class="kn">import</span> <span class="n">Actions</span>
+
+<span class="n">Actions</span><span class="o">.</span><span class="n">require_security_headers</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="s2">"shop.*"</span><span class="p">,</span> <span class="n">except_</span><span class="o">=</span><span class="p">[</span><span class="s2">"shop.api.health"</span><span class="p">])</span>
+</code></pre></div>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">http</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.rules</span><span class="w"> </span><span class="kn">import</span> <span class="n">Actions</span><span class="p">,</span> <span class="n">RuleSet</span>
 
@@ -1184,7 +1188,7 @@ same ID twice.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/rules.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

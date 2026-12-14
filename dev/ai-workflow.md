@@ -58,7 +58,7 @@ A test runs this block against the installed package, so the names and syntax ab
 | File | Purpose |
 | --- | --- |
 | `AGENTS.md` | Commands, conventions, a pointer to [Hinoki's docs for agents](https://hinoki.caspel.dev/dev/ai-workflow.md#docs-for-agents) and where the agent's authority ends; `CLAUDE.md` points to it |
-| `rules.py` | Eight rules on from the start (below), listed in `hinoki.toml` as `[project] rules = ["<package>.rules:project_rules"]` so the application loads them without a `rules=` argument; the model rules `HNK-DB-001` and `HNK-DB-002` commented out until the first model exists, because a model rule that matches no model fails |
+| `rules.py` | Nine rules on from the start (below), listed in `hinoki.toml` as `[project] rules = ["<package>.rules:project_rules"]` so the application loads them without a `rules=` argument; the model rules `HNK-DB-001` and `HNK-DB-002` commented out until the first model exists, because a model rule that matches no model fails |
 | `.mcp.json` | Starts the [development MCP](https://hinoki.caspel.dev/dev/dev-mcp.md) |
 | `hinoki-rules.toml` | The owner's waivers |
 
@@ -67,6 +67,7 @@ A test runs this block against the installed package, so the names and syntax ab
 | `HNK-ACC-001`, `HNK-ACC-002` | Every action names an access policy and a permission |
 | `HNK-API-001`, `HNK-API-002` | Responses are concrete `Schema` types (or `hinoki.schema.JsonObject` when keys are decided at runtime) |
 | `HNK-API-003` | Lists are paginated |
+| `HNK-SEC-001` | Responses keep the security headers and the request id |
 | `HNK-TXN-001` | Writes run in a transaction |
 | `HNK-SCH-001` | Fields such as `password_hash` never appear in a response `Schema` |
 | `HNK-SCH-002` | Request text has a length limit |

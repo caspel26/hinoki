@@ -570,8 +570,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>55 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></span>
+            <span>56 min read</span>
           </p>
           
         </header>
@@ -866,7 +866,7 @@ purging is hidden and refused unless the model admin opts in with
 <li>The title (up to 200 characters) and body (up to 2,000) are plain text; the admin escapes both. Anything else is a <code>ValueError</code>.</li>
 <li>The function runs only when the confirmation page is shown, inside a savepoint. The signed <code>_confirmed</code> token binds what it binds for a fixed text (caller, CSRF nonce, action and the exact selection), so changing the selection after confirming still answers <code>403</code>; the text is never read back from the <code>POST</code>.</li>
 <li>An exception in the function is logged and answered with <code>409</code> and "This confirmation could not be prepared.", without details; <code>Refusal("...")</code> answers <code>409</code> with its own message, and <code>NotFound</code> answers <code>404</code>. A function that returns something other than a <code>Confirmation</code> is refused the same way. The restore and hard-delete confirmations keep their fixed text.</li>
-<li><strong>Where the user lands after confirming</strong>: a bulk action redirects back to the model's list URL with its current filter/page query and <code>?done=...</code>. When a request posts a safe relative <code>return_to</code> path inside the mounted admin (for example <code>return_to="/admin/posts?q=draft"</code>), the confirmation page keeps <code>return_to</code> in a hidden field, uses it for the <strong>Cancel</strong> link, and redirects there with <code>?done=...</code> merged after confirming; external URLs, protocol-relative URLs and paths outside the admin fall back to the model list.</li>
+<li><strong>Where the user lands after confirming</strong>: a bulk action redirects back to the model's list URL with its current filter/page query and <code>?done=...</code>. When a request posts a safe relative <code>return_to</code> path inside the mounted admin (for example <code>return_to="/admin/posts?q=draft"</code>), the confirmation page keeps <code>return_to</code> in a hidden field, uses it for the <strong>Cancel</strong> link, and redirects there with <code>?done=...</code> merged after confirming; external URLs, protocol-relative URLs and paths outside the admin fall back to the model list. A list opened with <code>?return_to=</code> posts it with its selection, so the same applies to rows selected there; see <a href="#select-rows-and-return-to-a-page">Select rows and return to a page</a>.</li>
 </ul>
 <h3 id="protected-and-restricted-deletes">Protected and restricted deletes<a class="headerlink" href="#protected-and-restricted-deletes" title="Permanent link">&para;</a></h3>
 <p>Before showing a delete confirmation or running a physical delete (single-row delete, bulk delete on a non-soft-delete model, or bulk <code>hard-delete</code>), the admin checks every <code>OnDelete.PROTECT</code> and <code>OnDelete.RESTRICT</code> foreign key referencing the model. When dependent rows exist, the admin answers <code>409</code> with a refusal page and a <strong>Back</strong> link (no delete form or <code>_confirmed</code> token) instead of failing with a database error:</p>
@@ -1514,6 +1514,24 @@ neither counts a row the caller may not see:</p>
     <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Redirect</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">dest</span><span class="p">,</span> <span class="n">notice</span><span class="o">=</span><span class="s2">"purged"</span><span class="p">)</span>
 </code></pre></div>
 <p>The first <code>POST</code> without <code>_confirmed</code> runs <code>confirm_purge</code>, renders the confirmation page (<code>200</code>) with a signed <code>_confirmed</code> token and a hidden <code>return_to</code> input (safe admin paths only), and sets <strong>Cancel</strong> to <code>return_to</code> (or the admin root if <code>return_to</code> was omitted or unsafe). Submitting that form verifies the signed token and runs <code>purge</code>, which redirects (<code>303</code>) to <code>dest</code> with <code>?done=...</code> merged into its query string.</p>
+<h3 id="select-rows-and-return-to-a-page">Select rows and return to a page<a class="headerlink" href="#select-rows-and-return-to-a-page" title="Permanent link">&para;</a></h3>
+<p>A custom page that needs the caller to pick several rows links to the model's list with <code>return_to=</code> set to itself. The list keeps <code>return_to</code> in its search, filter, sort and page links, shows a <strong>Back</strong> link to it and posts it with the selection, so a bulk action and its <a href="#build-the-confirmation-from-the-rows">confirmation built from the rows</a> both lead back to the page:</p>
+<!-- doctest: skip reason="fragment: site and Finder are defined outside this block" -->
+
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># blog/apps/blog/adminsite.py (continued)</span>
+<span class="nd">@site</span><span class="o">.</span><span class="n">page</span><span class="p">(</span><span class="s2">"/post-finder"</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">"Post finder"</span><span class="p">,</span> <span class="n">form</span><span class="o">=</span><span class="n">Finder</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">post_finder</span><span class="p">(</span><span class="n">page</span><span class="p">:</span> <span class="n">admin</span><span class="o">.</span><span class="n">PageRequest</span><span class="p">[</span><span class="n">Finder</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="n">back_here</span> <span class="o">=</span> <span class="n">page</span><span class="o">.</span><span class="n">admin_url</span><span class="p">(</span><span class="s2">"posts"</span><span class="p">,</span> <span class="n">return_to</span><span class="o">=</span><span class="n">page</span><span class="o">.</span><span class="n">path</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">admin</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Form</span><span class="p">(</span><span class="n">submit</span><span class="o">=</span><span class="s2">"Search"</span><span class="p">),</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Link</span><span class="p">(</span><span class="s2">"Publish several posts"</span><span class="p">,</span> <span class="n">back_here</span><span class="p">),</span>
+    <span class="p">)</span>
+</code></pre></div>
+<ul>
+<li>The link opens <code>/admin/posts?return_to=%2Fadmin%2Fpost-finder</code>. The editor filters, selects rows and runs <strong>Publish</strong>; the confirmation page names the selected posts and its <strong>Cancel</strong> link returns to <code>/admin/post-finder</code>. Confirming runs the action on the selected rows (at most 200, within <code>queryset</code> and <code>can</code>) and redirects (<code>303</code>) to <code>/admin/post-finder?done=...</code>, and the custom page shows the action's completion notice.</li>
+<li><code>return_to</code> is accepted only as a relative path inside the mounted admin, up to 2,000 characters. An external URL, a protocol-relative URL, a path outside the admin or a longer value is dropped, and the list behaves as if it had none.</li>
+<li>Built-in bulk deletes, restores and hard deletes follow the same path. The <a href="https://github.com/caspel26/hinoki/blob/main/examples/blog/blog/apps/blog/adminsite.py">Blog example</a> wires this flow from its post finder.</li>
+</ul>
 <h2 id="show-a-rows-history">Show a row's history<a class="headerlink" href="#show-a-rows-history" title="Permanent link">&para;</a></h2>
 <p><code>Admin(history=read)</code> adds a <strong>History</strong> link to each row's edit page and a page at <code>/&lt;model&gt;/&lt;key&gt;/history</code>. <code>read</code> is an <code>async</code> function <code>(target_type, target_id, limit)</code> returning the newest <a href="#add-a-mutating-action"><code>AuditEntry</code></a> records of that row first, from wherever your <code>audit=</code> sink stores them. Hinoki shows the time, actor, action and summary of at most 50 entries, escaped. The page needs the <code>view</code> grant on the row and answers <code>404</code> otherwise, or when no <code>history=</code> is set:</p>
 <!-- doctest: skip reason="fragment: admin is defined outside this block" -->
@@ -2040,7 +2058,7 @@ neither counts a row the caller may not see:</p>
           </li><li><a href="#add-a-page">Add a page</a>
             <ul><li><a href="#what-a-handler-receives-and-returns">What a handler receives and returns</a></li><li><a href="#charts">Charts</a></li><li><a href="#local-day-stats-and-charts">Local-day stats and charts</a></li><li><a href="#read-rows-on-a-page">Read rows on a page</a></li><li><a href="#reuse-blocks-across-pages">Reuse blocks across pages</a></li><li><a href="#use-components-in-admin-pages">Use components in admin pages</a></li><li><a href="#a-detail-page-as-a-class">A detail page as a class</a></li><li><a href="#the-form">The form</a></li><li><a href="#who-may-open-a-page">Who may open a page</a></li></ul>
           </li><li><a href="#add-a-mutating-action">Add a mutating action</a>
-            <ul><li><a href="#confirm-an-action-and-return-with-return_to">Confirm an action and return with return_to</a></li></ul>
+            <ul><li><a href="#confirm-an-action-and-return-with-return_to">Confirm an action and return with return_to</a></li><li><a href="#select-rows-and-return-to-a-page">Select rows and return to a page</a></li></ul>
           </li><li><a href="#show-a-rows-history">Show a row's history</a></li><li><a href="#several-forms-on-one-page">Several forms on one page</a>
             <ul><li><a href="#choices-from-a-loader">Choices from a loader</a></li></ul>
           </li><li><a href="#upload-a-file">Upload a file</a></li><li><a href="#export-files-download">Export files (Download)</a></li><li><a href="#edit-child-rows-on-the-parents-page-inlines">Edit child rows on the parent's page (inlines)</a></li><li><a href="#replace-the-html-or-the-stylesheet">Replace the HTML or the stylesheet</a>
@@ -2051,7 +2069,7 @@ neither counts a row the caller may not see:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

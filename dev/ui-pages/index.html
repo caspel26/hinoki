@@ -570,8 +570,8 @@
           <h1 id="build-html-pages-from-blocks">Build HTML pages from blocks<a class="headerlink" href="#build-html-pages-from-blocks" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -665,7 +665,7 @@
 </tr>
 <tr>
 <td><code>ui.Link(label, href)</code></td>
-<td>a link as a block of its own, in a section, or in a cell. An address that is not a same-site path or <code>http(s)</code> is shown as plain text</td>
+<td>a link as a block of its own, in a section, or in a cell. Same-site paths, <code>http(s)</code>, <code>mailto:</code> and <code>tel:</code> render as <code>&lt;a&gt;</code>; other schemes are shown as plain text</td>
 </tr>
 <tr>
 <td>a <a href="../ui-components/"><code>ui.Component</code></a></td>
@@ -677,27 +677,54 @@
 </tr>
 </tbody>
 </table>
+<p><code>Text</code>, <code>Notice</code>, <code>Table</code>, <code>Details</code>, <code>Stats</code>, <code>Section</code> and <code>Link</code> also accept keyword-only <code>css_class=</code> (space-separated CSS class tokens) and <code>attrs=</code> (a mapping of safe HTML attributes: <code>id</code>, <code>role</code>, <code>title</code>, <code>lang</code>, <code>dir</code>, <code>tabindex</code>, <code>data-*</code> and <code>aria-*</code>; event handlers and <code>style</code> are refused). When a key in <code>attrs</code> matches a default attribute on the block's root element (such as <code>role</code> on <code>Notice</code>, or <code>tabindex</code>, <code>role</code>, and <code>aria-label</code> on <code>Table</code>), the value in <code>attrs</code> overrides the default. <code>ui.Page</code> and <code>ui.Section</code> skip <code>None</code> and <code>False</code> entries in <code>*blocks</code>, so conditional expressions such as <code>retry and ui.Link("Try again", "/")</code> work inline.</p>
+<p>In page templates (<code>components/Name.html</code>), <code>{% if val is none %}</code> and <code>{% if val is not none %}</code> test explicitly for <code>None</code>, so falsy values such as <code>0</code> or <code>""</code> are preserved instead of being treated as empty. Both forms guard non-<code>None</code> branches for parameter inference.</p>
 <p><code>ui.Badge</code>, <code>ui.Avatar</code> and <code>ui.Tone</code> are cell values and colours; <code>ui.Stat</code> goes inside <code>ui.Stats</code>. Text, numbers, dates and <code>None</code> in a cell or a detail value are escaped as text; a <code>datetime</code> is shown as <code>YYYY-MM-DD HH:MM</code> in the application's timezone (<code>timezone</code> in the <a href="../utilities/#application-timezone">settings</a>); the page above shows <code>2026-12-01 23:30</code> for 22:30 UTC under <code>Europe/Rome</code>. <code>Raw</code> is not special in a cell: it is escaped like any text.</p>
 <p>The <code>UiDocument</code> component uses the shared <code>Document</code> skeleton for the page head, skip link and surrounding HTML. It provides the main content area, page stylesheets and scripts. The admin uses the same skeleton and supplies its script as a rendered block. The sign-in page also has a keyboard skip link that focuses the form's main region.</p>
 <h2 id="uipage"><code>ui.Page</code><a class="headerlink" href="#uipage" title="Permanent link">&para;</a></h2>
 <!-- doctest: skip reason="fragment: ui is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span><span class="o">*</span><span class="n">blocks</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">subtitle</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span> <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span> <span class="n">scripts</span><span class="o">=</span><span class="p">())</span>
+<div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
+    <span class="o">*</span><span class="n">blocks</span><span class="p">,</span>
+    <span class="n">title</span><span class="p">,</span>
+    <span class="n">subtitle</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span>
+    <span class="n">head_title</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">heading</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">body_class</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span>
+    <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span>
+    <span class="n">scripts</span><span class="o">=</span><span class="p">(),</span>
+    <span class="n">inline_scripts</span><span class="o">=</span><span class="p">(),</span>
+<span class="p">)</span>
 </code></pre></div>
 <ul>
 <li><code>title</code> is required: it is the <code>&lt;title&gt;</code> (followed by the renderer's <code>site</code>) and the page's <code>&lt;h1&gt;</code>. An empty one is a <code>ValueError</code> (<code>a ui.Page needs a title</code>).</li>
+<li><code>head_title</code> overrides <code>&lt;title&gt;</code> independently of the visible <code>&lt;h1&gt;</code>; set <code>heading=False</code> to omit the <code>&lt;h1&gt;</code> element while keeping <code>&lt;title&gt;</code>.</li>
+<li><code>body_class</code> adds space-separated CSS classes to <code>&lt;body&gt;</code>.</li>
 <li><code>stylesheets</code> and <code>scripts</code> are same-origin paths added after the renderer's own; a script is loaded with <code>defer</code>. Anything that is not a path on this origin, such as <code>https://cdn.example/x.css</code>, <code>//host/x.js</code> or <code>x.css</code>, is a <code>ValueError</code> when the <code>Page</code> or the renderer is built:</li>
 </ul>
 <div class="language-text highlight"><pre><span></span><code>ValueError: stylesheets: 'https://cdn.example/x.css' is not a same-origin path such as '/static/app.css' (the page's CSP only allows its own origin)
 </code></pre></div>
 <ul>
+<li><code>inline_scripts</code> is an opt-in sequence of inline JavaScript strings rendered as <code>&lt;script nonce="..."&gt;...&lt;/script&gt;</code> at the end of <code>&lt;body&gt;</code>. Each <code>Page</code> with <code>inline_scripts</code> gets a fresh per-page cryptographic nonce, and the renderer adds <code>script-src 'self' 'nonce-&lt;nonce&gt;'</code> to that response's <code>Content-Security-Policy</code> header automatically. Strings containing <code>&lt;/script</code> or <code>&lt;!--</code> are refused with <code>ValueError</code>.</li>
 <li>A <code>Form</code>, an <code>ActionButton</code> or an <code>ActionForm</code>, anywhere in the page (also in a section, a cell or a detail value), is a <code>TypeError</code> when the page is built, because a ui page is read-only:</li>
 </ul>
 <div class="language-text highlight"><pre><span></span><code>TypeError: a ui.Page cannot hold ActionButton: it is an admin block; ui pages are read-only
 </code></pre></div>
 <h2 id="uipagerenderer"><code>ui.PageRenderer</code><a class="headerlink" href="#uipagerenderer" title="Permanent link">&para;</a></h2>
-<!-- doctest: skip reason="signature sketch, not code" -->
-<div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">PageRenderer</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">assets</span><span class="o">=</span><span class="s2">"/_ui"</span><span class="p">,</span> <span class="n">theme</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">site</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span> <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span> <span class="n">scripts</span><span class="o">=</span><span class="p">(),</span> <span class="n">lang</span><span class="o">=</span><span class="s2">"en"</span><span class="p">,</span> <span class="n">templates</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
-</code></pre></div>
+<p><!-- doctest: skip reason="signature sketch, not code" -->
+<div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">PageRenderer</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">assets</span><span class="o">=</span><span class="s2">"/_ui"</span><span class="p">,</span>
+    <span class="n">theme</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">site</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span>
+    <span class="n">stylesheets</span><span class="o">=</span><span class="p">(),</span>
+    <span class="n">scripts</span><span class="o">=</span><span class="p">(),</span>
+    <span class="n">lang</span><span class="o">=</span><span class="s2">"en"</span><span class="p">,</span>
+    <span class="n">templates</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">icons</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">minimal</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">check_uses</span><span class="o">=</span><span class="p">(),</span>
+<span class="p">)</span>
+</code></pre></div></p>
 <table>
 <thead>
 <tr>
@@ -730,9 +757,40 @@
 <td><code>templates</code></td>
 <td>a directory of <a href="../templates/">template-only components</a>, <code>components/Name.html</code>, for this renderer only; they win over the app's templates directory (<code>[ui] templates</code> in <code>hinoki.toml</code>). A relative path is resolved against the current directory when the renderer starts</td>
 </tr>
+<tr>
+<td><code>icons</code></td>
+<td>SVG icon sprite mode: <code>"all"</code> (default) embeds the full sprite, <code>"used"</code> embeds only <code>&lt;symbol&gt;</code> elements referenced by the rendered page (none if no icons are used), <code>"none"</code> omits the sprite</td>
+</tr>
+<tr>
+<td><code>minimal</code></td>
+<td>when <code>True</code>, omits the built-in theme stylesheet <code>&lt;link&gt;</code> and defaults <code>icons</code> to <code>"used"</code> for lean standalone pages</td>
+</tr>
+<tr>
+<td><code>check_uses</code></td>
+<td>modules, functions or Python source paths whose literal <code>ui.use(...)</code> calls are checked against this renderer's templates at startup (<code>prepare()</code> and <code>reload()</code>). You can also call <code>ui.check_uses(target, renderer)</code> directly in tests</td>
+</tr>
 </tbody>
 </table>
 <p>Use the renderer as the <code>renderers=[...]</code> of a route whose handler returns a <code>ui.Page</code>. Returning anything else is a <code>TypeError</code>, so a <code>500</code> (<code>ui.PageRenderer renders a ui.Page, not str</code>). Nothing is read when the renderer is created; it reads its templates (its <code>templates=</code> directory, the app's templates directory and the built-in components) and builds its stylesheet when the application starts.</p>
+<h3 id="fragments-and-reloading-templates">Fragments and reloading templates<a class="headerlink" href="#fragments-and-reloading-templates" title="Permanent link">&para;</a></h3>
+<p>Use <code>pages.fragment(*blocks)</code> to render one or more blocks as an HTML fragment without the <code>&lt;!doctype html&gt;</code> wrapper, or <code>pages.respond_fragment(*blocks, status=200)</code> to return an <code>http.HTML</code> response with the renderer's <code>Content-Security-Policy</code> and <code>Cache-Control: no-store</code> headers. Call <code>pages.reload()</code> to re-read and re-compile templates from disk in-process (keeping the previous prepared templates intact if a template has an error).</p>
+<!-- doctest: skip reason="fragment: ui is imported outside this block" -->
+
+<div class="language-python highlight"><pre><span></span><code><span class="n">pages</span> <span class="o">=</span> <span class="n">ui</span><span class="o">.</span><span class="n">PageRenderer</span><span class="p">(</span><span class="n">minimal</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">stylesheets</span><span class="o">=</span><span class="p">[</span><span class="s2">"/static/standalone.css"</span><span class="p">])</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/callback"</span><span class="p">,</span> <span class="n">renderers</span><span class="o">=</span><span class="p">[</span><span class="n">pages</span><span class="p">])</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">callback</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">ui</span><span class="o">.</span><span class="n">Page</span><span class="p">(</span>
+        <span class="n">ui</span><span class="o">.</span><span class="n">Notice</span><span class="p">(</span><span class="s2">"Signed in."</span><span class="p">,</span> <span class="s2">"ok"</span><span class="p">,</span> <span class="n">css_class</span><span class="o">=</span><span class="s2">"card"</span><span class="p">),</span>
+        <span class="n">ui</span><span class="o">.</span><span class="n">Link</span><span class="p">(</span><span class="s2">"Contact support"</span><span class="p">,</span> <span class="s2">"mailto:support@example.com"</span><span class="p">),</span>
+        <span class="n">title</span><span class="o">=</span><span class="s2">"Signed in"</span><span class="p">,</span>
+        <span class="n">head_title</span><span class="o">=</span><span class="s2">"Callback"</span><span class="p">,</span>
+        <span class="n">heading</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+        <span class="n">body_class</span><span class="o">=</span><span class="s2">"standalone"</span><span class="p">,</span>
+        <span class="n">inline_scripts</span><span class="o">=</span><span class="p">[</span><span class="s1">'window.location.replace("/app");'</span><span class="p">],</span>
+    <span class="p">)</span>
+</code></pre></div>
 <h3 id="the-stylesheet-route">The stylesheet route<a class="headerlink" href="#the-stylesheet-route" title="Permanent link">&para;</a></h3>
 <p>Including the renderer adds one hidden, public route, <code>GET /_ui/{*path}</code>, that serves the theme's stylesheet, <code>/_ui/{theme}.css</code>, and its <a href="../themes/#assets">assets</a>, <code>/_ui/assets/{theme}/{file}</code>; any other path answers <code>404</code>. Each page links it with a version, <code>/_ui/paper.css?v=901eaf7935</code>, answered with <code>cache-control: public, max-age=31536000, immutable</code> when <code>v</code> is the current version and <code>no-cache</code> otherwise. Under <code>Mount("/support", [pages, order])</code> the route and the link move under <code>/support</code>; one renderer object is included under one mount only (<code>use one renderer per mount</code>). The route stays out of the OpenAPI document and of application MCP; the page routes stay in them, as <code>text/html</code> with an empty schema (add <code>include_in_schema=False</code> to hide one).</p>
 <p>A route that renders with a renderer the application does not include stops startup:</p>
@@ -793,14 +851,14 @@
           
           
             <ul><li><a href="#blocks">Blocks</a></li><li><a href="#uipage">ui.Page</a></li><li><a href="#uipagerenderer">ui.PageRenderer</a>
-            <ul><li><a href="#the-stylesheet-route">The stylesheet route</a></li><li><a href="#headers">Headers</a></li><li><a href="#another-status">Another status</a></li><li><a href="#errors-stay-json">Errors stay JSON</a></li><li><a href="#read-only">Read-only</a></li></ul>
+            <ul><li><a href="#fragments-and-reloading-templates">Fragments and reloading templates</a></li><li><a href="#the-stylesheet-route">The stylesheet route</a></li><li><a href="#headers">Headers</a></li><li><a href="#another-status">Another status</a></li><li><a href="#errors-stay-json">Errors stay JSON</a></li><li><a href="#read-only">Read-only</a></li></ul>
           </li><li><a href="#share-blocks-with-the-admin">Share blocks with the admin</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/ui-pages.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
