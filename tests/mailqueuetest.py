@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from hinoki import db, mail
+from hinoki import context, db, mail
 from hinoki.db import Database
 from hinoki.mailqueue import (
     EmailQueue,
@@ -155,6 +155,33 @@ def test_queue_settings_are_validated() -> None:
         EmailQueue(possibly_sent="never")  # type: ignore[arg-type]
     with pytest.raises(EmailQueueError, match="at least 1"):
         EmailQueue(max_pending=0)
+
+
+async def test_a_sync_enqueue_joins_the_sync_atomic_block(
+    outbox_db: Database,
+) -> None:
+    queue = EmailQueue()
+
+    def rolled_back() -> None:
+        with db.atomic():
+            queue.enqueue(hello("lost"))
+            raise ZeroDivisionError
+
+    def work() -> None:
+        with db.atomic():
+            queue.enqueue(hello("kept"), idempotency_key="kept")
+        with pytest.raises(ZeroDivisionError):
+            rolled_back()
+
+    token = context.event_loop.set(asyncio.get_running_loop())
+    try:
+        await asyncio.to_thread(work)
+    finally:
+        context.event_loop.reset(token)
+    assert (await queue.astats())["pending"] == 1
+    kept = await queue.aenqueue(hello("kept"), idempotency_key="kept")
+    assert kept.attempt == 0
+    assert (await queue.astats())["pending"] == 1
 
 
 async def test_a_rollback_drops_the_message_and_a_commit_keeps_it(
@@ -470,6 +497,77 @@ async def test_a_send_cancelled_at_shutdown_goes_back_marked_possibly_sent(
         await mailer.aclose()
     back = await row_of(queue, queued.id)
     assert back.status == "pending" and back.possibly_sent and back.attempt == 1
+
+
+async def test_stop_is_honoured_while_every_delivery_slot_is_busy(
+    outbox_db: Database,
+) -> None:
+    queue = fast_queue(backoff_base=60, backoff_max=60)
+    mailer = SlowMailer(
+        EmailSettings(backend="memory", default_sender="noreply@example.com"),  # type: ignore[arg-type]
+        delay=30,
+    )
+    try:
+        queued = await queue.aenqueue(hello())
+        worker = EmailQueueWorker(queue, mailer, concurrency=1, shutdown_timeout=0.05)
+        task = await stopping_after_start(worker, mailer)
+        await asyncio.wait_for(task, 5)
+        assert worker.stats()["in_flight"] == 0
+    finally:
+        await mailer.aclose()
+    back = await row_of(queue, queued.id)
+    assert back.status == "pending" and back.possibly_sent
+    claim = await queue.aclaim("next")
+    assert claim is not None and claim.mail.id == queued.id
+
+
+async def test_a_failure_of_the_loop_still_drains_the_sends_in_flight(
+    outbox_db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue = fast_queue()
+    mailer = SlowMailer(
+        EmailSettings(backend="memory", default_sender="noreply@example.com"),  # type: ignore[arg-type]
+        delay=30,
+    )
+    claim = queue.aclaim
+    calls = 0
+
+    async def flaky(worker_id: str) -> object:
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            await asyncio.wait_for(mailer.started.wait(), 5)
+            raise RuntimeError("claim failed")
+        return await claim(worker_id)
+
+    monkeypatch.setattr(queue, "aclaim", flaky)
+    try:
+        queued = await queue.aenqueue(hello())
+        worker = EmailQueueWorker(queue, mailer, concurrency=2, shutdown_timeout=0.05)
+        with pytest.raises(RuntimeError, match="claim failed"):
+            await asyncio.wait_for(worker.run(asyncio.Event()), 5)
+        assert worker.stats()["in_flight"] == 0
+    finally:
+        await mailer.aclose()
+    back = await row_of(queue, queued.id)
+    assert back.status == "pending" and back.possibly_sent
+
+
+async def test_reclaim_sorts_expired_leases_by_attempts_and_hold(
+    outbox_db: Database,
+) -> None:
+    queue = fast_queue(lease_seconds=0.05, max_attempts=1)
+    exhausted = await queue.aenqueue(hello("exhausted"))
+    assert await queue.aclaim("w1") is not None
+    await asyncio.sleep(0.08)
+    assert await queue.areclaim_stale() == 1
+    assert (await row_of(queue, exhausted.id)).status == "dead"
+    roomy = fast_queue(lease_seconds=0.05, max_attempts=3)
+    retry = await roomy.aenqueue(hello("retry"))
+    assert await roomy.aclaim("w1") is not None
+    await asyncio.sleep(0.08)
+    assert await roomy.areclaim_stale() == 1
+    assert (await row_of(roomy, retry.id)).status == "pending"
 
 
 async def test_a_send_past_its_timeout_counts_as_an_unknown_outcome(

@@ -34,7 +34,7 @@ from uuid import uuid4
 
 from hinoki import jsontext
 from hinoki.blocking import run_sync
-from hinoki.db import Database, UniqueViolation
+from hinoki.db import Database, UniqueViolation, lending_transaction, may_nest
 from hinoki.jobs import RECLAIM_INTERVAL, _holders, _signal_stop_event
 from hinoki.mail import (
     Address,
@@ -90,6 +90,10 @@ PERMANENT: Final = frozenset(
     }
 )
 """Errors a retry cannot fix: the message goes dead at once."""
+META_COLUMNS: Final = (
+    "id, status, attempt, max_attempts, available_at, idempotency_key, "
+    "message_id, last_error, possibly_sent, created_at, updated_at, sent_at"
+)
 LEASE_LOST_ERROR: Final = "lease expired: delivery outcome unknown"
 SHUTDOWN_ERROR: Final = "worker stopped during the send: delivery outcome unknown"
 TIMEOUT_ERROR: Final = "send timed out: delivery outcome unknown"
@@ -354,14 +358,17 @@ class EmailQueue:
         delay: timedelta | float = 0.0,
     ) -> QueuedMail:
         """Sync twin of ``aenqueue``."""
-        return run_sync(
-            self.aenqueue(message, idempotency_key=idempotency_key, delay=delay)
-        )
+        # The thread blocks while the task runs, so that task may open the
+        # insert's savepoint inside the thread's ``db.atomic()`` block.
+        with lending_transaction():
+            return run_sync(
+                self.aenqueue(message, idempotency_key=idempotency_key, delay=delay)
+            )
 
     async def _by_key(self, database: Database, key: str) -> QueuedMail | None:
         (p1,) = _holders(database.dialect, 1)
         row = await database.afetch_one(
-            f"SELECT * FROM {self.table} WHERE idempotency_key = {p1}",  # noqa: S608
+            f"SELECT {META_COLUMNS} FROM {self.table} WHERE idempotency_key = {p1}",  # noqa: S608
             key,
         )
         return None if row is None else _row_mail(row)
@@ -383,10 +390,13 @@ class EmailQueue:
             "attempt, max_attempts, available_at, possibly_sent, created_at, "
             f"updated_at) VALUES ({holders})"
         )
+        active = database.active()
+        shared = active is not None and may_nest(active)
         try:
             # A savepoint inside the caller's transaction: a lost race on the
-            # key must not abort that transaction.
-            async with database.atomic():
+            # key must not abort that transaction. ``shared`` lets the task a
+            # sync ``enqueue`` hands over open it for its blocked thread.
+            async with database.atomic(shared=shared):
                 await database.aexecute(
                     sql,
                     queued.id,
@@ -413,7 +423,7 @@ class EmailQueue:
         database = self._db()
         (p1,) = _holders(database.dialect, 1)
         row = await database.afetch_one(
-            f"SELECT * FROM {self.table} WHERE id = {p1}",  # noqa: S608
+            f"SELECT {META_COLUMNS} FROM {self.table} WHERE id = {p1}",  # noqa: S608
             mail_id,
         )
         return None if row is None else _row_mail(row)
@@ -445,7 +455,7 @@ class EmailQueue:
         database = self._db()
         (p1,) = _holders(database.dialect, 1)
         rows = await database.afetch(
-            f"SELECT * FROM {self.table} WHERE status = 'dead' "  # noqa: S608
+            f"SELECT {META_COLUMNS} FROM {self.table} WHERE status = 'dead' "  # noqa: S608
             f"ORDER BY updated_at ASC, id ASC LIMIT {p1}",
             max(1, limit),
         )
@@ -594,29 +604,23 @@ class EmailQueue:
         out of attempts or ``possibly_sent="hold"``. Returns how many."""
         database = self._db()
         now = _now_ms()
-        p1, p2, p3 = _holders(database.dialect, 3)
-        q1, q2, q3, q4 = _holders(database.dialect, 4)
+        p1, p2, p3, p4 = _holders(database.dialect, 4)
         hold = "1 = 1" if self.possibly_sent == "hold" else "1 = 0"
-        dead = await database.aexecute(
-            f"UPDATE {self.table} SET status = 'dead', possibly_sent = 1, "  # noqa: S608
-            f"last_error = {p1}, updated_at = {p2}, locked_until = NULL, "
-            f"worker_id = NULL WHERE status = 'sending' AND locked_until <= {p3} "
-            f"AND (attempt >= max_attempts OR {hold})",
-            LEASE_LOST_ERROR,
-            now,
-            now,
-        )
-        pending = await database.aexecute(
-            f"UPDATE {self.table} SET status = 'pending', possibly_sent = 1, "  # noqa: S608
-            f"last_error = {q1}, updated_at = {q2}, available_at = {q3}, "
-            f"locked_until = NULL, worker_id = NULL WHERE status = 'sending' "
-            f"AND locked_until <= {q4}",
+        exhausted = f"(attempt >= max_attempts OR {hold})"
+        # One statement, so a row is never dead for one reason and pending for
+        # another: it goes dead when out of attempts or held, else back to pending.
+        return await database.aexecute(
+            f"UPDATE {self.table} SET "  # noqa: S608
+            f"status = CASE WHEN {exhausted} THEN 'dead' ELSE 'pending' END, "
+            f"possibly_sent = 1, last_error = {p1}, updated_at = {p2}, "
+            f"available_at = CASE WHEN {exhausted} THEN available_at ELSE {p3} END, "
+            f"locked_until = NULL, worker_id = NULL "
+            f"WHERE status = 'sending' AND locked_until <= {p4}",
             LEASE_LOST_ERROR,
             now,
             now,
             now,
         )
-        return dead + pending
 
     def retry_at(self, attempt: int) -> int:
         """When (Unix milliseconds) a message that failed its ``attempt``-th
@@ -640,6 +644,27 @@ class EmailQueueModule(Module):
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         ctx.provide(EmailQueue, self.queue)
         yield
+
+
+async def _acquire_unless_stopped(sem: asyncio.Semaphore, stop: asyncio.Event) -> bool:
+    """Take a delivery slot, or give up when ``stop`` is set first."""
+    acquiring = asyncio.ensure_future(sem.acquire())
+    stopping = asyncio.ensure_future(stop.wait())
+    try:
+        await asyncio.wait({acquiring, stopping}, return_when=asyncio.FIRST_COMPLETED)
+    except BaseException:
+        acquiring.cancel()
+        raise
+    finally:
+        stopping.cancel()
+    if acquiring.done():
+        return True
+    acquiring.cancel()
+    try:
+        await acquiring
+    except asyncio.CancelledError:
+        return False
+    return True
 
 
 class EmailQueueWorker:
@@ -704,19 +729,29 @@ class EmailQueueWorker:
         stop = stop_event or _signal_stop_event()
         sem = asyncio.Semaphore(self.concurrency)
         last_reclaim = 0.0
-        while not stop.is_set():
-            if time.monotonic() - last_reclaim >= RECLAIM_INTERVAL:
-                self._reclaimed += await self.queue.areclaim_stale()
-                last_reclaim = time.monotonic()
-            await sem.acquire()
-            claim = None if stop.is_set() else await self.queue.aclaim(self.worker_id)
-            if claim is None:
-                sem.release()
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), timeout=self.poll_interval)
-                continue
-            self._spawn(claim, sem)
-        await self._drain()
+        try:
+            while not stop.is_set():
+                if time.monotonic() - last_reclaim >= RECLAIM_INTERVAL:
+                    self._reclaimed += await self.queue.areclaim_stale()
+                    last_reclaim = time.monotonic()
+                if not await _acquire_unless_stopped(sem, stop):
+                    break
+                claim = None if stop.is_set() else await self._claim_or_release(sem)
+                if claim is None:
+                    sem.release()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(stop.wait(), timeout=self.poll_interval)
+                    continue
+                self._spawn(claim, sem)
+        finally:
+            await self._drain()
+
+    async def _claim_or_release(self, sem: asyncio.Semaphore) -> _Claim | None:
+        try:
+            return await self.queue.aclaim(self.worker_id)
+        except BaseException:
+            sem.release()
+            raise
 
     def _spawn(self, claim: _Claim, sem: asyncio.Semaphore) -> None:
         async def deliver() -> None:
@@ -751,7 +786,9 @@ class EmailQueueWorker:
                 self.mailer.asend(message), timeout=self.send_timeout
             )
         except asyncio.CancelledError:
-            await asyncio.shield(self._finish_failed(mail, SHUTDOWN_ERROR, True, False))
+            await asyncio.shield(
+                self._finish_failed(mail, SHUTDOWN_ERROR, True, False, immediate=True)
+            )
             raise
         except TimeoutError:
             await self._finish_failed(mail, TIMEOUT_ERROR, True, False)
@@ -785,11 +822,19 @@ class EmailQueueWorker:
             return
 
     async def _finish_failed(
-        self, mail: QueuedMail, error: str, possibly_sent: bool, permanent: bool
+        self,
+        mail: QueuedMail,
+        error: str,
+        possibly_sent: bool,
+        permanent: bool,
+        *,
+        immediate: bool = False,
     ) -> None:
         held = possibly_sent and self.queue.possibly_sent == "hold"
         dead = permanent or held or mail.attempt >= mail.max_attempts
-        retry_at = None if dead else self.queue.retry_at(mail.attempt)
+        retry_at = None
+        if not dead:
+            retry_at = _now_ms() if immediate else self.queue.retry_at(mail.attempt)
         try:
             kept = await self.queue.afail(
                 mail.id,
