@@ -62,7 +62,7 @@ app = Hinoki(
     redoc_url="/redoc",
     include=[http.Static("/static", HERE / "static")],  # logo.svg, favicon.ico, docs.css
     docs_brand=DocsBrand(
-        title="NSS Platform API",
+        title="My API",
         logo="/static/logo.svg",
         logo_background="#ffffff",
         favicon="/static/favicon.ico",
@@ -70,8 +70,8 @@ app = Hinoki(
         font_family="Inter, sans-serif",
         css="/static/docs.css",
         footer="Internal use only",
-        description_markdown="Endpoints of the **NSS** platform.",
-        contact=DocsContact(name="Platform team", email="platform@example.com"),
+        description_markdown="Endpoints of the **My API** service.",
+        contact=DocsContact(name="API team", email="api@example.com"),
         license=DocsLicense(name="Proprietary", url="https://example.com/terms"),
     ),
 )
