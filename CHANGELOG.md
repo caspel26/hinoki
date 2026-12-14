@@ -181,6 +181,9 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **File storage**: `MemoryFileStorage` and `LocalFileStorage` behind `FileStorage` (`asave`/`save`, `aread`/`read`, `aexists`/`exists`, `adelete`/`delete`), bounded, with opaque keys and streamed downloads.
 > `python/hinoki/storage.py`, `docs/storage.md`
 
+- **S3-compatible file storage**: `S3FileStorage` stores files in AWS S3 or MinIO behind the same `FileStorage` API, with an own SigV4 signer over Hinoki's HTTP client (no new dependency), typed `S3Settings` (credentials as secrets or `*_FILE`), size limits and timeouts, ranged streaming downloads, presigned GET and PUT URLs with a configurable and capped lifetime, and typed `StoredFileNotFound`, `StorageAccessDenied` and `StorageUnavailable` errors that never carry a key, URL or credential.
+> `python/hinoki/s3.py`, `docs/storage-s3.md`, `docs/adr/0013-s3-storage-own-sigv4.md`
+
 - **Typed events**: `events.Handlers` registers `in_transaction` handlers (they can roll the writer's transaction back) and `after_commit` handlers by event class, with timeouts and bounds from the `events` settings. Model writes and generated CRUD emit `Created`, `Updated` and `Deleted`; refused requests emit `AuthRejected` and `RateLimited` without credentials or paths. Delivery stays in one worker, with no queue or retry, and `hinoki events` lists the handlers.
 > `python/hinoki/events.py`, `docs/events.md`
 

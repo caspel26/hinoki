@@ -1,6 +1,6 @@
 # File storage
 
-`from hinoki.storage import FileStorage, FileStorageModule, LocalFileStorage`. The [storage guide](../storage.md) explains keys, limits and downloads.
+`from hinoki.storage import FileStorage, FileStorageModule, LocalFileStorage`. The [storage guide](../storage.md) explains keys, limits and downloads; the [S3 guide](../storage-s3.md) covers `hinoki.s3`.
 
 ::: hinoki.storage.FileStorage
     options:
@@ -26,4 +26,12 @@
 
 ::: hinoki.storage.StoredFileNotFound
 
+::: hinoki.storage.StorageAccessDenied
+
 ::: hinoki.storage.StorageUnavailable
+
+::: hinoki.s3.S3FileStorage
+
+::: hinoki.s3.S3Settings
+
+::: hinoki.s3.PresignedURL
