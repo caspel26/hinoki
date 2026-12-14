@@ -624,3 +624,205 @@ def test_presign_post_rejects_invalid_mode_options() -> None:
         storage.presign_post("k", field_casing="upper")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="content_type_mode"):
         storage.presign_post("k", content_type_mode="raw")  # type: ignore[arg-type]
+
+
+# ---- Change 3: Path-prefixed S3 endpoints ----
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "path_style", "expected_host", "expected_prefix"),
+    [
+        (
+            "https://gateway.example.test/s3",
+            None,
+            "gateway.example.test",
+            "/s3/photos/",
+        ),
+        (
+            "https://gateway.example.test/s3/",
+            True,
+            "gateway.example.test",
+            "/s3/photos/",
+        ),
+        (
+            "https://gateway.example.test/api/v1/s3",
+            True,
+            "gateway.example.test",
+            "/api/v1/s3/photos/",
+        ),
+        (
+            "https://gateway.example.test/s3",
+            False,
+            "photos.gateway.example.test",
+            "/s3/",
+        ),
+        (
+            "http://127.0.0.1:9000/s3",
+            None,
+            "127.0.0.1:9000",
+            "/s3/photos/",
+        ),
+    ],
+)
+async def test_path_prefixed_endpoint_bucket_object_and_presign(
+    endpoint: str,
+    path_style: bool | None,
+    expected_host: str,
+    expected_prefix: str,
+) -> None:
+    fake = RecordingFakeS3(path_prefix=expected_prefix)
+    storage = _make_storage(fake, endpoint=endpoint, path_style=path_style)
+
+    assert await storage.ahead_bucket()
+    await storage.aput_object("dir/file.txt", b"hello", content_type="text/plain")
+    assert await storage.aread("dir/file.txt") == b"hello"
+    meta = await storage.ahead_object("dir/file.txt")
+    assert meta.size == 5
+    await storage.adelete_object("dir/file.txt")
+
+    expected_paths = [
+        expected_prefix,
+        f"{expected_prefix}dir/file.txt",
+        f"{expected_prefix}dir/file.txt",
+        f"{expected_prefix}dir/file.txt",
+        f"{expected_prefix}dir/file.txt",
+    ]
+    assert [r.path for r in fake.requests] == expected_paths
+    for req in fake.requests:
+        verify_sigv4_headers(req, expected_host=expected_host)
+
+    get_url = storage.presign_get("dir/file.txt", expires=60).url
+    host, path, _ = verify_sigv4_presigned_url(get_url, method="GET")
+    assert host == expected_host
+    assert path == f"{expected_prefix}dir/file.txt"
+
+    put_presign = storage.presign_put(
+        "dir/file.txt", content_type="text/plain", expires=60
+    )
+    host, path, _ = verify_sigv4_presigned_url(
+        put_presign.url, method="PUT", headers=put_presign.headers
+    )
+    assert host == expected_host
+    assert path == f"{expected_prefix}dir/file.txt"
+
+    post = storage.presign_post("dir/file.txt", expires=60)
+    assert (
+        post.url
+        == f"{endpoint.split('://', maxsplit=1)[0]}://{expected_host}{expected_prefix}"
+    )
+    verify_sigv4_post_policy(post.fields)
+
+
+async def test_path_prefixed_endpoint_service_and_list_ops() -> None:
+    fake = RecordingFakeS3(path_prefix="/s3/photos/")
+    storage = _make_storage(fake, endpoint="https://gateway.example.test/s3")
+
+    # list_objects_page sends GET /s3/photos/?list-type=2&max-keys=1000
+    fake.scripted = [
+        (
+            200,
+            b"<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+        ),
+        (
+            200,
+            b"<ListAllMyBucketsResult><Buckets><Bucket><Name>photos</Name>"
+            b"</Bucket></Buckets></ListAllMyBucketsResult>",
+        ),
+    ]
+    page = await storage.alist_objects_page()
+    assert page.contents == ()
+    buckets = await storage.alist_buckets()
+    assert [b.name for b in buckets] == ["photos"]
+
+    list_req, svc_req = fake.requests
+    assert list_req.path == "/s3/photos/"
+    assert svc_req.path == "/s3/"
+    verify_sigv4_headers(list_req, expected_host="gateway.example.test")
+    verify_sigv4_headers(svc_req, expected_host="gateway.example.test")
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "path_style", "expected_host", "expected_prefix"),
+    [
+        (
+            "https://gateway.example.test/s3",
+            True,
+            "gateway.example.test",
+            "/s3/photos/",
+        ),
+        (
+            "https://gateway.example.test/s3",
+            False,
+            "photos.gateway.example.test",
+            "/s3/",
+        ),
+    ],
+)
+async def test_path_prefixed_endpoint_special_keys_and_unicode(
+    endpoint: str,
+    path_style: bool,
+    expected_host: str,
+    expected_prefix: str,
+) -> None:
+    special_key = "dir/a b+c%20d%25e~1/café 日本語.pdf"
+    encoded_key = (
+        "dir/a%20b%2Bc%2520d%2525e~1/caf%C3%A9%20%E6%97%A5%E6%9C%AC%E8%AA%9E.pdf"
+    )
+    fake = RecordingFakeS3(path_prefix=expected_prefix)
+    storage = _make_storage(fake, endpoint=endpoint, path_style=path_style)
+
+    await storage.aput_object(
+        special_key, b"unicode-bytes", content_type="application/pdf"
+    )
+    assert await storage.aread(special_key) == b"unicode-bytes"
+    await storage.adelete_object(special_key)
+
+    for req in fake.requests:
+        assert req.path == f"{expected_prefix}{encoded_key}"
+        verify_sigv4_headers(req, expected_host=expected_host)
+
+    get_url = storage.presign_get(special_key, expires=60).url
+    host, path, _ = verify_sigv4_presigned_url(get_url, method="GET")
+    assert host == expected_host
+    assert path == f"{expected_prefix}{encoded_key}"
+
+
+@pytest.mark.parametrize(
+    "bad_endpoint",
+    [
+        "https://gateway.example.test//s3",
+        "https://gateway.example.test/s3//v1",
+        "https://gateway.example.test/s3//",
+        "https://gateway.example.test/./s3",
+        "https://gateway.example.test/s3/..",
+        "https://gateway.example.test/s3%2Fsub",
+        "https://gateway.example.test/my s3",
+        "https://gateway.example.test/s3\\a",
+        "https://gateway.example.test/s3/café",
+        "https://gateway.example.test/s3?q=1",
+        "https://gateway.example.test/s3#frag",
+        "http://gateway.example.test/s3",
+    ],
+)
+def test_rejected_path_prefixed_endpoints(bad_endpoint: str) -> None:
+    with pytest.raises(ValueError, match=r".+"):
+        S3Settings(
+            bucket="photos",
+            endpoint=bad_endpoint,
+            access_key_id=Secret(ACCESS),
+            secret_access_key=Secret(SECRET),
+        )
+
+
+def test_rejected_ip_virtual_and_sts_path_endpoints() -> None:
+    with pytest.raises(ValueError, match="IP endpoint"):
+        S3Settings(
+            bucket="photos",
+            endpoint="https://127.0.0.1:9000/s3",
+            path_style=False,
+        )
+    with pytest.raises(ValueError, match="must not have a path"):
+        S3Settings(
+            bucket="photos",
+            sts_endpoint="https://sts.example.test/v1",
+        )

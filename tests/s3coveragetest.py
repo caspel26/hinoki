@@ -123,7 +123,7 @@ def test_settings_and_types_edge_cases() -> None:
     bad_cases: list[Callable[[], S3Settings]] = [
         lambda: S3Settings(bucket="photos", region="BAD_REGION"),
         lambda: S3Settings(bucket="photos", endpoint="ftp://127.0.0.1:9000"),
-        lambda: S3Settings(bucket="photos", endpoint="http://127.0.0.1:9000/bad"),
+        lambda: S3Settings(bucket="photos", endpoint="http://127.0.0.1:9000/bad/../x"),
         lambda: S3Settings(bucket="photos", sts_endpoint="http://bad.example.com"),
         lambda: S3Settings(bucket="photos", access_key_id=Secret(ACCESS)),
         lambda: S3Settings(bucket="photos", secret_access_key=Secret(SECRET)),
