@@ -85,6 +85,8 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 
 - **OpenAPI document**: an OpenAPI 3.2 document (3.1 with `docs.openapi_version` or `Hinoki(openapi_version="3.1")`) built from routes, signatures and schemas, with `QUERY` as the `query` operation (`x-query` in 3.1), Swagger UI and ReDoc pages, and per-action `tags`, `deprecated`, `operation_id` and `include_in_schema`. A deprecated action also sends a `Deprecation` header and logs on the `hinoki.deprecated` logger. Component names never collide, and `Decimal` bounds and examples are written as text. Use 3.1 for tools that do not read 3.2 yet.
 > `python/hinoki/openapi.py`, `docs/openapi.md`
+- **Branded documentation**: `Hinoki(docs_brand=DocsBrand(...))` or `docs.brand.*` sets `info.title`, `description`, `contact`, `license` and `x-logo` in the OpenAPI document, and the page title, favicon, logo bar, accent colour, font, custom stylesheet and footer of the bundled Swagger UI and ReDoc, without a CDN or a weaker `Content-Security-Policy`. Assets are same-site paths: another origin stops startup, and `hinoki check` reports a brand file nothing serves. Without a brand the pages and the document are unchanged.
+> `python/hinoki/docsui/brand.py`, `python/hinoki/settings.py`, `docs/openapi.md`
 
 #### 🧩 Schemas
 
