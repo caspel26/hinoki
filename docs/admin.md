@@ -159,7 +159,7 @@ Setup is explicit. Without `admin.mfa_keys` nobody can enrol and a user whose fa
 
 ### The flows
 
-* **Enrolment** (**Two-factor authentication** from the password page, or `/admin/mfa`): needs a session signed in within `mfa_recent_minutes` and the password again. It creates a pending secret that expires after `mfa_pending_minutes` and shows the key and the `otpauth://` URI **once**; there is no QR image.
+* **Enrolment** (**Two-factor authentication** from the password page, or `/admin/mfa`): needs a session signed in within `mfa_recent_minutes` and the password again. It creates a pending secret that expires after `mfa_pending_minutes` and shows the key and the `otpauth://` URI **once**; there is no QR image. With `mfa_required`, a session older than `mfa_recent_minutes` that is sent to setup cannot enrol: the page offers **Sign out**, and signing in again goes straight to enrolment.
 * **Confirmation**: a valid code from the app activates the factor in one transaction, shows ten recovery codes **once**, and ends every other session of the user.
 * **Sign-in**: a correct password opens only a *pending* sign-in (a cookie that lives `mfa_pending_minutes`). It reaches the code challenge and sign-out, nothing else. A valid code, or a recovery code, swaps it for a full session with a new token.
 * **Recovery**: each recovery code works once. Two requests that race with the same code succeed once, on any worker.
