@@ -1,4 +1,4 @@
-# ADR 0014 — Admin two-factor authentication
+# ADR 0015 — Admin two-factor authentication
 
 Status: Accepted · 2026-12-20
 
