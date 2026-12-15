@@ -27,8 +27,8 @@ from hinoki.mailqueue import (
     message_to_json,
 )
 from hinoki.mailqueue_store.models import EmailOutboxRow
-from hinoki.orm import use_database
-from hinoki.orm.migrations import latest_state, plan, state_of, statements
+from hinoki.orm import migrator, use_database
+from hinoki.orm.migrations import dialect_file, latest_state, plan, state_of, statements
 from hinoki.settings import EmailSettings
 from tests.mailserver import CLOSE, STALL, FakeSMTP
 
@@ -36,13 +36,15 @@ MIGRATION = (
     Path(__file__).resolve().parents[1]
     / "python/hinoki/mailqueue_store/migrations/0001-initial.sql"
 )
+MYSQL_URL = os.environ.get("HINOKI_TEST_MYSQL_URL")
 REPO = Path(__file__).resolve().parents[1]
 Kind = mail.EmailErrorKind
 
 
 async def migrated(database: Database) -> None:
     await database.aexecute("DROP TABLE IF EXISTS hinoki_email_outbox")
-    for statement in statements(MIGRATION.read_text(encoding="utf-8")):
+    source = dialect_file(MIGRATION, database.dialect)
+    for statement in statements(source.read_text(encoding="utf-8")):
         await database.aexecute(statement)
 
 
@@ -177,6 +179,61 @@ async def test_a_message_over_64_kib_is_stored_and_read_back(
     )
     assert len(row["message_json"]) > 64 * 1024
     assert message_from_json(row["message_json"]) == message
+
+
+def test_the_mysql_migration_differs_from_the_portable_one_only_in_the_column() -> None:
+    def body(path: Path) -> list[str]:
+        return [
+            line.replace("LONGTEXT", "TEXT")
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if not line.startswith("--")
+        ]
+
+    variant = dialect_file(MIGRATION, "mysql")
+    assert variant.name == "0001-initial.mysql.sql"
+    assert dialect_file(MIGRATION, "mariadb") == variant
+    assert "LONGTEXT" in variant.read_text(encoding="utf-8")
+    assert dialect_file(MIGRATION, "postgres") == dialect_file(MIGRATION, "sqlite")
+    assert body(variant) == body(MIGRATION)
+
+
+@pytest.mark.skipif(MYSQL_URL is None, reason="HINOKI_TEST_MYSQL_URL is not set")
+async def test_the_shipped_migration_applies_on_mysql_with_a_long_message() -> None:
+    assert MYSQL_URL is not None
+    database = await Database.connect(MYSQL_URL)
+    try:
+        await database.aexecute("DROP TABLE IF EXISTS hinoki_email_outbox")
+        await database.aexecute("DROP TABLE IF EXISTS hinoki_migrations")
+        assert await migrator.apply(database, MIGRATION.parent) == ["0001-initial"]
+        assert await migrator.status(database, MIGRATION.parent) == [
+            ("0001-initial", "applied")
+        ]
+        (column,) = await database.afetch(
+            "SELECT data_type AS kind FROM information_schema.columns WHERE "
+            "table_schema = DATABASE() AND table_name = 'hinoki_email_outbox' "
+            "AND column_name = 'message_json'"
+        )
+        kind = column["kind"]
+        assert (kind.decode() if isinstance(kind, bytes) else kind).lower() == (
+            "longtext"
+        )
+        with use_database(database):
+            message = mail.Message(
+                to=("ada@example.com",),
+                subject="Long",
+                text="x" * (200 * 1024),
+                sender="a@example.com",
+            )
+            queued = await EmailQueue().aenqueue(message)
+        (row,) = await database.afetch(
+            "SELECT message_json FROM hinoki_email_outbox WHERE id = ?", queued.id
+        )
+        assert len(row["message_json"]) > 64 * 1024
+        assert message_from_json(row["message_json"]) == message
+    finally:
+        await database.aexecute("DROP TABLE IF EXISTS hinoki_email_outbox")
+        await database.aexecute("DROP TABLE IF EXISTS hinoki_migrations")
+        database.close()
 
 
 def test_queue_settings_are_validated() -> None:
