@@ -28,7 +28,7 @@ from hinoki.mailqueue import (
 )
 from hinoki.mailqueue_store.models import EmailOutboxRow
 from hinoki.orm import use_database
-from hinoki.orm.migrations import latest_state, state_of, statements
+from hinoki.orm.migrations import latest_state, plan, state_of, statements
 from hinoki.settings import EmailSettings
 from tests.mailserver import CLOSE, STALL, FakeSMTP
 
@@ -146,6 +146,37 @@ def test_message_round_trips_through_the_stored_json() -> None:
 def test_the_shipped_migration_state_matches_the_model() -> None:
     state = state_of([EmailOutboxRow], "postgres")
     assert latest_state(MIGRATION.parent)["tables"] == state["tables"]
+
+
+@pytest.mark.parametrize(
+    ("dialect", "column"),
+    [
+        ("postgres", '"message_json" text NOT NULL'),
+        ("sqlite", '"message_json" text NOT NULL'),
+        ("mysql", "`message_json` longtext NOT NULL"),
+        ("mariadb", "`message_json` longtext NOT NULL"),
+    ],
+)
+def test_the_message_column_holds_long_text_on_every_dialect(
+    tmp_path: Path, dialect: str, column: str
+) -> None:
+    created = plan([EmailOutboxRow], tmp_path, dialect=dialect, write=False)
+    assert column in "\n".join(operation.sql for operation in created.operations)
+
+
+async def test_a_message_over_64_kib_is_stored_and_read_back(
+    file_db: Database,
+) -> None:
+    body = "x" * (200 * 1024)
+    message = mail.Message(
+        to=("ada@example.com",), subject="Long", text=body, sender="a@example.com"
+    )
+    queued = await EmailQueue().aenqueue(message)
+    (row,) = await file_db.afetch(
+        "SELECT message_json FROM hinoki_email_outbox WHERE id = ?", queued.id
+    )
+    assert len(row["message_json"]) > 64 * 1024
+    assert message_from_json(row["message_json"]) == message
 
 
 def test_queue_settings_are_validated() -> None:

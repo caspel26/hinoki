@@ -1144,3 +1144,16 @@ def test_text_to_numeric_is_planned_only_where_the_backend_stores_it_differently
     assert 'ALTER COLUMN "price" TYPE numeric USING "price"::numeric' in (postgres.sql)
     (mysql,) = table_changes("items", old, new, "mysql")
     assert "MODIFY COLUMN `price` decimal(65,30) NOT NULL" in mysql.sql
+
+
+def test_a_long_text_field_is_a_plain_unkeyed_string(tmp_path: Path) -> None:
+    for options in ({"max_length": 10}, {"unique": True}, {"index": True}):
+        with pytest.raises(RegistrationError, match="long_text"):
+            field(long_text=True, **options)
+
+    class Wrong(Model, table="long_text_wrong"):
+        id: int = field(primary_key=True)
+        body: int = field(long_text=True)
+
+    with pytest.raises(MigrationError, match="long_text needs a str"):
+        plan([Wrong], tmp_path, dialect="mysql", write=False)
