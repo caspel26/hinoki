@@ -145,6 +145,7 @@ retired key is removed.
 | Store | Visibility and ownership | Capacity and cleanup |
 | --- | --- | --- |
 | `MemorySessionStore(max_sessions=10_000)` | Per worker process; workers do not share sessions | Bounded by session count; it removes expired sessions and returns 503 when full of live or revoked sessions |
+| `RedisSessionStore()` | Shared by workers through the worker's [`Redis`](redis.md) pool (`RedisModule`) | Redis expires each session; fails closed with 503 when Redis is unavailable |
 | `DatabaseSessionStore()` | Shared by workers through the application's `Database` | No configured row cap; call `purge_expired()` from a scheduled maintenance task |
 
 `DatabaseSessionStore` depends on `DatabaseModule` when it is not given a
