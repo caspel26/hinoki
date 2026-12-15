@@ -14,6 +14,8 @@
 
 - `hinoki.admin.Tab(label: 'str', filters: 'Mapping[str, Any]' = <factory>) -> None`: A saved filter shown as a tab: ``Tab("Drafts", {"published": False})``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Tab)
 
+- `hinoki.admin.Filter(field: 'str', ops: 'tuple[str, ...]' = (), label: 'str' = '') -> None`: A list filter on a column, or on a column of a forward relation (``"author__name"``): ``Filter("price", ops=("gte", "lte"))``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Filter)
+
 - `hinoki.admin.Fieldset(title: 'str', fields: 'tuple[str, ...]', collapsed: 'bool' = False) -> None`: A titled group of form fields; ``collapsed`` renders it closed. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Fieldset)
 
 - `hinoki.admin.Extra(name: 'str', label: 'str', kind: 'str', note: 'str' = '', choices: 'tuple[tuple[str, str], ...]' = ()) -> None`: A form field that is not a column of the model. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Extra)

@@ -582,8 +582,8 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 10:43:09 UTC">December 15, 2026</span></span>
-            <span>20 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:12:16 UTC">December 14, 2026</span></span>
+            <span>22 min read</span>
           </p>
           
         </header>
@@ -1029,6 +1029,27 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span cl
 <span class="n">site</span> <span class="o">=</span> <span class="n">admin</span><span class="o">.</span><span class="n">Admin</span><span class="p">(</span><span class="n">site</span><span class="o">=</span><span class="s2">"Blog Studio"</span><span class="p">,</span> <span class="n">implicit_head</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">implicit_head</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">Mount</span><span class="p">(</span><span class="s2">"/admin"</span><span class="p">,</span> <span class="n">site</span><span class="p">)])</span>
 </code></pre></div>
+<h2 id="filter-a-list">Filter a list<a class="headerlink" href="#filter-a-list" title="Permanent link">&para;</a></h2>
+<p><code>filters</code> on a <code>ModelAdmin</code> declares what staff can filter a list by. Each entry is a column name (the operators follow the column's type) or a <code>Filter</code> with the operators you allow. A column of a related model is named <code>relation__column</code>:</p>
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@site</span><span class="o">.</span><span class="n">admin</span><span class="p">(</span><span class="n">Post</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">PostAdmin</span><span class="p">(</span><span class="n">admin</span><span class="o">.</span><span class="n">ModelAdmin</span><span class="p">[</span><span class="n">Post</span><span class="p">]):</span>
+    <span class="n">columns</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"title"</span><span class="p">,</span> <span class="s2">"published"</span><span class="p">,</span> <span class="s2">"created_at"</span><span class="p">,</span> <span class="s2">"author__name"</span><span class="p">)</span>
+    <span class="n">filters</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="s2">"published"</span><span class="p">,</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Filter</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">,</span> <span class="n">ops</span><span class="o">=</span><span class="p">(</span><span class="s2">"gte"</span><span class="p">,</span> <span class="s2">"lte"</span><span class="p">)),</span>
+        <span class="n">admin</span><span class="o">.</span><span class="n">Filter</span><span class="p">(</span><span class="s2">"author__name"</span><span class="p">,</span> <span class="n">ops</span><span class="o">=</span><span class="p">(</span><span class="s2">"eq"</span><span class="p">,</span> <span class="s2">"contains"</span><span class="p">),</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Author"</span><span class="p">),</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>The list shows a form with one input per operator. It is a plain <code>GET</code>: <code>/admin/posts?f.published.eq=true&amp;f.author__name.contains=ada</code> lists the published posts whose author's name contains <code>ada</code>, and the page links, sorting, tabs and search keep those parameters. A blank input is ignored.</p>
+<ul>
+<li>Filters narrow the caller's own scope, the rows <code>queryset(principal)</code> returns, and never replace it: a row outside that scope or refused by <code>can(principal, "view", row)</code> is not listed or counted, whatever the filter says. A filter that matches nothing the caller may see looks the same as one that matches nothing at all.</li>
+<li>A related column is matched through the admin registered for the related model, under its <code>queryset</code>, <code>can</code> and <code>exclude</code>, as a <a href="../admin-customize/#show-and-search-a-related-column">related-column search</a> is. A caller who may not view that model gets a <code>403</code>, and registering the filter without that admin is a <code>RegistrationError</code>.</li>
+<li>The total, the page count and the pages come from the rows the caller may view. When <code>can</code> is overridden, which rows pass is decided in Python, so the list, the dashboard and sidebar counts read the first 5000 rows of the scope in stable order and count the viewable ones (a count over a larger scope is a lower bound). Put row visibility in <code>queryset</code> to keep every count a single SQL query.</li>
+<li>Input is bounded: at most 8 filter values per request, 200 characters each, 20 values for an <code>in</code>, and each <code>field.operator</code> once. An undeclared field or operator, a value that does not fit the column, or a request past a bound is a <code>400</code> that does not repeat the input. Values are escaped wherever the form shows them.</li>
+<li>Filters compare stored values. A column that <code>display_for</code> masks, or that holds a secret, should not be declared: <code>exclude</code>d and secret columns are refused at registration.</li>
+</ul>
+<p><a href="../admin-customize/#filter-the-list-by-column">Operators, types and limits</a> are listed in the admin reference.</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1142,7 +1163,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span cl
             <ul><li><a href="#minimal-setup">Minimal setup</a></li><li><a href="#the-flows">The flows</a></li><li><a href="#key-rotation">Key rotation</a></li><li><a href="#recovery-walkthrough">Recovery walkthrough</a></li><li><a href="#attempt-limits">Attempt limits</a></li><li><a href="#production-checklist">Production checklist</a></li></ul>
           </li><li><a href="#manage-users">Manage users</a>
             <ul><li><a href="#legacy-password-hashes">Legacy password hashes</a></li></ul>
-          </li><li><a href="#limit-sign-in-attempts">Limit sign-in attempts</a></li><li><a href="#serve-it-under-another-path">Serve it under another path</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a>
+          </li><li><a href="#limit-sign-in-attempts">Limit sign-in attempts</a></li><li><a href="#serve-it-under-another-path">Serve it under another path</a></li><li><a href="#filter-a-list">Filter a list</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a>
             <ul><li><a href="#theme-tokens-and-wcag-contrast">Theme tokens and WCAG contrast</a></li></ul>
           </li><li><a href="#see-also">See also</a></li></ul>
           
@@ -1150,7 +1171,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span cl
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 10:43:09 UTC">December 15, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:12:16 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

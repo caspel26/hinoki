@@ -582,8 +582,8 @@
           <h1 id="customize-the-admin">Customize the admin<a class="headerlink" href="#customize-the-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></span>
-            <span>60 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:12:16 UTC">December 14, 2026</span></span>
+            <span>62 min read</span>
           </p>
           
         </header>
@@ -654,6 +654,11 @@
 <tr>
 <td><code>tabs</code></td>
 <td>One tab per badge of the named column</td>
+<td>None</td>
+</tr>
+<tr>
+<td><code>filters</code></td>
+<td>Column names or <code>Filter(field, ops=(), label="")</code>, also <code>relation__column</code>; the list gets a filter form (<a href="#filter-the-list-by-column">details</a>)</td>
 <td>None</td>
 </tr>
 <tr>
@@ -795,6 +800,47 @@ purging is hidden and refused unless the model admin opts in with
 <li><code>autocomplete_fields = ("reseller_id",)</code> keeps a foreign key as a <code>&lt;select&gt;</code> when more than 200 target rows are visible, showing the chosen row plus up to 200 matches narrowed with <code>?q_&lt;field&gt;=text</code> (the target model must be registered and declare <code>search</code>; an unviewable target stays read-only).</li>
 <li>A relation whose key column is in <code>exclude</code> is refused.</li>
 <li>A search looks at the first 1000 related rows that match, per relation column, before <code>can</code> and <code>display_for</code> are applied. Past that, results can be missing.</li>
+</ul>
+<h2 id="filter-the-list-by-column">Filter the list by column<a class="headerlink" href="#filter-the-list-by-column" title="Permanent link">&para;</a></h2>
+<p><code>filters</code> takes column names or <code>Filter(field, ops=(), label="")</code>; the guide is <a href="../admin/#filter-a-list">Filter a list</a>. A request names a filter as <code>f.&lt;field&gt;.&lt;operator&gt;=&lt;value&gt;</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Column type</th>
+<th>Operators it can offer</th>
+<th>Offered when <code>ops</code> is unset</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Text</td>
+<td><code>eq</code>, <code>ne</code>, <code>contains</code> (case-insensitive), <code>in</code>, <code>isnull</code></td>
+<td><code>eq</code>, <code>contains</code></td>
+</tr>
+<tr>
+<td>Integer, float, <code>Decimal</code>, <code>date</code>, <code>time</code>, datetime</td>
+<td><code>eq</code>, <code>ne</code>, <code>gt</code>, <code>gte</code>, <code>lt</code>, <code>lte</code>, <code>in</code>, <code>isnull</code></td>
+<td><code>eq</code>, <code>gte</code>, <code>lte</code></td>
+</tr>
+<tr>
+<td>Boolean</td>
+<td><code>eq</code> (<code>true</code>/<code>false</code>, <code>1</code>/<code>0</code>, <code>yes</code>/<code>no</code>, <code>on</code>/<code>off</code>), <code>isnull</code></td>
+<td><code>eq</code></td>
+</tr>
+<tr>
+<td>UUID, <code>Enum</code> (member names)</td>
+<td><code>eq</code>, <code>ne</code>, <code>in</code>, <code>isnull</code></td>
+<td><code>eq</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>in</code> takes comma-separated values and <code>isnull</code> takes <code>true</code> or <code>false</code>; <code>isnull</code> needs a nullable column. JSON, bytes and other types cannot be filtered. Datetimes without an offset are read as UTC.</p>
+<ul>
+<li><code>relation__column</code> is one forward relation deep, as in <a href="#show-and-search-a-related-column">related columns</a>. The related rows are found through the registered admin of that model (its <code>queryset</code>, <code>can</code> and <code>exclude</code>): a related row the caller cannot view never matches. The filter then keeps the listed rows whose key is among up to 1000 matches; more than that is a <code>400</code> asking to narrow the filter. When that admin overrides <code>can</code>, only its first 5000 rows in stable order are read.</li>
+<li>Filters are added to the caller's scope, with search and tabs; they never widen it. Totals, page numbers and counts follow the same rule: with <code>can</code> overridden they count the viewable rows among the first 5000 of the scope.</li>
+<li>Declaring an <code>exclude</code>d or secret column, an unknown column, an operator the type does not support or a relation whose model has no registered admin showing the column is a <code>RegistrationError</code>.</li>
+<li>A request with an undeclared field or operator, a value that does not parse, more than 8 values, a value over 200 characters, more than 20 <code>in</code> values or a repeated <code>field.operator</code> is a <code>400</code>; a relation filter on a model the caller may not view is a <code>403</code>.</li>
+<li><code>Export CSV</code> does not take the list's filters.</li>
 </ul>
 <h2 id="save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row<a class="headerlink" href="#save-empty-text-edit-json-add-buttons-to-a-row" title="Permanent link">&para;</a></h2>
 <!-- doctest: skip reason="fragment: admin is defined outside this block" -->
@@ -2034,6 +2080,10 @@ neither counts a row the caller may not see:</p>
 <td><code>RegistrationError</code></td>
 </tr>
 <tr>
+<td>A <code>filters</code> entry that is unknown, excluded, secret, declared twice, has an operator its type lacks or follows a relation without a registered admin</td>
+<td><code>RegistrationError</code></td>
+</tr>
+<tr>
 <td>A bulk action named <code>view</code>, <code>add</code>, <code>change</code> or <code>delete</code></td>
 <td><code>RegistrationError</code></td>
 </tr>
@@ -2120,7 +2170,7 @@ neither counts a row the caller may not see:</p>
           
             <ul><li><a href="#register-a-model">Register a model</a></li><li><a href="#shape-the-list-and-the-form">Shape the list and the form</a>
             <ul><li><a href="#soft-deleted-models">Soft-deleted models</a></li></ul>
-          </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#show-and-search-a-related-column">Show and search a related column</a></li><li><a href="#save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
+          </li><li><a href="#override-behaviour">Override behaviour</a></li><li><a href="#show-and-search-a-related-column">Show and search a related column</a></li><li><a href="#filter-the-list-by-column">Filter the list by column</a></li><li><a href="#save-empty-text-edit-json-add-buttons-to-a-row">Save empty text, edit JSON, add buttons to a row</a></li><li><a href="#add-fields-that-are-not-columns">Add fields that are not columns</a>
             <ul><li><a href="#many-to-many-fields">Many-to-many fields</a></li></ul>
           </li><li><a href="#add-a-bulk-action">Add a bulk action</a>
             <ul><li><a href="#build-the-confirmation-from-the-rows">Build the confirmation from the rows</a></li><li><a href="#protected-and-restricted-deletes">Protected and restricted deletes</a></li></ul>
@@ -2140,7 +2190,7 @@ neither counts a row the caller may not see:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:12:16 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin-customize.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -358,6 +358,32 @@ site = admin.Admin(site="Blog Studio", implicit_head=True)
 app = Hinoki(implicit_head=False, include=[Mount("/admin", site)])
 ```
 
+## Filter a list
+
+`filters` on a `ModelAdmin` declares what staff can filter a list by. Each entry is a column name (the operators follow the column's type) or a `Filter` with the operators you allow. A column of a related model is named `relation__column`:
+
+<!-- doctest: skip reason="fragment: admin is defined outside this block" -->
+```python
+@site.admin(Post)
+class PostAdmin(admin.ModelAdmin[Post]):
+    columns = ("title", "published", "created_at", "author__name")
+    filters = (
+        "published",
+        admin.Filter("created_at", ops=("gte", "lte")),
+        admin.Filter("author__name", ops=("eq", "contains"), label="Author"),
+    )
+```
+
+The list shows a form with one input per operator. It is a plain `GET`: `/admin/posts?f.published.eq=true&f.author__name.contains=ada` lists the published posts whose author's name contains `ada`, and the page links, sorting, tabs and search keep those parameters. A blank input is ignored.
+
+* Filters narrow the caller's own scope, the rows `queryset(principal)` returns, and never replace it: a row outside that scope or refused by `can(principal, "view", row)` is not listed or counted, whatever the filter says. A filter that matches nothing the caller may see looks the same as one that matches nothing at all.
+* A related column is matched through the admin registered for the related model, under its `queryset`, `can` and `exclude`, as a [related-column search](https://hinoki.caspel.dev/dev/admin-customize.md#show-and-search-a-related-column) is. A caller who may not view that model gets a `403`, and registering the filter without that admin is a `RegistrationError`.
+* The total, the page count and the pages come from the rows the caller may view. When `can` is overridden, which rows pass is decided in Python, so the list, the dashboard and sidebar counts read the first 5000 rows of the scope in stable order and count the viewable ones (a count over a larger scope is a lower bound). Put row visibility in `queryset` to keep every count a single SQL query.
+* Input is bounded: at most 8 filter values per request, 200 characters each, 20 values for an `in`, and each `field.operator` once. An undeclared field or operator, a value that does not fit the column, or a request past a bound is a `400` that does not repeat the input. Values are escaped wherever the form shows them.
+* Filters compare stored values. A column that `display_for` masks, or that holds a secret, should not be declared: `exclude`d and secret columns are refused at registration.
+
+[Operators, types and limits](https://hinoki.caspel.dev/dev/admin-customize.md#filter-the-list-by-column) are listed in the admin reference.
+
 ## Errors and edge cases
 
 | When | What fails |

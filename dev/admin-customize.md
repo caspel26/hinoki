@@ -47,6 +47,7 @@ class PostAdmin(admin.ModelAdmin[Post]):
 | `readonly`, `exclude` | Shown but not editable; never shown | `()` |
 | `badges` | Value → `Badge(label, tone, icon)` or `(label, tone[, icon])` | Plain text |
 | `tabs` | One tab per badge of the named column | None |
+| `filters` | Column names or `Filter(field, ops=(), label="")`, also `relation__column`; the list gets a filter form ([details](https://hinoki.caspel.dev/dev/admin-customize.md#filter-the-list-by-column)) | None |
 | `fieldsets` | `Fieldset`s, or a dict of title → field names | One group |
 | `per_page`, `show_count` | Page size (1–500 rows); row count in the sidebar | The site's `Admin(per_page=20, show_count=False)` |
 | `bulk_delete` | Offer bulk delete where `can(principal, "delete")` allows | `True` |
@@ -184,6 +185,25 @@ The related row is read through the admin registered for its model, so that admi
 * `autocomplete_fields = ("reseller_id",)` keeps a foreign key as a `<select>` when more than 200 target rows are visible, showing the chosen row plus up to 200 matches narrowed with `?q_<field>=text` (the target model must be registered and declare `search`; an unviewable target stays read-only).
 * A relation whose key column is in `exclude` is refused.
 * A search looks at the first 1000 related rows that match, per relation column, before `can` and `display_for` are applied. Past that, results can be missing.
+
+## Filter the list by column
+
+`filters` takes column names or `Filter(field, ops=(), label="")`; the guide is [Filter a list](https://hinoki.caspel.dev/dev/admin.md#filter-a-list). A request names a filter as `f.<field>.<operator>=<value>`.
+
+| Column type | Operators it can offer | Offered when `ops` is unset |
+| --- | --- | --- |
+| Text | `eq`, `ne`, `contains` (case-insensitive), `in`, `isnull` | `eq`, `contains` |
+| Integer, float, `Decimal`, `date`, `time`, datetime | `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `isnull` | `eq`, `gte`, `lte` |
+| Boolean | `eq` (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`), `isnull` | `eq` |
+| UUID, `Enum` (member names) | `eq`, `ne`, `in`, `isnull` | `eq` |
+
+`in` takes comma-separated values and `isnull` takes `true` or `false`; `isnull` needs a nullable column. JSON, bytes and other types cannot be filtered. Datetimes without an offset are read as UTC.
+
+* `relation__column` is one forward relation deep, as in [related columns](https://hinoki.caspel.dev/dev/admin-customize.md#show-and-search-a-related-column). The related rows are found through the registered admin of that model (its `queryset`, `can` and `exclude`): a related row the caller cannot view never matches. The filter then keeps the listed rows whose key is among up to 1000 matches; more than that is a `400` asking to narrow the filter. When that admin overrides `can`, only its first 5000 rows in stable order are read.
+* Filters are added to the caller's scope, with search and tabs; they never widen it. Totals, page numbers and counts follow the same rule: with `can` overridden they count the viewable rows among the first 5000 of the scope.
+* Declaring an `exclude`d or secret column, an unknown column, an operator the type does not support or a relation whose model has no registered admin showing the column is a `RegistrationError`.
+* A request with an undeclared field or operator, a value that does not parse, more than 8 values, a value over 200 characters, more than 20 `in` values or a repeated `field.operator` is a `400`; a relation filter on a model the caller may not view is a `403`.
+* `Export CSV` does not take the list's filters.
 
 ## Save empty text, edit JSON, add buttons to a row
 
@@ -1257,6 +1277,7 @@ All of these fail when the `Admin` is created or the model registered, not on a 
 | --- | --- |
 | A `ModelAdmin` naming a different model than the one registered | `RegistrationError` |
 | `search` naming an `exclude`d column | `RegistrationError` |
+| A `filters` entry that is unknown, excluded, secret, declared twice, has an operator its type lacks or follows a relation without a registered admin | `RegistrationError` |
 | A bulk action named `view`, `add`, `change` or `delete` | `RegistrationError` |
 | A page or action with a bad path root, a reserved or duplicate slug/route shape (also of a model), a nested page with `nav_group=`, a nested page or action missing `permission=` with admin users, an audited action with `atomic=False` or without `Admin(audit=...)`, a missing or unsupported path parameter annotation (`UUID`, `int`, `str`), a sync handler, a `form` that is not a `Schema` or has an unsupported field type, a bad `notices` code, a `permission` no grant can hold, or one declared after the admin is included | `RegistrationError` |
 | A template file that is not a component, an unknown placeholder, `{{ }}` changed to `{{{ }}}`, or a `form`, `table`, `confirm` or `auth` override without `{{ csrf }}` | `TemplateError` |
