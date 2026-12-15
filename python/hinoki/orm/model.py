@@ -604,6 +604,7 @@ class FieldMeta:
     validation: FieldInfo = dataclasses.field(default_factory=FieldInfo)
     validators: tuple[Callable[..., None], ...] = ()
     index: bool = False
+    long_text: bool = False
 
 
 def field(  # noqa: PLR0913 - each keyword is an independent public field option
@@ -612,6 +613,7 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
     unique: bool = False,
     index: bool = False,
     max_length: int | None = None,
+    long_text: bool = False,
     constraints: FieldInfo | None = None,
     validators: Sequence[Callable[..., None]] = (),
     default: Any = dataclasses.MISSING,
@@ -625,6 +627,10 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
 
     ``created_at: datetime = field(index=True, default_factory=utc_now)`` adds a
     single-column index, the same index as ``@db.indexed("created_at")``.
+
+    ``body: str = field(long_text=True)`` stores a ``str`` in a column that holds
+    more than 64 KiB: ``LONGTEXT`` on MySQL and MariaDB, ``TEXT`` elsewhere. It
+    cannot be a key, unique, indexed or have a ``max_length``.
 
     Constraints run before ORM writes. Custom validators are synchronous and
     raise ``ValueError`` to refuse a value; they must not perform I/O.
@@ -647,6 +653,11 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
                 "field max_length conflicts with constraints.max_length"
             )
         declared = dataclasses.replace(declared, max_length=max_length)
+    if long_text and (primary_key or unique or index or declared.max_length):
+        raise RegistrationError(
+            "field(long_text=True) cannot be a key, unique, indexed or have "
+            "a max_length"
+        )
     meta = FieldMeta(
         primary_key,
         unique,
@@ -654,6 +665,7 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
         validation=declared,
         validators=tuple(validators),
         index=index,
+        long_text=long_text,
     )
     return dataclasses.field(
         default=default, default_factory=default_factory, metadata={MARK: meta}

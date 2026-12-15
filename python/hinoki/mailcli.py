@@ -25,6 +25,7 @@ from pathlib import Path
 from uuid import UUID
 
 from hinoki import jsontext
+from hinoki.cli import mailqueue
 from hinoki.cli.check import USAGE_ERRORS, build_app
 from hinoki.errors import ValidationError
 from hinoki.fieldtypes import FieldType
@@ -54,6 +55,7 @@ def add_arguments(
     actions = group.add_subparsers(dest="mail_action", required=True)
     check = actions.add_parser("check", help="compile every registered template")
     preview = actions.add_parser("preview", help="render one template")
+    mailqueue.add_arguments(actions)
     preview.add_argument("name", help="the template's name")
     for sub in (check, preview):
         sub.add_argument(
@@ -244,6 +246,12 @@ def run_check(module: EmailModule, args: argparse.Namespace) -> int:
 
 
 def run(args: argparse.Namespace) -> int:
+    if args.mail_action in mailqueue.ACTIONS:
+        return mailqueue.run(args)
+    return run_templates(args)
+
+
+def run_templates(args: argparse.Namespace) -> int:
     try:
         module = email_module(args.target)
     except (MailCliError, ProjectError, *USAGE_ERRORS, SystemExit) as error:

@@ -382,4 +382,4 @@ With metrics on [Kiso](kiso.md), a `Template.message` that cannot be rendered wh
 - No runtime pluralization, date or currency formatting inside templates: format those in Python on the context `Schema`, and use `[locales.<tag>]` in TOML for per-locale copy.
 - No attachment templates; `attachments` and `inline_images` are options on `Message` and `Template.message`.
 - The limits above are fixed and are not settings.
-- Rendering does not send: delivery, retries and the lack of a queue are those of [`mail.asend`](email.md).
+- Rendering does not send: delivery and retries are those of [`mail.asend`](email.md), or of the [email queue](email-queue.md).

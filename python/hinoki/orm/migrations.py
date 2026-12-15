@@ -39,6 +39,7 @@ SQLITE_STATE_TYPES = {
     "double precision": "real",
     "bytea": "blob",
     "numeric": "text",
+    "longtext": "text",
 }
 MYSQL_STATE_TYPES = {
     "numeric": "decimal(65,30)",
@@ -124,6 +125,10 @@ def column_state(model: type[Model], name: str, hint: Any, meta: FieldMeta) -> S
     max_length = meta.max_length or model.__field_types__[name].info.max_length
     if kind is str and max_length:
         sql = f"varchar({max_length})"
+    if meta.long_text:
+        if kind is not str:
+            raise MigrationError(f"{model.__name__}.{name}: long_text needs a str")
+        sql = "longtext"
     references = None
     if meta.references is not None:
         references = {
@@ -177,7 +182,7 @@ def check_constraint_names(tables: State) -> None:
 def family(sql_type: str) -> str:
     """``varchar(80)`` and ``text`` hold the same values; compare by family."""
     name = sql_type.split("(", maxsplit=1)[0]
-    return "text" if name == "varchar" else name
+    return "text" if name in ("varchar", "longtext") else name
 
 
 def check_references(state: State, external_tables: State | None = None) -> None:

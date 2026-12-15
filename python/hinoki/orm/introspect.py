@@ -93,6 +93,7 @@ _VARCHAR = re.compile(
 )
 SIMPLE_TYPES = {
     "text": "text",
+    "longtext": "longtext",
     "clob": "text",
     "uuid": "uuid",
     "boolean": "boolean",

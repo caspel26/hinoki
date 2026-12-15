@@ -62,3 +62,27 @@ description: API reference for email messages, senders and templates.
 ::: hinoki.mail.asend
 
 ::: hinoki.mail.use
+
+## Durable queue
+
+::: hinoki.mailqueue.EmailQueue
+    options:
+      members: [aenqueue, enqueue, aget, astats, adead, arequeue, apurge, retry_at]
+      show_if_no_docstring: true
+
+::: hinoki.mailqueue.EmailQueueWorker
+    options:
+      members: [run, run_once, stats]
+      show_if_no_docstring: true
+
+::: hinoki.mailqueue.EmailQueueModule
+
+::: hinoki.mailqueue.QueuedMail
+
+::: hinoki.mailqueue.QueueStats
+
+::: hinoki.mailqueue.WorkerStats
+
+::: hinoki.mailqueue.EmailQueueError
+
+::: hinoki.mailqueue.EmailQueueFull
