@@ -293,6 +293,20 @@ in that order.
   prerequisite's not-yet-planned models: do not apply in that order. It cannot
   take `--name`.
 
+## Dialect-specific files
+
+`plan` writes one portable `NNNN-name.sql` for the dialect you plan for. A
+package that ships migrations for every backend, such as the
+[email queue](https://hinoki.caspel.dev/dev/email-queue.md#create-the-table), can add
+`NNNN-name.<dialect>.sql` (`sqlite`, `postgres`, `mysql` or `mariadb`) beside
+the portable file. `apply` and `status` use that file instead of the portable
+one on that dialect: `.mysql.sql` also serves MariaDB unless a `.mariadb.sql`
+exists. The ledger records the checksum of the file that ran, so editing it is
+reported as `changed` like any applied file. The `.state.json` and the portable
+file stay the numbered record, so `plan`, `adopt` and `hinoki migrations sql`
+are unchanged; a package without such files behaves as before. Keep a variant
+equivalent to the portable file apart from the dialect difference it exists for.
+
 ## Backend behaviour
 
 | Backend | Behaviour |

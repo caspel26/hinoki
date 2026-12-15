@@ -582,7 +582,7 @@
           <h1 id="queue-email-durably">Queue email durably<a class="headerlink" href="#queue-email-durably" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 00:19:12 UTC">December 15, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 11:22:06 UTC">December 15, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -596,11 +596,7 @@
 hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>mailqueue
 hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>mailqueue
 </code></pre></div>
-<p>The shipped migration is one <code>CREATE TABLE hinoki_email_outbox</code> (plus an index) that runs unchanged on SQLite and PostgreSQL. Times in it are Unix milliseconds. The <code>message_json</code> column is a <a href="../models/#long-text-columns">long text column</a>: <code>text</code> there, but <code>LONGTEXT</code> on MySQL and MariaDB, where <code>text</code> holds only 64 KiB and a larger message would be refused. On MySQL and MariaDB register the app with your own migrations package instead of <code>hinoki.mailqueue_store.migrations</code> and plan it for that backend, which writes <code>LONGTEXT</code>:</p>
-<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>app<span class="w"> </span>add<span class="w"> </span>mailqueue<span class="w"> </span>--models<span class="w"> </span>hinoki.mailqueue_store.models<span class="w"> </span>--migrations<span class="w"> </span>myproject.mailqueue_migrations
-hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>mailqueue<span class="w"> </span>--dialect<span class="w"> </span>mysql
-hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>mailqueue
-</code></pre></div>
+<p>The shipped migration creates one <code>hinoki_email_outbox</code> table (plus an index). Times in it are Unix milliseconds. The <code>message_json</code> column is a <a href="../models/#long-text-columns">long text column</a>: <code>text</code> on SQLite and PostgreSQL, <code>LONGTEXT</code> on MySQL and MariaDB, where <code>text</code> holds only 64 KiB. The package ships <code>0001-initial.sql</code> and <code>0001-initial.mysql.sql</code>, and <code>hinoki migrations apply</code> runs the MySQL file on MySQL and MariaDB (see <a href="../migrations/#dialect-specific-files">dialect-specific files</a>), so the commands above need no change on any of the four backends.</p>
 <h2 id="enqueue-in-the-transaction">Enqueue in the transaction<a class="headerlink" href="#enqueue-in-the-transaction" title="Permanent link">&para;</a></h2>
 <!-- doctest: skip reason="needs the hinoki_email_outbox table migrated" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/operations.py</span>
@@ -794,7 +790,7 @@ hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> 
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 00:19:12 UTC">December 15, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 11:22:06 UTC">December 15, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-queue.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
