@@ -69,6 +69,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 ## Runtime
 
 - [Application modules](modules.md): resources that live as long as a worker, such as a database pool.
+- [Redis](redis.md): a per-worker bounded pool (`RedisModule`) with Redis-backed sessions (`RedisSessionStore`) and shared rate limits (`RedisRateLimit`), and an explicit fail-closed or fail-open behavior when Redis is unavailable.
 - [Cache values](cache.md): bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.
 - [HTTP clients](http-clients.md): several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.
 - [W3C tracing](tracing.md): end-to-end `traceparent` and `tracestate` validation and propagation across Kiso, ORM queries and `HTTPClient`, with bounded async span export.

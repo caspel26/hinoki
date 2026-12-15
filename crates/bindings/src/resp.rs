@@ -512,6 +512,43 @@ struct PoolState {
     closed: bool,
 }
 
+/// A clone of a client's bounded pool, so another native component (the rate
+/// limit store) shares its connections, timeout and closed state.
+#[derive(Clone)]
+pub(crate) struct RedisHandle {
+    address: RedisAddress,
+    timeout: Duration,
+    slots: Arc<Semaphore>,
+    pool: Arc<Mutex<PoolState>>,
+}
+
+impl RedisHandle {
+    /// Run one `EVAL` on the pool; the reply is bounded like every other.
+    pub(crate) async fn eval(
+        &self,
+        script: Vec<u8>,
+        keys: Vec<Vec<u8>>,
+        args: Vec<Vec<u8>>,
+    ) -> Result<RespValue, RespErr> {
+        let count = keys.len().to_string().into_bytes();
+        RedisClient::run_op(
+            &self.address,
+            self.timeout,
+            &self.slots,
+            &self.pool,
+            move |conn| {
+                Box::pin(async move {
+                    let mut parts: Vec<&[u8]> = vec![b"EVAL", &script, &count];
+                    parts.extend(keys.iter().map(Vec::as_slice));
+                    parts.extend(args.iter().map(Vec::as_slice));
+                    conn.command(&parts).await
+                })
+            },
+        )
+        .await
+    }
+}
+
 #[pyclass(frozen)]
 pub(crate) struct RedisClient {
     address: RedisAddress,
@@ -580,6 +617,15 @@ impl RedisClient {
                 Err(RespErr::Command(msg))
             }
             Err(err) => Err(err),
+        }
+    }
+
+    pub(crate) fn handle(&self) -> RedisHandle {
+        RedisHandle {
+            address: self.address.clone(),
+            timeout: self.timeout,
+            slots: Arc::clone(&self.slots),
+            pool: Arc::clone(&self.pool),
         }
     }
 
@@ -802,6 +848,22 @@ impl RedisClient {
                     _ => Err(RespErr::Protocol("unexpected Redis reply")),
                 }
             })
+        })
+    }
+
+    /// Run a fixed Lua script on the pool and return its reply as plain values.
+    /// Applications never pass scripts: the sessions adapter does.
+    fn eval_script<'py>(
+        &self,
+        py: Python<'py>,
+        script: Vec<u8>,
+        keys: Vec<Vec<u8>>,
+        args: Vec<Vec<u8>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let handle = self.handle();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let reply = handle.eval(script, keys, args).await.map_err(PyErr::from)?;
+            Python::attach(|py| resp_to_py(py, reply))
         })
     }
 

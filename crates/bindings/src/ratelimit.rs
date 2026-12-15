@@ -5,16 +5,19 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hinoki_ratelimit::gcra::{Decision, Quota, QuotaError, Verdict};
-use hinoki_ratelimit::key::{KeyError, KeyParts, Who};
+use hinoki_ratelimit::gcra::{Decision, Quota, QuotaError, Step, Verdict};
+use hinoki_ratelimit::key::{Bucket, KeyError, KeyParts, Who};
 use hinoki_ratelimit::observer::{Observer, Outcome};
-use hinoki_ratelimit::store::{LimitError, Limiter, Limits, Rule, MAX_TIMEOUT};
+use hinoki_ratelimit::store::{
+    ExternalStore, HitFuture, LimitError, Limiter, Limits, Rule, StoreError, MAX_TIMEOUT,
+};
 use hinoki_ratelimit::{system_now_us, TableName};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
 use crate::completion;
 use crate::db::PyDatabase;
+use crate::resp::{RedisClient, RedisHandle, RespValue};
 
 pyo3::create_exception!(core, RateLimitUnavailable, PyRuntimeError);
 
@@ -40,6 +43,68 @@ fn limit_error(error: LimitError) -> PyErr {
         LimitError::Quota(QuotaError::Cost) => invalid("cost must be between 1 and the limit"),
         LimitError::Quota(QuotaError::Clock) => invalid("clock out of range"),
         LimitError::Quota(_) => invalid("invalid limit or window"),
+    }
+}
+
+/// Redis keeps the arrival time of the next cell (`tat`, microseconds) as an
+/// integer. Lua numbers are doubles, exact up to 2^53, so clocks past 2^52
+/// microseconds (the year 2112) are refused rather than computed inexactly.
+const REDIS_MAX_NOW_US: i64 = 1 << 52;
+const REDIS_SCRIPT: &str = "local tat = tonumber(redis.call('GET', KEYS[1]) or '0') \
+if not tat then return redis.error_reply('CORRUPT rate limit bucket') end \
+local now, inc, burst = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]) \
+local base = tat if now > base then base = now end \
+local nxt = base + inc \
+if nxt - now <= burst then \
+redis.call('SET', KEYS[1], string.format('%.0f', nxt), 'PX', math.floor((nxt - now) / 1000) + 2) \
+return {1, nxt} end \
+return {0, tat}";
+
+/// The store's state packs the decision into the lowest bit of the next arrival
+/// time; a value that does not fit an `i64` is a store failure, not a wrapped number.
+fn encode_state(allowed: i64, tat: i64) -> Option<i64> {
+    tat.checked_mul(2)?.checked_add(allowed)
+}
+
+/// One bucket per key in Redis, advanced by a script so that concurrent workers
+/// count atomically.
+struct RedisStore {
+    handle: RedisHandle,
+    prefix: String,
+}
+
+impl RedisStore {
+    async fn advance(&self, bucket: &Bucket, step: &Step) -> Option<i64> {
+        if step.now_us >= REDIS_MAX_NOW_US {
+            return None;
+        }
+        let key = format!("{}{}", self.prefix, bucket.hex_string()).into_bytes();
+        let args = [step.now_us, step.inc_us, step.burst_us].map(|n| n.to_string().into_bytes());
+        let reply = self
+            .handle
+            .eval(REDIS_SCRIPT.as_bytes().to_vec(), vec![key], args.to_vec())
+            .await
+            .ok()?;
+        match reply {
+            RespValue::Array(items) => match items.as_slice() {
+                [RespValue::Integer(allowed @ (0 | 1)), RespValue::Integer(tat)] if *tat >= 0 => {
+                    encode_state(*allowed, *tat)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+impl ExternalStore for RedisStore {
+    fn hit<'a>(&'a self, bucket: &'a Bucket, step: &'a Step) -> HitFuture<'a> {
+        Box::pin(async move {
+            match self.advance(bucket, step).await {
+                Some(state) => Ok(Some(state)),
+                None => Err(StoreError::Unavailable),
+            }
+        })
     }
 }
 
@@ -223,6 +288,20 @@ impl PyRateLimiter {
         })
     }
 
+    /// Buckets in Redis, counted through the client's bounded pool; `prefix`
+    /// starts every key. Redis expires the buckets, so there is no row cap.
+    #[staticmethod]
+    fn redis(client: &RedisClient, prefix: &str, timeout_ms: u64) -> PyResult<Self> {
+        let limits = limits_of(1, timeout_ms, 1)?;
+        let store = RedisStore {
+            handle: client.handle(),
+            prefix: prefix.to_owned(),
+        };
+        Ok(Self {
+            inner: Arc::new(Limiter::external(Box::new(store), limits)),
+        })
+    }
+
     #[staticmethod]
     fn memory(max_rows: u64, sweep_every: u32) -> PyResult<Self> {
         let limits = limits_of(max_rows, 1, sweep_every)?;
@@ -328,5 +407,14 @@ mod tests {
         assert!(limits_of(10, 5_001, 100).is_err());
         assert!(limits_of(0, 500, 100).is_err());
         assert!(limits_of(10, 500, 0).is_err());
+    }
+
+    #[test]
+    fn a_state_that_overflows_is_a_store_failure() {
+        assert_eq!(encode_state(1, 5), Some(11));
+        assert_eq!(encode_state(0, i64::MAX / 2), Some(i64::MAX - 1));
+        assert_eq!(encode_state(1, i64::MAX / 2), Some(i64::MAX));
+        assert_eq!(encode_state(0, i64::MAX / 2 + 1), None);
+        assert_eq!(encode_state(1, i64::MAX), None);
     }
 }
