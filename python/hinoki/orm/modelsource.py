@@ -11,6 +11,7 @@ from hinoki.sourcenames import comment, literal
 
 PY_TYPES = {
     "text": "str",
+    "longtext": "str",
     "uuid": "UUID",
     "boolean": "bool",
     "bigint": "int",
@@ -78,7 +79,8 @@ def _literal_default(state_type: str, text: str, squashed: str) -> str | None:
         number = SQL_INTEGER.fullmatch(text)
         return str(int(number.group(1) or number.group(2))) if number else None
     string = SQL_STRING.fullmatch(text)
-    if string and (state_type == "text" or state_type.startswith("varchar(")):
+    textual = state_type in ("text", "longtext") or state_type.startswith("varchar(")
+    if string and textual:
         return literal(string.group(1).replace("''", "'"))
     return None
 
@@ -332,6 +334,8 @@ def _render_column(
     length = re.match(r"varchar\((\d+)\)", column["type"])
     if length:
         options.append(f"max_length={length.group(1)}")
+    if column["type"] == "longtext":
+        options.append("long_text=True")
     ref = column["references"]
     if ref is not None and ref["table"] in names and ref["table"] != table:
         target = names[ref["table"]]
