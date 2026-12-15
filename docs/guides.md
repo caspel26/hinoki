@@ -86,7 +86,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 
 ## Integrations
 
-- [Add an admin](admin.md): staff pages for your models, with a sign-in page, users and per-model permissions.
+- [Add an admin](admin.md): staff pages for your models, with a sign-in page, users, per-model permissions and optional TOTP two-factor authentication.
 - [Customize the admin](admin-customize.md): columns, hooks, bulk actions, custom pages, templates and themes.
 - [Send email](email.md): SMTP, console and memory backends from a per-worker mailer, sent after a commit.
 - [Durable email queue](email-queue.md): an outbox written in the transaction, a separate `hinoki mail worker`, retries with backoff, a dead state and at-least-once delivery.

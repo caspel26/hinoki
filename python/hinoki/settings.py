@@ -36,6 +36,7 @@ from hinoki import core, jsontext
 from hinoki.context import request_id
 from hinoki.fields import Secret as Secret  # noqa: PLC0414 - re-exported
 from hinoki.fields import secret_keys
+from hinoki.mfakeys import KeyRing
 from hinoki.renderers import JSONRenderer, is_default_json_renderer
 from hinoki.runtime.config import MAX_REQUEST_INPUT_BYTES, RuntimeConfig
 from hinoki.target import load_target
@@ -289,6 +290,7 @@ FILE_SUFFIX = "_FILE"
 MAX_SECRET_FILE = 64 * 1024
 MIN_SECRET = 32  # bytes: the shortest server secret accepted
 MAX_SESSION_HOURS = 24 * 30
+MAX_MFA_MINUTES = 60
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
 
@@ -1593,8 +1595,16 @@ class AdminSettings(Settings):
     stage_dir: str | None = None
     stage_max_entries: int = 128
     stage_max_bytes: int = 32 * 1024 * 1024
+    # Second factor (TOTP and recovery codes) of the admin's own users. ``mfa_keys``
+    # is the key ring that encrypts the TOTP secrets: ``<key id>:<32 bytes, URL-safe
+    # base64>``, the first key encrypts and all of them decrypt (see the admin guide).
+    mfa_required: bool = False
+    mfa_keys: Secret | tuple[Secret, ...] | None = None
+    mfa_pending_minutes: int = 10  # a password-only session, and a pending enrolment
+    mfa_recent_minutes: int = 15  # how recent a sign-in must be to turn MFA on
 
     def validate(self) -> None:
+        self.validate_mfa()
         if not 1 <= self.stage_max_entries <= MAX_STAGE_ENTRIES:
             raise ValueError("stage_max_entries must be between 1 and 100000")
         if not 1 <= self.stage_max_bytes <= MAX_STAGE_BYTES:
@@ -1617,6 +1627,22 @@ class AdminSettings(Settings):
             raise ValueError(
                 f"min_password_length must be between {MIN_PASSWORD_LENGTH} "
                 f"and {MAX_PASSWORD_LENGTH}"
+            )
+
+    def validate_mfa(self) -> None:
+        if self.mfa_keys is not None:
+            KeyRing.parse(self.mfa_keys)
+        if self.mfa_required and self.mfa_keys is None:
+            raise ValueError(
+                "mfa_required needs mfa_keys: the key ring for TOTP secrets"
+            )
+        if not 1 <= self.mfa_pending_minutes <= MAX_MFA_MINUTES:
+            raise ValueError(
+                f"mfa_pending_minutes must be between 1 and {MAX_MFA_MINUTES}"
+            )
+        if not 1 <= self.mfa_recent_minutes <= MAX_MFA_MINUTES:
+            raise ValueError(
+                f"mfa_recent_minutes must be between 1 and {MAX_MFA_MINUTES}"
             )
 
 

@@ -1,5 +1,6 @@
 -- hinoki migration 0001-initial
--- One portable statement for SQLite, PostgreSQL, MySQL and MariaDB.
+-- One portable statement for SQLite and PostgreSQL. MySQL and MariaDB run
+-- 0001-initial.mysql.sql instead (message_json is LONGTEXT there).
 
 -- create table hinoki_email_outbox
 CREATE TABLE hinoki_email_outbox (

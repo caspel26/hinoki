@@ -123,6 +123,10 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `metrics` | `listen` | unset | `host:port` of the Prometheus metrics listener; Kiso only (`serve --server granian` refuses it). The other `metrics` fields are in [export Prometheus metrics](metrics.md#settings) |
 | `admin` | `secret` | unset | The server secret (32+ bytes, from the environment or `*_FILE`) that keys the admin's CSRF tokens; an admin without its own `secret=` needs it |
 | `admin` | `session_hours` | `12` | `1` to `720`; a signed-in admin session ends this long after sign-in, whatever else happens |
+| `admin` | `mfa_keys` | unset | `settings.Secret` or list of `<key id>:<32 bytes, URL-safe base64>` that encrypts TOTP secrets (first encrypts, all decrypt); see [two-factor authentication](admin.md#two-factor) |
+| `admin` | `mfa_required` | `false` | A password alone never opens the admin; needs `mfa_keys` |
+| `admin` | `mfa_pending_minutes` | `10` | `1` to `60`; lifetime of a sign-in that waits for its code and of a pending setup |
+| `admin` | `mfa_recent_minutes` | `15` | `1` to `60`; how recent a sign-in must be to change the factor |
 | `admin` | `idle_minutes` | `120` | `1` to `session_hours * 60`; ... or this long after its last request |
 | `admin` | `stage_dir` | none | a directory every worker can read and write, used for staged confirmations and action outcomes by an `Admin` that names no `stage_dir=`; without it they stay per worker |
 | `admin` | `stage_max_entries` | `128` | `1` to `100000`; staged entries kept before the oldest are removed |

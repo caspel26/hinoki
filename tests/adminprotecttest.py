@@ -87,7 +87,11 @@ async def database(tmp_path: Path) -> AsyncIterator[str]:
 
 
 def make_app(
-    url: str, *, register_invoices: bool = True, allow_invoice_view: bool = True
+    url: str,
+    *,
+    register_invoices: bool = True,
+    allow_invoice_view: bool = True,
+    hidden_prefix: str | None = None,
 ) -> Hinoki:
     site = Admin(access=Access(auth=HeaderAuth(), permissions=[]), secret=SECRET)
 
@@ -110,6 +114,8 @@ def make_app(
             def can(
                 self, principal: Caller[Any], action: str, row: Invoice | None = None
             ) -> bool:
+                if row is not None and hidden_prefix is not None:
+                    return row.code.startswith(hidden_prefix) is False
                 return allow_invoice_view
 
     @site.admin(Contract)
@@ -171,8 +177,8 @@ async def test_delete_page_lists_database_restrict_dependents(database: str) -> 
 async def test_unviewable_protected_dependents_still_block_without_leaking(
     database: str,
 ) -> None:
-    for kwargs in ({"register_invoices": False}, {"allow_invoice_view": False}):
-        app = make_app(database, **kwargs)
+    for register, allow in ((False, True), (True, False)):
+        app = make_app(database, register_invoices=register, allow_invoice_view=allow)
         async with ASGIClient(app) as client:
             shown = await client.get("/admin/accounts/1/delete")
             html = shown.raw.decode()
@@ -181,6 +187,24 @@ async def test_unviewable_protected_dependents_still_block_without_leaking(
             assert "INV-SECRET" not in html
             assert "Invoices" not in html
             assert "_confirmed" not in html
+
+
+async def test_the_list_and_the_count_cover_the_same_viewable_rows(
+    database: str,
+) -> None:
+    await Account.acreate(id=4, name="Busy")
+    for number in range(22):
+        await Invoice.acreate(id=100 + number, account_id=4, code=f"HIDE-{number}")
+    for number in range(3):
+        await Invoice.acreate(id=200 + number, account_id=4, code=f"SHOW-{number}")
+    app = make_app(database, hidden_prefix="HIDE")
+    async with ASGIClient(app) as client:
+        html = (await client.get("/admin/accounts/4/delete")).raw.decode()
+
+    assert "Invoices (3)" in html
+    assert all(f"SHOW-{number}" in html for number in range(3))
+    assert "HIDE" not in html
+    assert "And " not in html
 
 
 async def test_bulk_delete_refuses_when_protected_dependents_exist(

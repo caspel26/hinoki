@@ -21,8 +21,10 @@ from hinoki.orm.migrations import (
     alter_column,
     check_references,
     creation_order,
+    dialect_file,
     foreign_key_name,
     foreign_key_sql,
+    migration_files,
     models_of,
     plan,
     statements,
@@ -1157,3 +1159,35 @@ def test_a_long_text_field_is_a_plain_unkeyed_string(tmp_path: Path) -> None:
 
     with pytest.raises(MigrationError, match="long_text needs a str"):
         plan([Wrong], tmp_path, dialect="mysql", write=False)
+
+
+async def test_a_dialect_file_replaces_the_portable_one_where_it_exists(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "0001-initial.sql").write_text("CREATE TABLE portable (id INTEGER);\n")
+    (tmp_path / "0001-initial.state.json").write_text("{}")
+    variant = tmp_path / "0001-initial.sqlite.sql"
+    variant.write_text("CREATE TABLE special (id INTEGER);\n")
+    assert [p.name for p in migration_files(tmp_path)] == ["0001-initial.sql"]
+    assert dialect_file(tmp_path / "0001-initial.sql", "postgres").name == (
+        "0001-initial.sql"
+    )
+    database = await Database.connect(f"sqlite://{tmp_path / 'db.sqlite3'}")
+    try:
+        assert await migrator.apply(database, tmp_path) == ["0001-initial"]
+        tables = {
+            row["name"]
+            for row in await database.afetch(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        assert "special" in tables and "portable" not in tables
+        assert await migrator.status(database, tmp_path) == [
+            ("0001-initial", "applied")
+        ]
+        variant.write_text("CREATE TABLE special (id INTEGER); -- edited\n")
+        assert await migrator.status(database, tmp_path) == [
+            ("0001-initial", "changed")
+        ]
+    finally:
+        database.close()

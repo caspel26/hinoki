@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from hinoki.admin.confirm import Confirmation, ConfirmContext, ConfirmText
 from hinoki.admin.forms import TEXT_KINDS, fields_for, json_shape
-from hinoki.admin.parts import Badge, Extra, Fieldset, Refusal, Stat, Tab
+from hinoki.admin.parts import Badge, Extra, Fieldset, Filter, Refusal, Stat, Tab
 from hinoki.auth import Caller
 from hinoki.errors import Forbidden, RegistrationError
 from hinoki.orm import Model, QuerySet
@@ -21,6 +21,7 @@ from hinoki.resources import RowScope
 
 if TYPE_CHECKING:
     # pages imports this module
+    from hinoki.admin.listfilters import FilterSpec
     from hinoki.admin.pages import ActionButton
     from hinoki.http.request import Request
 
@@ -32,6 +33,8 @@ RESERVED_ACTIONS = frozenset(
 )
 _MAX_ACTION_LABEL = 80
 _MAX_ACTION_CONFIRMATION = 240
+# Most rows read to decide, with ``can``, which a list counts and pages over.
+ROW_SCAN_LIMIT = 5000
 # Where a listed row holds the values of its ``relation__column`` columns.
 RELATED_VALUES = "hinoki_admin_related"
 
@@ -166,6 +169,7 @@ class ModelAdmin[M: Model]:
     assign: ClassVar[Mapping[str, Callable[[Any], Any]]] = {}
     badges: ClassVar[Mapping[str, Mapping[Any, Badge | tuple[Any, ...]]]] = {}
     tabs: ClassVar[tuple[Tab | str, ...]] = ()
+    filters: ClassVar[tuple[Filter | str, ...]] = ()
     fieldsets: ClassVar[tuple[Fieldset, ...] | Mapping[str, tuple[str, ...]]] = ()
     modified_field: ClassVar[str] = ""
     modified_label: ClassVar[str] = "Last modified"
@@ -207,6 +211,7 @@ class ModelAdmin[M: Model]:
             self.bulk_actions = (*declared_here, *declared)  # type: ignore[misc]
         self.tab_list: tuple[Tab, ...] = ()  # set by ``normalize`` at registration
         self.fieldset_list: tuple[Fieldset, ...] = ()
+        self.filter_specs: tuple[FilterSpec, ...] = ()  # set by ``validate_config``
 
     def extras(self) -> tuple[Extra, ...]:
         """The form fields that are not columns (``extra_fields`` by default)."""
@@ -268,6 +273,25 @@ class ModelAdmin[M: Model]:
                 return False
         return True
 
+    def checks_rows(self) -> bool:
+        """``can`` is overridden, so which rows a caller may view is decided in
+        Python, after the query: counts then cannot come from SQL alone."""
+        return type(self).can is not ModelAdmin.can
+
+    async def visible_rows(self, principal: Caller[Any], query: QuerySet[M]) -> list[M]:
+        """The rows of ``query`` that ``can(principal, "view", row)`` allows, out of
+        the first ``ROW_SCAN_LIMIT`` in the query's stable order."""
+        rows = await query.stably_ordered().limit(ROW_SCAN_LIMIT)
+        return [row for row in rows if self.can(principal, "view", row)]
+
+    async def visible_count(self, principal: Caller[Any], query: QuerySet[M]) -> int:
+        """How many rows of ``query`` ``principal`` may view: a SQL count, or when
+        ``can`` is overridden the viewable rows among the first ``ROW_SCAN_LIMIT``,
+        so a hidden row is never counted."""
+        if not self.checks_rows():
+            return await query.acount()
+        return len(await self.visible_rows(principal, query))
+
     def buttons(self, principal: Caller[Any], row: M) -> Sequence[ActionButton]:
         """Buttons on a row's edit page, each a ``POST`` to an ``@site.action``.
         A button checks no permission: return it only to callers who may use
@@ -320,7 +344,7 @@ class ModelAdmin[M: Model]:
         return self.display(row, column)
 
     async def stats(self, principal: Caller[Any]) -> list[Stat]:
-        total = await self.active_scope(principal).acount()
+        total = await self.visible_count(principal, self.active_scope(principal))
         return [Stat(self.plural(), total, self.icon)]
 
     async def dashboard_stats(
@@ -491,6 +515,10 @@ class ModelAdmin[M: Model]:
         self._validate_sort_fields(slug)
         self._validate_inlines(slug)
         self._validate_tab_filters()
+        # listfilters imports this module
+        from hinoki.admin.listfilters import resolve_filters  # noqa: PLC0415
+
+        self.filter_specs = resolve_filters(self, slug)
         for fieldset in self.fieldset_list:
             unknown = sorted(set(fieldset.fields) - names - link_ids)
             if unknown:
@@ -550,6 +578,15 @@ class ModelAdmin[M: Model]:
                     f"admin {slug!r}: autocomplete_fields {name!r} target "
                     f"{target.__name__} has no search fields"
                 )
+
+    def validate_filter_targets(
+        self, slug: str, models: Mapping[str, ModelAdmin[Any]]
+    ) -> None:
+        """Every relation filter names a registered model that shows its column."""
+        # listfilters imports this module
+        from hinoki.admin.listfilters import check_targets  # noqa: PLC0415
+
+        check_targets(self, slug, models)
 
     def _validate_tab_filters(self) -> None:
         for tab in self.tab_list:

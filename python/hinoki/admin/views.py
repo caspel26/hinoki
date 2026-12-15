@@ -68,6 +68,7 @@ from hinoki.admin.lists import (
     table_rows,
 )
 from hinoki.admin.lists import search as find
+from hinoki.admin.mfaviews import MFA_VIEW_FUNCTIONS
 from hinoki.admin.modeladmin import BulkAction, ModelAdmin
 from hinoki.admin.parts import Avatar, Badge, Event, Fieldset, Link, Stat, Tab, Tone
 from hinoki.admin.protect import protected_dependents, protected_page
@@ -1060,6 +1061,7 @@ async def finish_bulk(
 
 VIEWS: dict[str, Callable[..., Any]] = {
     **AUTH_VIEW_FUNCTIONS,
+    **MFA_VIEW_FUNCTIONS,
     "stylesheet": stylesheet,
     "script": script,
     "theme_asset": theme_asset,
@@ -1077,13 +1079,32 @@ VIEWS: dict[str, Callable[..., Any]] = {
     "bulk": bulk,
 }
 ASSETS = frozenset({"stylesheet", "script", "theme_asset"})
-AUTH_VIEWS = frozenset(
-    {"login_form", "login_submit", "logout", "password_form", "password_submit"}
+# The second-factor pages name no access policy: a password-only sign-in has no
+# ``AdminSession``, and each view resolves the session it serves itself.
+MFA_PAGES = frozenset({"mfa_form", "mfa_challenge_form"})
+MFA_SUBMITS = frozenset(
+    {
+        "mfa_enroll",
+        "mfa_confirm",
+        "mfa_done",
+        "mfa_disable",
+        "mfa_challenge_submit",
+        "mfa_recover_submit",
+        "mfa_logout",
+    }
 )
-PUBLIC_VIEWS = ASSETS | {"login_form", "login_submit"}
-# They verify a password, which takes tens of milliseconds of hashing: they hold
-# no database connection meanwhile and are rate limited.
-HASHING_VIEWS = frozenset({"login_submit", "password_submit"})
+AUTH_VIEWS = (
+    frozenset(
+        {"login_form", "login_submit", "logout", "password_form", "password_submit"}
+    )
+    | MFA_PAGES
+    | MFA_SUBMITS
+)
+PUBLIC_VIEWS = ASSETS | {"login_form", "login_submit"} | MFA_PAGES | MFA_SUBMITS
+# They verify a password (tens of milliseconds of hashing) or a one-time code: they
+# hold no database connection meanwhile, open their own short transactions, and are
+# rate limited.
+HASHING_VIEWS = frozenset({"login_submit", "password_submit"}) | MFA_SUBMITS
 ROUTES: list[tuple[str, str, str, bool]] = [
     ("stylesheet", "GET", "/static/admin.css", False),
     ("script", "GET", "/static/admin.js", False),
@@ -1093,6 +1114,15 @@ ROUTES: list[tuple[str, str, str, bool]] = [
     ("logout", "POST", "/logout", True),
     ("password_form", "GET", "/password", False),
     ("password_submit", "POST", "/password", True),
+    ("mfa_form", "GET", "/mfa", False),
+    ("mfa_enroll", "POST", "/mfa/enroll", True),
+    ("mfa_confirm", "POST", "/mfa/confirm", True),
+    ("mfa_done", "POST", "/mfa/done", True),
+    ("mfa_disable", "POST", "/mfa/disable", True),
+    ("mfa_challenge_form", "GET", "/mfa/challenge", False),
+    ("mfa_challenge_submit", "POST", "/mfa/challenge", True),
+    ("mfa_recover_submit", "POST", "/mfa/recover", True),
+    ("mfa_logout", "POST", "/mfa/logout", True),
     ("index", "GET", "/", False),
     ("search", "GET", "/search", False),
     ("listing", "GET", "/{model}", False),
