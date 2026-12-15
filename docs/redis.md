@@ -56,6 +56,45 @@ first use fails and use recovers by itself when Redis answers.
 `startup_check="ping"` raises `RedisStartupError` in the lifespan, so the worker
 does not start without Redis (the message names neither address nor credentials).
 
+## Configure Redis from settings
+
+Declare a `redis: settings.RedisSettings` field and pass the class itself to
+`modules=`; `RedisModule.from_settings(settings)` builds the module from the
+group. Constructing `RedisModule(url, ...)` explicitly keeps working.
+
+<!-- doctest: skip reason="the example reads settings from the environment and files" -->
+```python
+from hinoki import Hinoki, settings
+from hinoki.redis import RedisModule
+
+
+class AppSettings(settings.AppSettings, prefix="NOTES_"):
+    redis: settings.RedisSettings
+
+
+app = Hinoki(settings=AppSettings.load(), modules=[RedisModule])
+```
+
+```toml
+# settings.toml
+[redis]
+pool_size = 16
+timeout = 1.5
+startup_check = "ping"
+```
+
+```sh
+NOTES_REDIS__URL_FILE=/run/secrets/redis-url
+```
+
+`url` is a secret, so it comes from `NOTES_REDIS__URL` or `NOTES_REDIS__URL_FILE`,
+never from the TOML file. `pool_size` is 1 to 64 (default 8), `timeout` is more
+than 0 and at most 3600 seconds (default 2.0) and `startup_check` is `none` or
+`ping`. A bad value stops startup with an error that names the variable and
+never the URL. The pool is lazy and bounded, so there is no `min_connections`
+or `idle_timeout`: connections open on first use and stay until shutdown. The
+`cache.redis` group of [`CacheSettings`](settings.md) is separate.
+
 ## When Redis is unavailable
 
 | Situation | Sessions | `RedisRateLimit` |

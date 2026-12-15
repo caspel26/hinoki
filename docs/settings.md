@@ -174,6 +174,15 @@ A porting [profile](migrating-from-django-ninja.md#the-profile) is not a setting
 
 A field of a backend that is not selected is an error that names the fields and never the values; the per-backend fields are unset by default so that setting one is detectable.
 
+`settings.RedisSettings` is optional as well: declare `redis: settings.RedisSettings` and list the class in `modules=[RedisModule]`, which builds the [Redis module](redis.md#configure-redis-from-settings) from the group. The group is separate from `cache.redis`.
+
+| Group | Field | Default | Constraint or effect |
+| --- | --- | --- | --- |
+| `redis` | `url` | required | `settings.Secret` (`NOTES_REDIS__URL` or `NOTES_REDIS__URL_FILE`); `redis://` or `rediss://` |
+| `redis` | `pool_size` | `8` | `1` to `64` connections per worker |
+| `redis` | `timeout` | `2.0` seconds | More than 0 and at most 3600; connecting, waiting for a connection and each command |
+| `redis` | `startup_check` | `none` | `none` or `ping`; `ping` stops a worker that cannot reach Redis |
+
 ## Where values come from
 
 `load` is the only place configuration is read; `Hinoki(settings=ProjectSettings)`
