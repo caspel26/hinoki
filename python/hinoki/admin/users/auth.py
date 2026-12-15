@@ -53,6 +53,14 @@ class AdminSessionAuth(BaseAuth["AdminUser"]):
                 code="login_required",
                 headers={"location": self.admin.href("/login")},
             )
+        if accounts.settings.mfa_required and not await accounts.mfa.enabled(user):
+            # A session predating the requirement may set the factor up, nothing else.
+            raise APIError(
+                "Set up two-factor authentication to continue.",
+                status=303,
+                code="mfa_required",
+                headers={"location": self.admin.href("/mfa")},
+            )
         grants = frozenset() if user.is_superuser else await accounts.grants(user.id)
         return Caller(
             id=user.username, user=user, permissions=permissions_of(user, grants)
@@ -60,15 +68,22 @@ class AdminSessionAuth(BaseAuth["AdminUser"]):
 
 
 def session_cookie(
-    token: str, base: str, *, hours: int, secure: bool, name: str = COOKIE
+    token: str,
+    base: str,
+    *,
+    hours: int = 0,
+    secure: bool,
+    name: str = COOKIE,
+    seconds: int | None = None,
 ) -> tuple[str, str]:
     """The ``set-cookie`` header that holds a session: HttpOnly, scoped to the
-    admin's path and lasting no longer than the session."""
+    admin's path and lasting no longer than the session (``hours``, or ``seconds``
+    for a sign-in that still owes a second factor)."""
     return set_cookie(
         name,
         token,
         path=base or "/",
-        max_age=hours * 3600,
+        max_age=hours * 3600 if seconds is None else seconds,
         http_only=True,
         secure=secure,
         same_site="Lax",

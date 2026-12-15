@@ -323,7 +323,8 @@ def reset_calls() -> None:
 
 OWN_TABLES = (
     "pg_notes, hinoki_admin_sessions, hinoki_admin_grants, hinoki_admin_users, "
-    "hinoki_admin_login_windows, hinoki_admin_rate_limits"
+    "hinoki_admin_login_windows, hinoki_admin_rate_limits, hinoki_admin_mfa, "
+    "hinoki_admin_recovery_codes, hinoki_admin_pending_sessions"
 )
 
 

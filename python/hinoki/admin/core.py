@@ -81,7 +81,7 @@ from hinoki.ui.theme_sources import ThemeChoice, ThemeRequest, choose
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
 PARAM_NAME = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
-RESERVED = frozenset({"static", "search", "login", "logout", "password"})
+RESERVED = frozenset({"static", "search", "login", "logout", "password", "mfa"})
 MAX_DASHBOARD_STATS = 24
 
 
@@ -774,6 +774,7 @@ class Admin:
     def check_autocomplete_fields(self) -> None:
         for slug, entry in self.models.items():
             entry.validate_autocomplete_targets(slug, self.models)
+            entry.validate_filter_targets(slug, self.models)
 
     def check_pages(self) -> None:
         if self.users is not None:

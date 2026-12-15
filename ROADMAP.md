@@ -28,6 +28,7 @@ pre-1.0 break policy.
 - Generated CRUD over `SoftDeleteModel`, `UUIDModel` (UUIDv4/UUIDv7), `urlsafe_token()` and `Decimal`/`date` columns runs on Kiso's native CRUD lane; `Enum` columns and `CursorPagination` lists stay on the Python lane.
 - Many-to-many relations (`many_to_many(...)`, generated CRUD ids fields, admin multi-select, MCP description); routes with an ids field run on the native generated-CRUD lane when targets are scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)` or `RowScope.by_claim(...)`, and stay on the Python lane with a custom scope, hook, soft-delete target or link event handler.
 - Client filters, ordering and search on generated `crud(...)` lists through a `FilterSet`, parsed and compiled in Rust, with typed OpenAPI parameters; on Kiso, offset-paginated filtered lists without custom `get_queryset`/`filter_queryset` hooks run on the native generated-CRUD lane. See [CRUD](docs/crud.md#filter-order-and-search-the-list).
+- Declarative filters on admin lists, also across a forward relation (`ModelAdmin.filters`), applied on top of the caller's scope with totals and pages counted over the rows the caller may view. See [Filter a list](docs/admin.md#filter-a-list).
 - OpenAPI 3.2 documents (3.1 with `docs.openapi_version`), with `QUERY` as the `query` operation (`x-query` in 3.1) and per-action `tags`, `deprecated`, `operation_id` and `include_in_schema`. See [OpenAPI](docs/openapi.md).
 - A CORS policy for the whole application that an action, a `RouteGroup` or `crud(...)` can replace. See [per-route CORS](docs/web-security.md#cors-per-route).
 - Prometheus metrics from a dedicated Kiso listener (off by default). See [metrics](docs/metrics.md).
@@ -60,8 +61,8 @@ These are directions, not commitments, and none of them is available today.
 
 - Moving more of the request path into the Rust core, before new features.
 - HTTP email providers (outbound email is SMTP only today).
-- Built-in one-time credentials, with the secrets hashed or encrypted at rest and attempts bounded: single-use tokens for links (password reset, email verification, invitations), one-time codes sent by email, TOTP (RFC 6238) with recovery codes, and two-factor sign-in for the admin. They depend on general encryption-at-rest key rotation (shared `RateLimit` database storage and signing key rings for CSRF, sessions, admin and JWTs already exist).
-- Filters across relations and on the admin lists, and cursor pagination in the admin.
+- Built-in one-time credentials, with the secrets hashed or encrypted at rest and attempts bounded: single-use tokens for links (password reset, email verification, invitations), one-time codes sent by email, and TOTP (RFC 6238) with recovery codes for application users (the admin's own two-factor sign-in ships; see [two-factor authentication](docs/admin.md#two-factor)). They depend on general encryption-at-rest key rotation (shared `RateLimit` database storage and signing key rings for CSRF, sessions, admin and JWTs already exist).
+- Cursor pagination in the admin, and filters across relations on generated `crud(...)` lists.
 - General encryption-at-rest key rotation (signing key rings for CSRF, sessions and admin, plus `KeySet`/`JWKSSource` for JWTs, are available today).
 - Range filters and ordering for `Decimal` on SQLite.
 - Distributing as a single package, `hinoki-api` (import and CLI stay `hinoki`), with the admin remaining an optional built-in app of that package, activated explicitly, rather than a separate distribution.

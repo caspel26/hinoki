@@ -431,11 +431,24 @@ async def test_renaming_a_user_normalises_the_name_and_keeps_the_account(
 
 
 def test_the_admin_account_tables_cannot_be_registered_as_plain_models() -> None:
-    from hinoki.admin.users.models import AdminGrant, AdminSession  # noqa: PLC0415
+    from hinoki.admin.users.models import (  # noqa: PLC0415
+        AdminGrant,
+        AdminMfa,
+        AdminPendingSession,
+        AdminRecoveryCode,
+        AdminSession,
+    )
 
     site = Admin(users=accounts(), secret="s" * 40)
 
-    for model in (AdminUser, AdminSession, AdminGrant):
+    for model in (
+        AdminUser,
+        AdminSession,
+        AdminGrant,
+        AdminMfa,
+        AdminPendingSession,
+        AdminRecoveryCode,
+    ):
         with pytest.raises(RegistrationError, match="managed by the Users section"):
             site.register(model)
     # an own site with its own identity is not affected

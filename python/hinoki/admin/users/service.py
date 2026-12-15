@@ -14,11 +14,17 @@ import re
 import secrets
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from hinoki.admin.parts import Refusal
 from hinoki.admin.users.limits import LoginWindow, UserBackoff
-from hinoki.admin.users.models import AdminGrant, AdminSession, AdminUser
+from hinoki.admin.users.models import (
+    AdminGrant,
+    AdminPendingSession,
+    AdminSession,
+    AdminUser,
+)
 from hinoki.crypto import HashingBusy, PasswordHasher
 from hinoki.db import DatabaseError
 from hinoki.orm.context import current_database
@@ -26,10 +32,14 @@ from hinoki.ratelimit import RateLimitPolicy
 from hinoki.settings import AdminSettings
 from hinoki.utils import utc_now
 
+if TYPE_CHECKING:
+    from hinoki.admin.users.mfa import AdminMfaService
+
 log = logging.getLogger("hinoki.admin")
 
 USERNAME = re.compile(r"[a-z0-9][a-z0-9_.@+-]{0,149}")
 ACTIONS = ("view", "add", "change", "delete")
+MAX_PENDING = 5  # sign-ins waiting for a second factor, per user
 MAX_PASSWORD_BYTES = 1024  # a bound before hashing: Argon2 cost grows with input
 TOUCH_SECONDS = 60  # last_seen is refreshed at most this often
 
@@ -62,11 +72,22 @@ class AdminAccounts:
         self.clock = clock
         self.decoy_hash: str | None = None
         self.backoff = UserBackoff()
+        self._mfa: AdminMfaService | None = None
 
     def bind(self, settings: AdminSettings) -> None:
         """Take the app's session and password rules unless given at construction."""
         if not self.bound:
             self.settings = settings
+
+    @property
+    def mfa(self) -> AdminMfaService:
+        """The second factor of these accounts (TOTP and recovery codes)."""
+        if self._mfa is None:
+            # Circular: the service imports AdminUserError from this module.
+            from hinoki.admin.users.mfa import AdminMfaService  # noqa: PLC0415
+
+            self._mfa = AdminMfaService(self)
+        return self._mfa
 
     @property
     def decoy(self) -> str:
@@ -240,22 +261,86 @@ class AdminAccounts:
         return True
 
     async def close_session(self, token: str) -> None:
-        await AdminSession.filter(token_hash=self.digest(token)).adelete()
+        """End the session, or the sign-in waiting for a second factor, of ``token``."""
+        digest = self.digest(token)
+        await AdminSession.filter(token_hash=digest).adelete()
+        await AdminPendingSession.filter(token_hash=digest).adelete()
 
     async def revoke_sessions(
-        self, user: AdminUser, *, keep: str | None = None
+        self,
+        user: AdminUser,
+        *,
+        keep: str | None = None,
+        keep_pending: UUID | None = None,
     ) -> None:
-        """End the user's sessions, except the one holding ``keep``."""
+        """End the user's sessions and pending sign-ins, except the session holding
+        ``keep`` and the pending sign-in ``keep_pending``."""
         if keep:
             await AdminSession.filter(
                 user_id=user.id, token_hash__ne=self.digest(keep)
             ).adelete()
         else:
             await AdminSession.filter(user_id=user.id).adelete()
+        if keep_pending:
+            await AdminPendingSession.filter(
+                user_id=user.id, id__ne=keep_pending
+            ).adelete()
+        else:
+            await AdminPendingSession.filter(user_id=user.id).adelete()
 
     async def purge_expired(self) -> int:
-        """Delete sessions past their absolute expiry; returns how many."""
-        return await AdminSession.filter(expires_at__lte=self.clock()).adelete()
+        """Delete sessions and pending sign-ins past their expiry; returns how many."""
+        now = self.clock()
+        await AdminPendingSession.filter(expires_at__lte=now).adelete()
+        return await AdminSession.filter(expires_at__lte=now).adelete()
+
+    async def session_age(self, token: str) -> timedelta | None:
+        """How long ago the session holding ``token`` was opened."""
+        session = await AdminSession.aget_or_none(token_hash=self.digest(token))
+        return None if session is None else self.clock() - session.created_at
+
+    # -- sign-ins that owe a second factor ----------------------------------------
+
+    async def open_pending(self, user: AdminUser, kind: str) -> str:
+        """A restricted sign-in, ``mfa`` (a code is owed) or ``enroll`` (a second
+        factor must be set up), that reaches only the second-factor pages. It lives
+        in its own table, so nothing that reads ``AdminSession`` accepts it."""
+        token = secrets.token_urlsafe(32)
+        now = self.clock()
+        minutes = self.settings.mfa_pending_minutes
+        async with current_database().atomic():
+            held = AdminPendingSession.filter(user_id=user.id)
+            if await held.acount() >= MAX_PENDING:
+                await held.adelete()
+            await AdminPendingSession.acreate(
+                token_hash=self.digest(token),
+                user_id=user.id,
+                kind=kind,
+                created_at=now,
+                expires_at=now + timedelta(minutes=minutes),
+                fingerprint=self.fingerprint(user),
+            )
+        return token
+
+    async def pending_for(
+        self, token: str
+    ) -> tuple[AdminUser, AdminPendingSession] | None:
+        """The active user and the live pending sign-in of ``token``, else ``None``."""
+        sane = bool(token) and len(token) <= MAX_PASSWORD_BYTES
+        pending = (
+            await AdminPendingSession.aget_or_none(token_hash=self.digest(token))
+            if sane
+            else None
+        )
+        if pending is not None and self.clock() >= pending.expires_at:
+            await AdminPendingSession.filter(id=pending.id).adelete()
+            return None
+        user = await AdminUser.aget_or_none(id=pending.user_id) if pending else None
+        if pending is None or user is None or not user.is_active:
+            return None
+        return (
+            (user, pending) if pending.fingerprint == self.fingerprint(user) else None
+        )
 
     # -- grants ------------------------------------------------------------------
 

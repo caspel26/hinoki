@@ -22,6 +22,8 @@ description: API reference for the optional admin.
 
 ::: hinoki.admin.Tab
 
+::: hinoki.admin.Filter
+
 ::: hinoki.admin.Fieldset
 
 ::: hinoki.admin.Extra
@@ -83,5 +85,13 @@ description: API reference for the optional admin.
       show_if_no_docstring: true
 
 ::: hinoki.admin.users.limits.DatabaseLoginWindow
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.admin.users.mfa.AdminMfaService
+    options:
+      show_if_no_docstring: true
+
+::: hinoki.mfakeys.KeyRing
     options:
       show_if_no_docstring: true

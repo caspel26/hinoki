@@ -11,6 +11,7 @@ from hinoki.admin.components import page_window
 from hinoki.admin.forms import (
     label_of,
 )
+from hinoki.admin.listfilters import FilterError, apply_filters, filter_form
 from hinoki.admin.modeladmin import ModelAdmin, relation_column
 from hinoki.admin.relatedcolumns import load_related, related_keys
 from hinoki.admin.site import MAX_PAGE, ListState, Site  # noqa: F401
@@ -18,6 +19,7 @@ from hinoki.admin.templates import Raw, escape
 from hinoki.auth import Caller
 from hinoki.http.response import Response
 from hinoki.orm import Q, QuerySet
+from hinoki.pagination import Page, PageParams
 from hinoki.ui.contexts import BulkAction, Heading, Html, Row
 
 NO_HTML = Raw("")
@@ -89,7 +91,9 @@ async def listed(
     state: ListState,
     principal: Caller[Any],
 ) -> QuerySet[Any]:
-    """``apply_state`` for a caller, who decides what a relation search matches."""
+    """``apply_state`` for a caller, who decides what a relation search or filter
+    matches. Filters narrow ``query``, the caller's scope; none replaces it."""
+    query = await apply_filters(entry, principal, query, state)
     if state.q and entry.search:
         query = await search(entry, query, state.q, principal)
         state = dataclasses.replace(state, q="")
@@ -252,9 +256,12 @@ async def list_panel(
     """Toolbar, table and pagination of one model's list."""
     state = site.state
     query = await listed(entry, list_scope(site, entry), state, site.principal)
-    from hinoki.pagination import PageParams  # noqa: PLC0415 - only here
-
-    found = await query.apaginate(PageParams(state.page, cast(int, entry.per_page)))
+    params = PageParams(state.page, cast(int, entry.per_page))
+    if entry.checks_rows():
+        # ``can`` runs in Python, so page and total are taken over the rows it allows.
+        found = Page.of(await entry.visible_rows(site.principal, query), params)
+    else:
+        found = await query.apaginate(params)
     await load_related(entry, site.principal, found.items)
     bulk_delete, actions = bulk_controls(site, entry)
     bulk = bulk_delete or bool(actions)
@@ -270,7 +277,7 @@ async def list_panel(
         rows=table_rows(site, slug, entry, found.items, bulk=bulk, open_key=open_key),
     )
     pager = pagination_for(site, slug, found.page, found.page_size, found.total)
-    return Raw(f"{toolbar}{table}{pager}")
+    return Raw(f"{toolbar}{filter_form(site, slug, entry)}{table}{pager}")
 
 
 def list_scope(site: Site, entry: ModelAdmin[Any]) -> QuerySet[Any]:
@@ -309,6 +316,10 @@ def render_toolbar(site: Site, slug: str, entry: ModelAdmin[Any]) -> Raw:
         hidden += f'<input type="hidden" name="view" value="{state.view}">'
     if state.deleted:
         hidden += '<input type="hidden" name="deleted" value="1">'
+    for name, value in state.filters:
+        hidden += (
+            f'<input type="hidden" name="f.{escape(name)}" value="{escape(value)}">'
+        )
     t = site.admin.templates
     search = Raw("")
     if entry.search:
@@ -376,7 +387,10 @@ async def list_page(
     status: int = 200,
     notice: Raw | None = None,
 ) -> Response:
-    panel = await list_panel(site, slug, entry, open_key)
+    try:
+        panel = await list_panel(site, slug, entry, open_key)
+    except FilterError as refused:
+        return await site.problem(refused.status, refused.message)
     body = site.parts.panel(f"hn-{slug}", entry.plural(), panel)
     shown_notice = notice if notice is not None else site.done_notice()
     crumbs = [
