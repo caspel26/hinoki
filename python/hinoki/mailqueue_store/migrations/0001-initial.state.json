@@ -18,7 +18,7 @@
           "references": null
         },
         "message_json": {
-          "type": "text",
+          "type": "longtext",
           "nullable": false,
           "primary_key": false,
           "unique": false,

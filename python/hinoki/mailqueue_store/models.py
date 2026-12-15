@@ -10,7 +10,7 @@ class EmailOutboxRow(Model, table="hinoki_email_outbox"):
 
     id: str = field(primary_key=True, max_length=64)
     status: str = field(max_length=16)
-    message_json: str = "{}"
+    message_json: str = field(default="{}", long_text=True)
     idempotency_key: str | None = field(default=None, unique=True, max_length=128)
     attempt: int = 0
     max_attempts: int = 5
