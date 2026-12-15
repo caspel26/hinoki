@@ -582,8 +582,8 @@
           <h1 id="redis">Redis<a class="headerlink" href="#redis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:43:03 UTC">December 14, 2026</span></span>
-            <span>4 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 11:14:13 UTC">December 15, 2026</span></span>
+            <span>5 min read</span>
           </p>
           
         </header>
@@ -636,6 +636,36 @@ budget shared by every worker and host). The same pool serves <code>Redis.cache<
 first use fails and use recovers by itself when Redis answers.
 <code>startup_check="ping"</code> raises <code>RedisStartupError</code> in the lifespan, so the worker
 does not start without Redis (the message names neither address nor credentials).</p>
+<h2 id="configure-redis-from-settings">Configure Redis from settings<a class="headerlink" href="#configure-redis-from-settings" title="Permanent link">&para;</a></h2>
+<p>Declare a <code>redis: settings.RedisSettings</code> field and pass the class itself to
+<code>modules=</code>; <code>RedisModule.from_settings(settings)</code> builds the module from the
+group. Constructing <code>RedisModule(url, ...)</code> explicitly keeps working.</p>
+<!-- doctest: skip reason="the example reads settings from the environment and files" -->
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">settings</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.redis</span><span class="w"> </span><span class="kn">import</span> <span class="n">RedisModule</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">AppSettings</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">AppSettings</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"NOTES_"</span><span class="p">):</span>
+    <span class="n">redis</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">RedisSettings</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span><span class="n">settings</span><span class="o">=</span><span class="n">AppSettings</span><span class="o">.</span><span class="n">load</span><span class="p">(),</span> <span class="n">modules</span><span class="o">=</span><span class="p">[</span><span class="n">RedisModule</span><span class="p">])</span>
+</code></pre></div>
+<div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
+<span class="k">[redis]</span>
+<span class="n">pool_size</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">16</span>
+<span class="n">timeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">1.5</span>
+<span class="n">startup_check</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"ping"</span>
+</code></pre></div>
+<div class="language-sh highlight"><pre><span></span><code><span class="nv">NOTES_REDIS__URL_FILE</span><span class="o">=</span>/run/secrets/redis-url
+</code></pre></div>
+<p><code>url</code> is a secret, so it comes from <code>NOTES_REDIS__URL</code> or <code>NOTES_REDIS__URL_FILE</code>,
+never from the TOML file. <code>pool_size</code> is 1 to 64 (default 8), <code>timeout</code> is more
+than 0 and at most 3600 seconds (default 2.0) and <code>startup_check</code> is <code>none</code> or
+<code>ping</code>. A bad value stops startup with an error that names the variable and
+never the URL. The pool is lazy and bounded, so there is no <code>min_connections</code>
+or <code>idle_timeout</code>: connections open on first use and stay until shutdown. The
+<code>cache.redis</code> group of <a href="../settings/"><code>CacheSettings</code></a> is separate.</p>
 <h2 id="when-redis-is-unavailable">When Redis is unavailable<a class="headerlink" href="#when-redis-is-unavailable" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -756,13 +786,13 @@ shared one.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#the-contract">The contract</a></li><li><a href="#when-redis-is-unavailable">When Redis is unavailable</a></li><li><a href="#sessions">Sessions</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#typed-commands">Typed commands</a></li><li><a href="#test-it">Test it</a></li></ul>
+            <ul><li><a href="#the-contract">The contract</a></li><li><a href="#configure-redis-from-settings">Configure Redis from settings</a></li><li><a href="#when-redis-is-unavailable">When Redis is unavailable</a></li><li><a href="#sessions">Sessions</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#typed-commands">Typed commands</a></li><li><a href="#test-it">Test it</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:43:03 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 11:14:13 UTC">December 15, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/redis.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

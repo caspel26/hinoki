@@ -311,7 +311,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></span>
-            <span>3 min read</span>
+            <span>4 min read</span>
           </p>
           
         </header>
@@ -417,6 +417,32 @@ is kept as a <code>Secret</code>.</p>
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.redis.RedisModule.from_settings" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">from_settings</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.redis.RedisModule.from_settings" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">from_settings</span><span class="p">(</span><span class="n">settings</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RedisModule</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The module for <code>settings.redis</code> (a <code>settings.RedisSettings</code>: url,
+pool_size, timeout and startup_check), so
+<code>Hinoki(settings=..., modules=[RedisModule])</code> works.</p>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -865,7 +891,7 @@ forgets the buckets, which admits a fresh burst.</p>
           
           
             <ul><li><a href="#hinoki.redis.RedisModule">RedisModule</a>
-            <ul><li><a href="#hinoki.redis.RedisModule.name">name</a></li><li><a href="#hinoki.redis.RedisModule.startup_check">startup_check</a></li><li><a href="#hinoki.redis.RedisModule.lifespan">lifespan</a></li></ul>
+            <ul><li><a href="#hinoki.redis.RedisModule.name">name</a></li><li><a href="#hinoki.redis.RedisModule.startup_check">startup_check</a></li><li><a href="#hinoki.redis.RedisModule.from_settings">from_settings</a></li><li><a href="#hinoki.redis.RedisModule.lifespan">lifespan</a></li></ul>
           </li><li><a href="#hinoki.redis.Redis">Redis</a>
             <ul><li><a href="#hinoki.redis.Redis.aping">aping</a></li><li><a href="#hinoki.redis.Redis.bind_loop">bind_loop</a></li><li><a href="#hinoki.redis.Redis.run">run</a></li></ul>
           </li><li><a href="#hinoki.redis.RedisStartupError">RedisStartupError</a></li><li><a href="#hinoki.sessions.RedisSessionStore">RedisSessionStore</a></li><li><a href="#hinoki.ratelimit.RedisRateLimit">RedisRateLimit</a></li><li><a href="#hinoki.ratelimit.RedisLimits">RedisLimits</a></li><li><a href="#hinoki.ratelimit.RateLimitOptions">RateLimitOptions</a></li></ul>

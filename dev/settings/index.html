@@ -1309,6 +1309,43 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 </tbody>
 </table>
 <p>A field of a backend that is not selected is an error that names the fields and never the values; the per-backend fields are unset by default so that setting one is detectable.</p>
+<p><code>settings.RedisSettings</code> is optional as well: declare <code>redis: settings.RedisSettings</code> and list the class in <code>modules=[RedisModule]</code>, which builds the <a href="../redis/#configure-redis-from-settings">Redis module</a> from the group. The group is separate from <code>cache.redis</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Field</th>
+<th>Default</th>
+<th>Constraint or effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>redis</code></td>
+<td><code>url</code></td>
+<td>required</td>
+<td><code>settings.Secret</code> (<code>NOTES_REDIS__URL</code> or <code>NOTES_REDIS__URL_FILE</code>); <code>redis://</code> or <code>rediss://</code></td>
+</tr>
+<tr>
+<td><code>redis</code></td>
+<td><code>pool_size</code></td>
+<td><code>8</code></td>
+<td><code>1</code> to <code>64</code> connections per worker</td>
+</tr>
+<tr>
+<td><code>redis</code></td>
+<td><code>timeout</code></td>
+<td><code>2.0</code> seconds</td>
+<td>More than 0 and at most 3600; connecting, waiting for a connection and each command</td>
+</tr>
+<tr>
+<td><code>redis</code></td>
+<td><code>startup_check</code></td>
+<td><code>none</code></td>
+<td><code>none</code> or <code>ping</code>; <code>ping</code> stops a worker that cannot reach Redis</td>
+</tr>
+</tbody>
+</table>
 <h2 id="where-values-come-from">Where values come from<a class="headerlink" href="#where-values-come-from" title="Permanent link">&para;</a></h2>
 <p><code>load</code> is the only place configuration is read; <code>Hinoki(settings=ProjectSettings)</code>
 calls it for you. Highest first:</p>
