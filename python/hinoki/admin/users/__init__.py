@@ -8,7 +8,14 @@ package never touches a database.
 
 from pathlib import Path
 
-from hinoki.admin.users.models import AdminGrant, AdminSession, AdminUser
+from hinoki.admin.users.models import (
+    AdminGrant,
+    AdminMfa,
+    AdminPendingSession,
+    AdminRecoveryCode,
+    AdminSession,
+    AdminUser,
+)
 from hinoki.admin.users.service import AdminAccounts, AdminUserError
 
 
@@ -20,6 +27,9 @@ def migrations_path() -> Path:
 __all__ = [
     "AdminAccounts",
     "AdminGrant",
+    "AdminMfa",
+    "AdminPendingSession",
+    "AdminRecoveryCode",
     "AdminSession",
     "AdminUser",
     "AdminUserError",

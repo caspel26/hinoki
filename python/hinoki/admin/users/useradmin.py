@@ -13,13 +13,29 @@ from typing import Any
 from hinoki.admin.modeladmin import ModelAdmin
 from hinoki.admin.parts import Extra, Tone
 from hinoki.admin.users.auth import EVERYTHING
-from hinoki.admin.users.models import AdminGrant, AdminSession, AdminUser
+from hinoki.admin.users.models import (
+    AdminGrant,
+    AdminMfa,
+    AdminPendingSession,
+    AdminRecoveryCode,
+    AdminSession,
+    AdminUser,
+)
 from hinoki.admin.users.service import ACTIONS, AdminAccounts, AdminUserError
 from hinoki.auth import Caller
 from hinoki.orm.context import current_database
 
 USERS_SLUG = "users"
-ADMIN_TABLES = frozenset({AdminUser, AdminSession, AdminGrant})  # never delegated
+ADMIN_TABLES = frozenset(  # never delegated
+    {
+        AdminUser,
+        AdminSession,
+        AdminGrant,
+        AdminMfa,
+        AdminPendingSession,
+        AdminRecoveryCode,
+    }
+)
 KEEP_NOTE = "Leave empty to keep the current password. Changing it signs the user out."
 
 

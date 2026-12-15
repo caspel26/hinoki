@@ -36,6 +36,8 @@ def test_admin_user_migrations_are_packaged() -> None:
         "0002-login-windows.state.json",
         "0003-rate-limits.sql",
         "0003-rate-limits.state.json",
+        "0004-mfa.sql",
+        "0004-mfa.state.json",
     ):
         assert (migrations_dir / filename).is_file(), (
             f"missing admin migration {filename}"

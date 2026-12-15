@@ -40,6 +40,7 @@ async def database(tmp_path: Path) -> AsyncIterator[Database]:
         "0001-initial",
         "0002-login-windows",
         "0003-rate-limits",
+        "0004-mfa",
     ]
     with use_database(connected):
         yield connected

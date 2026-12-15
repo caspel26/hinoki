@@ -157,6 +157,13 @@ def test_set_password_for_an_unknown_user_is_an_error(
     assert "no user named 'ghost'" in capsys.readouterr().err
 
 
+def test_mfa_reencrypt_reports_a_missing_key_ring_without_a_traceback(
+    url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["admin", "mfa-reencrypt"]) != 0
+    assert "error: admin.mfa_keys is not set" in capsys.readouterr().err
+
+
 def test_missing_admin_tables_point_to_the_registration_commands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
