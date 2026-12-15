@@ -396,6 +396,35 @@ async def test_required_mfa_sends_an_older_full_session_to_setup(
     ).status == 200
 
 
+async def test_required_mfa_gives_an_old_full_session_a_way_to_sign_in_again(
+    required: tuple[ASGIClient, AdminAccounts],
+) -> None:
+    client, accounts = required
+    user = await accounts.create_user("ada", PASSWORD, superuser=True)
+    old = await accounts.open_session(user, "")
+    await AdminSession.aupdate(
+        id=(await AdminSession.all().aget()).id,
+        created_at=utc_now().replace(year=2020),
+        returning=False,
+    )
+
+    form = await client.get("/admin/mfa", headers={"cookie": f"{COOKIE}={old}"})
+    assert "/admin/mfa/logout" in str(form.body) and "Cancel" not in str(form.body)
+    refused = await post(
+        client, "/admin/mfa/enroll", old, "/admin/mfa", password=PASSWORD
+    )
+    assert refused.status == 422 and "Sign in again" in str(refused.body)
+    assert "/admin/mfa/logout" in str(refused.body)
+
+    out = await post(client, "/admin/mfa/logout", old, "/admin/mfa")
+    assert out.headers["location"] == "/admin/login"
+    pending = cookie_of(await sign_in(client), COOKIE)
+    started = await post(
+        client, "/admin/mfa/enroll", pending, "/admin/mfa", password=PASSWORD
+    )
+    assert started.status == 200 and "Key: <code>" in str(started.body)
+
+
 async def test_signing_out_of_a_pending_sign_in_deletes_it(
     optional: tuple[ASGIClient, AdminAccounts],
 ) -> None:

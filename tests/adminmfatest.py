@@ -134,6 +134,21 @@ async def test_enrollment_needs_the_password_and_expires(
     assert not await accounts.mfa.enabled(user)
 
 
+async def test_a_setup_that_loses_the_race_to_a_confirmation_keeps_the_factor(
+    accounts: AdminAccounts, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user, _, _ = await enrolled(accounts, clock)
+
+    async def stale(_user: AdminUser) -> bool:
+        return False
+
+    monkeypatch.setattr(accounts.mfa, "enabled", stale)
+    with pytest.raises(AdminUserError, match="already on"):
+        await accounts.mfa.begin_enrollment(user, PASSWORD, "Hinoki")
+
+    assert (await AdminMfa.all().aget()).status == "active"
+
+
 async def test_a_wrong_confirmation_code_leaves_the_setup_pending(
     accounts: AdminAccounts, clock: Clock
 ) -> None:

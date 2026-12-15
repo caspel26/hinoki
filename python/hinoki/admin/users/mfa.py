@@ -38,7 +38,7 @@ from hinoki.admin.users.models import (
 )
 from hinoki.admin.users.service import AdminUserError
 from hinoki.auth import Caller
-from hinoki.db import Database
+from hinoki.db import Database, UniqueViolation
 from hinoki.errors import TooManyRequests
 from hinoki.mfakeys import KeyRing, MfaKeyError
 from hinoki.orm.context import current_database
@@ -64,6 +64,7 @@ SCOPES = ("challenge", "enroll", "confirm", "recover", "revoke")
 WRONG_CODE = "That code is wrong or was already used."
 WRONG_RECOVERY = "That recovery code is wrong or was already used."
 NO_SETUP = "There is no setup to confirm, or it expired. Start again."
+ALREADY_ON = "Two-factor authentication is already on."
 WRONG_PASSWORD = "The password is wrong."  # noqa: S105 - a message, not a credential
 SIGNED_OUT = "This sign-in has ended. Sign in again."
 
@@ -248,18 +249,23 @@ class AdminMfaService:
         expires = self.now() + timedelta(
             minutes=self.accounts.settings.mfa_pending_minutes
         )
-        async with current_database().atomic():
-            if await self.enabled(user):
-                raise AdminUserError("Two-factor authentication is already on.")
-            await AdminMfa.filter(user_id=user.id).adelete()
-            await AdminMfa.acreate(
-                user_id=user.id,
-                secret=ring.seal(secret, self.context(user.id)),
-                key_id=ring.active,
-                status="pending",
-                expires_at=expires,
-                created_at=self.now(),
-            )
+        try:
+            async with current_database().atomic():
+                if await self.enabled(user):
+                    raise AdminUserError(ALREADY_ON)
+                # Only a pending row is replaced: a confirmation that won the race
+                # keeps its active factor, and the unique user_id refuses ours.
+                await AdminMfa.filter(user_id=user.id, status="pending").adelete()
+                await AdminMfa.acreate(
+                    user_id=user.id,
+                    secret=ring.seal(secret, self.context(user.id)),
+                    key_id=ring.active,
+                    status="pending",
+                    expires_at=expires,
+                    created_at=self.now(),
+                )
+        except UniqueViolation:
+            raise AdminUserError(ALREADY_ON) from None
         text = base64.b32encode(secret).decode().rstrip("=")
         return Enrollment(text, provisioning_uri(issuer, user.username, text))
 

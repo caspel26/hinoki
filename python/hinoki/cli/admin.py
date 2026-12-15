@@ -22,6 +22,7 @@ from hinoki.cli.migrations import (
 )
 from hinoki.db import Database, DatabaseError
 from hinoki.errors import MigrationError
+from hinoki.mfakeys import MfaKeyError
 from hinoki.orm import use_database
 from hinoki.project import ProjectError, find_manifest_or_none, load_manifest
 from hinoki.settings import AdminSettings
@@ -165,6 +166,7 @@ def run(args: Namespace) -> int:
         AdminUserError,
         ProjectError,
         MigrationError,
+        MfaKeyError,
         CannotConnectError,
         DatabaseError,
         EOFError,

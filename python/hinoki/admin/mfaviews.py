@@ -202,7 +202,9 @@ def enroll_page(
     problem: str = "",
     status: int = 200,
 ) -> Response:
-    required = actor.kind == ENROLL
+    # A full session older than ``mfa_recent_minutes`` cannot set the factor up and
+    # the admin sends it back here, so it needs a sign-out, not a "Cancel".
+    required = actor.kind == ENROLL or admin.accounts.settings.mfa_required
     intro = (
         "This admin requires two-factor authentication. Set it up to continue."
         if required
