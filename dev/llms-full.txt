@@ -17545,12 +17545,16 @@ Both commands run on **Kiso**, Hinoki's own Rust server, unless you choose
 
 | | Kiso (default) | Granian |
 | --- | --- | --- |
-| What it is | Hinoki's HTTP server in the native extension (Rust: hyper, tokio, rustls) | A general-purpose ASGI server, installed with the `server` extra |
+| What it is | Hinoki's HTTP server in the native extension (Rust: hyper, tokio, rustls) | A general-purpose ASGI server, installed with the `granian` extra |
 | Runs on the native lane | Eligible routes skip Python routing and binding ([details](https://hinoki.caspel.dev/dev/kiso.md#what-is-native-and-what-still-runs-in-python)) | Every request goes through the ASGI pipeline |
 | Access log | Kiso's own, with `access_log_format`, `access_log_skip`, `server_timing` | Granian's |
 | Hinoki [middleware](https://hinoki.caspel.dev/dev/middleware.md) | Yes; the route runs in Python instead of the native lane | Yes, identical |
 | ASGI wrapper around the app | Not possible: there is no ASGI boundary | Yes, run the wrapper with `granian` ([metrics](https://hinoki.caspel.dev/dev/serving.md#metrics-and-tracing)) |
 | WSGI | `--interface wsgi`: Python threads behind Kiso's listener, not native ([WSGI](https://hinoki.caspel.dev/dev/serving.md#wsgi)) | `--interface wsgi` |
+
+Granian is not part of the base install. Add it with the `granian` extra
+(`pip install 'hinoki-api[granian]'`, or `uv add 'hinoki-api[granian]'`); the extra
+also brings `watchfiles` for `hinoki dev`. Kiso needs no extra.
 
 Choose per run with a flag, or per project in settings:
 
@@ -17790,8 +17794,8 @@ Before the first deployment:
 ## Errors and edge cases
 
 - `error: X is neither an application nor a factory`: the target names something else, for example an ASGI wrapper; run wrappers with `granian`.
-- `error: Granian is not installed; install the server extra`: run `uv sync` in a generated project (it depends on `hinoki-api[server]`), or use Kiso.
-- `hinoki dev` reloads with `watchfiles`, also part of the `server` extra, on either server; without it `dev` exits with that message and `serve` still works.
+- `error: Granian is not installed; install the granian extra`: run `uv sync` in a generated project (it depends on `hinoki-api[granian]`), or use Kiso.
+- `hinoki dev` reloads with `watchfiles`, also part of the `granian` extra, on either server; without it `dev` exits with that message and `serve` still works.
 - `--workers` outside the supported range is refused on Kiso; `0` means "use `server.workers`".
 - `--interface wsgi` with `server.native_dispatch` or `server.trusted_proxies` set on Kiso exits with status `2` and names the setting.
 - `WSGIAdapter` raises `WSGIStartupError` when `server.trust_forwarded_host` is set with the default `x-forwarded` family, on every WSGI server; with `server.forwarded_headers = "forwarded"` it starts (see [forwarded host](https://hinoki.caspel.dev/dev/web-security.md#forwarded-host) and [the `Forwarded` header](https://hinoki.caspel.dev/dev/web-security.md#the-forwarded-header)).
@@ -18014,7 +18018,7 @@ kill -HUP "$(pgrep -f 'hinoki serve')"
 
 ## Reload with `hinoki dev`
 
-The supervisor watches the project directory (`*.py`, `*.toml` and `.env` files; `.venv`, `.git` and caches are ignored) and, on a change, stops the worker gracefully and starts a new one on the same socket, so a client connecting during the restart waits instead of being refused. If the new code fails to import or start, the error is printed (a short `error: cannot load ...` line for a missing module or name, a traceback for other failures), `waiting for changes` follows, and the next edit starts the worker again; connections wait in the meantime. The host, port, `backlog` and the choice of server are read once when `hinoki dev` starts: change them and restart the command. The other `server` settings (limits, `trusted_proxies`, `runtime_threads`) are read again by every restarted worker. The watcher ignores `.venv` but not a virtual environment with another name, such as `venv/`: keep it outside the project directory or it triggers reloads. The first import of the target happens in the command itself, so an error there stops it with a message instead of waiting. `dev` needs `watchfiles` (the `hinoki-api[server]` extra) and uses one worker.
+The supervisor watches the project directory (`*.py`, `*.toml` and `.env` files; `.venv`, `.git` and caches are ignored) and, on a change, stops the worker gracefully and starts a new one on the same socket, so a client connecting during the restart waits instead of being refused. If the new code fails to import or start, the error is printed (a short `error: cannot load ...` line for a missing module or name, a traceback for other failures), `waiting for changes` follows, and the next edit starts the worker again; connections wait in the meantime. The host, port, `backlog` and the choice of server are read once when `hinoki dev` starts: change them and restart the command. The other `server` settings (limits, `trusted_proxies`, `runtime_threads`) are read again by every restarted worker. The watcher ignores `.venv` but not a virtual environment with another name, such as `venv/`: keep it outside the project directory or it triggers reloads. The first import of the target happens in the command itself, so an error there stops it with a message instead of waiting. `dev` needs `watchfiles` (the `hinoki-api[granian]` extra) and uses one worker.
 
 ## Behind a reverse proxy
 

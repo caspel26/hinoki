@@ -582,7 +582,7 @@
           <h1 id="serve-an-application">Serve an application<a class="headerlink" href="#serve-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:32:25 UTC">December 14, 2026</span></span>
             <span>15 min read</span>
           </p>
           
@@ -622,7 +622,7 @@ never opens a connection. See <a href="../settings/#8-database-connection-owners
 <tr>
 <td>What it is</td>
 <td>Hinoki's HTTP server in the native extension (Rust: hyper, tokio, rustls)</td>
-<td>A general-purpose ASGI server, installed with the <code>server</code> extra</td>
+<td>A general-purpose ASGI server, installed with the <code>granian</code> extra</td>
 </tr>
 <tr>
 <td>Runs on the native lane</td>
@@ -651,6 +651,9 @@ never opens a connection. See <a href="../settings/#8-database-connection-owners
 </tr>
 </tbody>
 </table>
+<p>Granian is not part of the base install. Add it with the <code>granian</code> extra
+(<code>pip install 'hinoki-api[granian]'</code>, or <code>uv add 'hinoki-api[granian]'</code>); the extra
+also brings <code>watchfiles</code> for <code>hinoki dev</code>. Kiso needs no extra.</p>
 <p>Choose per run with a flag, or per project in settings:</p>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>serve<span class="w"> </span>--server<span class="w"> </span>granian
 </code></pre></div>
@@ -932,8 +935,8 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>error: X is neither an application nor a factory</code>: the target names something else, for example an ASGI wrapper; run wrappers with <code>granian</code>.</li>
-<li><code>error: Granian is not installed; install the server extra</code>: run <code>uv sync</code> in a generated project (it depends on <code>hinoki-api[server]</code>), or use Kiso.</li>
-<li><code>hinoki dev</code> reloads with <code>watchfiles</code>, also part of the <code>server</code> extra, on either server; without it <code>dev</code> exits with that message and <code>serve</code> still works.</li>
+<li><code>error: Granian is not installed; install the granian extra</code>: run <code>uv sync</code> in a generated project (it depends on <code>hinoki-api[granian]</code>), or use Kiso.</li>
+<li><code>hinoki dev</code> reloads with <code>watchfiles</code>, also part of the <code>granian</code> extra, on either server; without it <code>dev</code> exits with that message and <code>serve</code> still works.</li>
 <li><code>--workers</code> outside the supported range is refused on Kiso; <code>0</code> means "use <code>server.workers</code>".</li>
 <li><code>--interface wsgi</code> with <code>server.native_dispatch</code> or <code>server.trusted_proxies</code> set on Kiso exits with status <code>2</code> and names the setting.</li>
 <li><code>WSGIAdapter</code> raises <code>WSGIStartupError</code> when <code>server.trust_forwarded_host</code> is set with the default <code>x-forwarded</code> family, on every WSGI server; with <code>server.forwarded_headers = "forwarded"</code> it starts (see <a href="../web-security/#forwarded-host">forwarded host</a> and <a href="../web-security/#the-forwarded-header">the <code>Forwarded</code> header</a>).</li>
@@ -976,7 +979,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:32:25 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/serving.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
