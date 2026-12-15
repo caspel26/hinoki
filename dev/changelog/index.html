@@ -366,6 +366,10 @@
               
             
               
+                <li><a class="side__link" href="../email-queue/"><span>Durable email queue</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
               
             
@@ -579,7 +583,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>44 min read</span>
+            <span>45 min read</span>
           </p>
           
         </header>
@@ -956,9 +960,21 @@
 </blockquote>
 </li>
 <li>
-<p><strong>Send email</strong>: an <code>email: settings.EmailSettings</code> field opens one <code>Mailer</code> per worker; <code>mail.send(...)</code> (blocking) and <code>mail.asend(...)</code> deliver over SMTP with TLS, authentication, a bounded pool and retries, or use the <code>console</code> and <code>memory</code> backends. Messages can carry attachments and <code>mail.InlineImage</code> parts; failures are <code>EmailError</code> with <code>kind</code> and <code>possibly_sent</code> and never contain addresses, bodies or passwords. There is no queue and no guaranteed delivery.</p>
+<p><strong>Send email</strong>: an <code>email: settings.EmailSettings</code> field opens one <code>Mailer</code> per worker; <code>mail.send(...)</code> (blocking) and <code>mail.asend(...)</code> deliver over SMTP with TLS, authentication, a bounded pool and retries, or use the <code>console</code> and <code>memory</code> backends. Messages can carry attachments and <code>mail.InlineImage</code> parts; failures are <code>EmailError</code> with <code>kind</code> and <code>possibly_sent</code> and never contain addresses, bodies or passwords. Plain sends have no queue and no guaranteed delivery.</p>
 <blockquote>
 <p><code>python/hinoki/mail.py</code>, <code>docs/email.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Durable email queue</strong>: <code>EmailQueue</code> in <code>hinoki.mailqueue</code> writes a message into the <code>hinoki_email_outbox</code> table inside the caller's transaction (a rollback drops it) with an <code>idempotency_key</code>, a delay and a bounded size; <code>hinoki mail worker</code> claims messages with a lease (<code>FOR UPDATE SKIP LOCKED</code> where supported, stale-lease reclaim), delivers them with bounded concurrency and send timeouts, retries with exponential backoff up to <code>max_attempts</code>, moves permanent failures and exhausted messages to a <code>dead</code> state, and drains on <code>SIGTERM</code>. Delivery is at least once: a worker killed after the server accepted a message and before the acknowledgement causes a duplicate, marked <code>possibly_sent</code> (<code>possibly_sent="hold"</code> dead-letters such messages instead). <code>hinoki mail queue stats|dead|requeue</code> and <code>EmailQueue.astats</code> show the state; an explicit <code>mailqueue</code> migration creates the table, with <code>message_json</code> as <code>LONGTEXT</code> on MySQL and MariaDB.</p>
+<blockquote>
+<p><code>python/hinoki/mailqueue.py</code>, <code>python/hinoki/mailqueue_store/</code>, <code>python/hinoki/cli/mailqueue.py</code>, <code>docs/email-queue.md</code>, <code>docs/adr/0014-durable-email-queue.md</code></p>
+</blockquote>
+</li>
+<li>
+<p><strong>Long text columns</strong>: <code>field(long_text=True)</code> on a <code>str</code> stores more than 64 KiB: <code>LONGTEXT</code> on MySQL and MariaDB, <code>text</code> on PostgreSQL and SQLite; the migration state records the logical type <code>longtext</code>.</p>
+<blockquote>
+<p><code>python/hinoki/orm/model.py</code>, <code>python/hinoki/orm/migrations.py</code>, <code>crates/bindings/src/migrations.rs</code>, <code>docs/models.md</code></p>
 </blockquote>
 </li>
 <li>

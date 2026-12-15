@@ -366,6 +366,10 @@
               
             
               
+                <li><a class="side__link" href="../email-queue/"><span>Durable email queue</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
               
             
@@ -666,7 +670,8 @@
 <ul>
 <li><a href="../admin/">Add an admin</a><span class="hn-card__desc">staff pages for your models, with a sign-in page, users and per-model permissions.</span></li>
 <li><a href="../admin-customize/">Customize the admin</a><span class="hn-card__desc">columns, hooks, bulk actions, custom pages, templates and themes.</span></li>
-<li><a href="../email/">Send email</a><span class="hn-card__desc">SMTP, console and memory backends from a per-worker mailer, sent after a commit; no queue.</span></li>
+<li><a href="../email/">Send email</a><span class="hn-card__desc">SMTP, console and memory backends from a per-worker mailer, sent after a commit.</span></li>
+<li><a href="../email-queue/">Durable email queue</a><span class="hn-card__desc">an outbox written in the transaction, a separate <code>hinoki mail worker</code>, retries with backoff, a dead state and at-least-once delivery.</span></li>
 <li><a href="../email-templates/">Email templates</a><span class="hn-card__desc">typed TOML templates rendered in Rust, checked at startup and previewed from the CLI.</span></li>
 <li><a href="../app-mcp/">Expose actions over MCP</a><span class="hn-card__desc">selected actions as tools for a remote MCP client.</span></li>
 <li><a href="../dev-mcp/">Development MCP</a><span class="hn-card__desc">a server that describes your app to a coding agent; it can run requests against the app only when you enable <code>--scenarios</code>.</span></li>

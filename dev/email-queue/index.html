@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Durable email queue · Hinoki</title>
+  <meta name="description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta name="theme-color" content="#0d0d10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="../static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../static/apple-touch-icon.png">
+  <link rel="manifest" href="../static/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hinoki">
+  <meta property="og:title" content="Durable email queue · Hinoki">
+  <meta property="og:description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta property="og:image" content="https://hinoki.caspel.dev/dev/static/og.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hinoki logo, the tagline “Typed Python APIs. Architecture rules you can run.” and a hinoki check violation with its fix.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://hinoki.caspel.dev/dev/static/og.png">
+  <link rel="canonical" href="https://hinoki.caspel.dev/dev/email-queue/">
+  <meta property="og:url" content="https://hinoki.caspel.dev/dev/email-queue/">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("hn-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.documentElement.dataset.theme = t;
+      document.documentElement.classList.add("js");
+      addEventListener("pagereveal", function (e) {
+        try {
+          if (e.viewTransition && sessionStorage.getItem("hn-section")) e.viewTransition.types.add("section");
+          sessionStorage.removeItem("hn-section");
+        } catch (err) {}
+      });
+    })();
+  </script>
+  <link rel="preload" href="../static/fonts/plex-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  
+  <link rel="stylesheet" href="../static/css/tokens.css">
+  <link rel="stylesheet" href="../static/css/base.css">
+  <link rel="stylesheet" href="../static/css/prose.css">
+  <link rel="stylesheet" href="../static/css/icons.css">
+  <link rel="stylesheet" href="../static/css/sections.css">
+  <link rel="stylesheet" href="../static/css/benchmarks.css">
+  <link rel="stylesheet" href="../static/css/changelog.css">
+  
+</head>
+
+
+<body class="is-doc" data-base=".." data-section="guides">
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="meter" aria-hidden="true"><i></i></div>
+
+  <header class="top">
+    <div class="top__inner">
+      <button class="icon-btn top__menu" type="button" aria-label="Open navigation" aria-controls="side" aria-expanded="false" data-menu>
+        <svg class="menu-icon-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <svg class="menu-icon-close" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <a class="brand" href=".." aria-label="Hinoki home">
+        <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+        <svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="hinoki"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+      </a>
+      <span class="status-chip" data-project-stage>pre-alpha</span>
+      <div class="docs-version" data-docs-version hidden>
+        <button class="status-chip docs-version__trigger" type="button" data-docs-version-trigger aria-controls="docs-version-menu" aria-expanded="false" aria-label="Choose documentation version">
+          <span data-docs-version-current>dev</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <nav class="docs-version__menu" id="docs-version-menu" data-docs-version-menu aria-label="Documentation versions" hidden></nav>
+      </div>
+      <nav class="top__nav" aria-label="Sections">
+        
+          
+        
+          
+            <a class="top__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span>Get started</a>
+          
+        
+          
+            <a class="top__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span>Tutorial</a>
+          
+        
+          
+            <a class="top__link is-active" href="../guides/" aria-current="true"><span class="i i--book-open" aria-hidden="true"></span>Guides</a>
+          
+        
+          
+            <a class="top__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span>Concepts</a>
+          
+        
+          
+            <a class="top__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span>Reference</a>
+          
+        
+          
+            <a class="top__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span>Project</a>
+          
+        
+      </nav>
+      <div class="top__actions">
+        <button class="search-btn" type="button" data-search aria-label="Search the documentation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span>Search</span><kbd>/</kbd>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch colour theme">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="icon-btn top__repo" href="https://github.com/caspel26/hinoki" aria-label="Source on GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  
+
+  
+  
+  
+  
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+  
+  
+
+  <div class="shell">
+    <aside class="side" id="side" aria-label="Section navigation">
+      <div class="mobile-sheet__header">
+        <span class="mobile-sheet__handle" aria-hidden="true"></span>
+        <span class="mobile-sheet__title mobile-sheet__brand"><svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg><svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="Hinoki navigation"><use href="../static/hinoki-logo.svg#wordmark"/></svg></span>
+        <button class="icon-btn mobile-sheet__close" type="button" aria-label="Close navigation" data-menu-close>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="side__scroll">
+        <nav class="side__sections" aria-label="Documentation sections">
+          <p class="side__label">Sections</p>
+          <ul class="side__list">
+            
+              
+            
+              
+                <li><a class="side__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span><span>Get started</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span><span>Tutorial</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="../guides/"><span class="i i--book-open" aria-hidden="true"></span><span>Guides</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span><span>Concepts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span><span>Reference</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span><span>Project</span></a></li>
+              
+            
+            <li class="side__repo"><a class="side__link" href="https://github.com/caspel26/hinoki"><svg class="side__gh" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span>GitHub</span></a></li>
+          </ul>
+        </nav>
+        
+          <p class="side__sec"><span class="i i--book-open" aria-hidden="true"></span>Guides</p>
+          <p class="side__label">In this section</p>
+          
+          
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../guides/"><span>Overview</span></a></li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--database" aria-hidden="true"></span>Data</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../databases/"><span>Configure a database</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../models/"><span>Define models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-options/"><span>Model options</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../relations/"><span>Relations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries/"><span>Query and write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../events/"><span>Events</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../migrations/"><span>Migrations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schemas/"><span>Schemas</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-types/"><span>Scalar field types</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-collections/"><span>Collections and unions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-validation/"><span>Validate input</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-schemas/"><span>Schemas from models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../utilities/"><span>Time and utilities</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--route" aria-hidden="true"></span>Endpoints</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../function-endpoints/"><span>Function-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../class-endpoints/"><span>Class-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../routes/"><span>Register routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../endpoints/"><span>Requests and responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../idempotency/"><span>Idempotent requests</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../storage-s3/"><span>Store files in S3</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud/"><span>Generate CRUD routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../streaming/"><span>Stream a response</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../static-files/"><span>Serve static files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-pages/"><span>Build HTML pages from blocks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../compression/"><span>Compress responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../metrics/"><span>Export Prometheus metrics</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email/"><span>Send email</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="./" aria-current="page"><span>Durable email queue</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../middleware/"><span>Middleware</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../pagination/"><span>Pagination</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../codecs/"><span>Parsers and renderers</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../openapi/"><span>OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../import-openapi/"><span>Import an OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--shield-check" aria-hidden="true"></span>Security and checks</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../authentication/"><span>Authentication and access</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cookies/"><span>Cookies, redirects and HTML pages</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../web-security/"><span>Hosts, CORS and HTTPS</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rules/"><span>Rules</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--server" aria-hidden="true"></span>Runtime</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../modules/"><span>Application modules</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../jobs/"><span>Background jobs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../redis/"><span>Redis</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tracing/"><span>W3C tracing</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../transactions/"><span>Transactions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../settings/"><span>Settings</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../serving/"><span>Serve an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../kiso/"><span>Kiso server</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../testing/"><span>Test an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cli/"><span>Command line</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../new-project/"><span>Create a project</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../inspect/"><span>Inspect an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../shell/"><span>Interactive shell</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../typing/"><span>Typing</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--plug" aria-hidden="true"></span>Integrations</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../admin/"><span>Add an admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../admin-customize/"><span>Customize the admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../app-mcp/"><span>Expose actions over MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../dev-mcp/"><span>Development MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ai-workflow/"><span>Build with a coding agent</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--gauge" aria-hidden="true"></span>Operating</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../best-practices/"><span>Best practices</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sync-async/"><span>Sync and async code</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../benchmarks/"><span>Benchmarks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../changelog/"><span>Changelog</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rust-crud-orientation/"><span>Native CRUD orientation run</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+            </ul>
+          
+        
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <article class="prose">
+        <header class="page-head">
+          <p class="kicker" data-search-exclude><span class="i-tile"><span class="i i--route i--m" aria-hidden="true"></span></span><span>Guides<span class="kicker__sep" aria-hidden="true">/</span>Endpoints</span></p>
+          <h1 id="queue-email-durably">Queue email durably<a class="headerlink" href="#queue-email-durably" title="Permanent link">&para;</a></h1>
+          
+          <p class="page-meta" data-search-exclude>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 00:19:12 UTC">December 15, 2026</span></span>
+            <span>9 min read</span>
+          </p>
+          
+        </header>
+        
+<p><code>hinoki.mailqueue</code> keeps outbound email in a database table, the <strong>email outbox</strong>, written in the same transaction as the data that caused it, and delivers it from a separate worker process with retries. A message that was committed is not lost when the process, the SMTP server or the network fails; a message whose transaction rolled back is never sent.</p>
+<p>The delivery guarantee is <strong>at-least-once</strong>, not exactly-once. <a href="#when-a-message-can-be-delivered-twice">When a message can be sent twice</a> says exactly when. Plain <a href="../email/"><code>mail.asend</code></a> is unchanged and does not use the queue.</p>
+<h2 id="create-the-table">Create the table<a class="headerlink" href="#create-the-table" title="Permanent link">&para;</a></h2>
+<p>The table is created by an explicit migration, never at import and never from a worker's lifespan. Register the store as an app and apply it once per deployment, like the <a href="../jobs/#database-table-and-skip-locked">jobs table</a>:</p>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>app<span class="w"> </span>add<span class="w"> </span>mailqueue<span class="w"> </span>--models<span class="w"> </span>hinoki.mailqueue_store.models<span class="w"> </span>--migrations<span class="w"> </span>hinoki.mailqueue_store.migrations
+hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>mailqueue
+hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>mailqueue
+</code></pre></div>
+<p>The shipped migration is one <code>CREATE TABLE hinoki_email_outbox</code> (plus an index) that runs unchanged on SQLite and PostgreSQL. Times in it are Unix milliseconds. The <code>message_json</code> column is a <a href="../models/#long-text-columns">long text column</a>: <code>text</code> there, but <code>LONGTEXT</code> on MySQL and MariaDB, where <code>text</code> holds only 64 KiB and a larger message would be refused. On MySQL and MariaDB register the app with your own migrations package instead of <code>hinoki.mailqueue_store.migrations</code> and plan it for that backend, which writes <code>LONGTEXT</code>:</p>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>app<span class="w"> </span>add<span class="w"> </span>mailqueue<span class="w"> </span>--models<span class="w"> </span>hinoki.mailqueue_store.models<span class="w"> </span>--migrations<span class="w"> </span>myproject.mailqueue_migrations
+hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>mailqueue<span class="w"> </span>--dialect<span class="w"> </span>mysql
+hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>mailqueue
+</code></pre></div>
+<h2 id="enqueue-in-the-transaction">Enqueue in the transaction<a class="headerlink" href="#enqueue-in-the-transaction" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="needs the hinoki_email_outbox table migrated" -->
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/operations.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">db</span><span class="p">,</span> <span class="n">mail</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.mailqueue</span><span class="w"> </span><span class="kn">import</span> <span class="n">EmailQueue</span>
+
+<span class="n">outbox</span> <span class="o">=</span> <span class="n">EmailQueue</span><span class="p">()</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">invite</span><span class="p">(</span><span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
+        <span class="n">invite_row</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invite</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">InviteIn</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="n">address</span><span class="p">))</span>
+        <span class="k">await</span> <span class="n">outbox</span><span class="o">.</span><span class="n">aenqueue</span><span class="p">(</span>
+            <span class="n">mail</span><span class="o">.</span><span class="n">Message</span><span class="p">(</span>
+                <span class="n">to</span><span class="o">=</span><span class="p">(</span><span class="n">address</span><span class="p">,),</span>
+                <span class="n">sender</span><span class="o">=</span><span class="s2">"noreply@example.com"</span><span class="p">,</span>
+                <span class="n">subject</span><span class="o">=</span><span class="s2">"You are invited"</span><span class="p">,</span>
+                <span class="n">text</span><span class="o">=</span><span class="s2">"Join us."</span><span class="p">,</span>
+            <span class="p">),</span>
+            <span class="n">idempotency_key</span><span class="o">=</span><span class="sa">f</span><span class="s2">"invite:</span><span class="si">{</span><span class="n">invite_row</span><span class="o">.</span><span class="n">id</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+        <span class="p">)</span>
+</code></pre></div>
+<p><code>aenqueue</code> (and <code>enqueue</code> in sync code) writes one row with the caller's database, in the active transaction: a commit keeps it and a rollback drops it, so there is no message for an invitation that was never saved. Outside a transaction the row is committed at once.</p>
+<p>Pass <code>EmailQueue(settings.email)</code> to take <code>default_sender</code> and <code>max_message_bytes</code> from the application's <code>EmailSettings</code>; without settings a message needs an explicit <code>sender</code>. The message is checked as far as Python can when it is enqueued, so one that can never be sent raises <code>EmailError</code> in the caller's request instead of going dead later. Problems only the SMTP server or the Rust renderer finds (an address the server refuses, say) surface at delivery and make the message <code>dead</code>.</p>
+<p>A handler can also take the queue as a resource: install <code>EmailQueueModule(outbox)</code> (<code>modules=[EmailQueueModule(outbox)]</code>) to get the <code>EmailQueue</code> as a resource. The module only provides the queue; it starts no worker and creates no table.</p>
+<h3 id="idempotency-key">Idempotency key<a class="headerlink" href="#idempotency-key" title="Permanent link">&para;</a></h3>
+<p><code>idempotency_key</code> (at most 128 characters) makes an enqueue repeatable: when the table already holds that key, nothing is written and the existing entry is returned, whatever its state (<code>pending</code>, <code>sending</code>, <code>sent</code> or <code>dead</code>). The key is unique in the table, so two concurrent enqueues of one key leave one row. Keys live as long as their rows: <code>apurge</code> removes old <code>sent</code> rows (or <code>dead</code> ones with <code>statuses=</code>) and frees their keys. A key prevents a duplicate <em>enqueue</em>; it does not make delivery exactly-once.</p>
+<h3 id="bounds">Bounds<a class="headerlink" href="#bounds" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>max_pending</code></td>
+<td><code>10000</code></td>
+<td>Messages <code>pending</code> or <code>sending</code>; <code>aenqueue</code> raises <code>EmailQueueFull</code> beyond it. A soft bound: concurrent enqueuers can overshoot it by their number</td>
+</tr>
+<tr>
+<td><code>max_attempts</code></td>
+<td><code>5</code></td>
+<td>Delivery attempts before the message is <code>dead</code>; each attempt may itself retry inside the mailer (<code>email.retries</code>)</td>
+</tr>
+<tr>
+<td><code>backoff_base</code>, <code>backoff_max</code></td>
+<td><code>5.0</code>, <code>3600.0</code></td>
+<td>Seconds. The wait after attempt <em>n</em> is <code>backoff_base * 2**(n-1)</code>, at most <code>backoff_max</code>, scaled by a random factor between one half and one</td>
+</tr>
+<tr>
+<td><code>lease_seconds</code></td>
+<td><code>300.0</code></td>
+<td>How long a claimed message belongs to its worker</td>
+</tr>
+<tr>
+<td><code>possibly_sent</code></td>
+<td><code>"retry"</code></td>
+<td>What to do with an unknown outcome: <code>"retry"</code> or <code>"hold"</code></td>
+</tr>
+<tr>
+<td><code>table</code></td>
+<td><code>hinoki_email_outbox</code></td>
+<td>A plain SQL identifier</td>
+</tr>
+<tr>
+<td><code>delay=</code> on <code>aenqueue</code></td>
+<td><code>0</code></td>
+<td>Do not send before this many seconds</td>
+</tr>
+</tbody>
+</table>
+<h2 id="run-the-worker">Run the worker<a class="headerlink" href="#run-the-worker" title="Permanent link">&para;</a></h2>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>mail<span class="w"> </span>worker<span class="w"> </span>--concurrency<span class="w"> </span><span class="m">4</span><span class="w"> </span>--send-timeout<span class="w"> </span><span class="m">90</span><span class="w"> </span>--shutdown-timeout<span class="w"> </span><span class="m">30</span>
+</code></pre></div>
+<p><code>hinoki mail worker [TARGET]</code> starts the application's module lifespan (the database and the mailer), then claims and delivers messages until <code>SIGTERM</code> or <code>SIGINT</code>. It is a separate process on purpose: nothing starts a delivery loop from a web worker's lifespan, and any number of worker processes can share one table. <code>EmailQueueWorker(queue, mailer, ...)</code> is the same loop for your own entry point (<code>run()</code>, or <code>run_once()</code> in tests).</p>
+<ul>
+<li><code>--concurrency</code> (default <code>4</code>) bounds the sends in flight in this process.</li>
+<li><code>--send-timeout</code> (default <code>90</code> s) bounds each send, and must be less than the queue's <code>lease_seconds</code>. Keep it above the mailer's <code>timeout</code> so the mailer reports its own errors first.</li>
+<li><code>--poll-interval</code> (default <code>0.25</code> s) is the wait between empty polls.</li>
+<li><code>--shutdown-timeout</code> (default <code>30</code> s) is the drain below.</li>
+</ul>
+<h3 id="claims-and-leases">Claims and leases<a class="headerlink" href="#claims-and-leases" title="Permanent link">&para;</a></h3>
+<p>A worker claims one ready message at a time: on PostgreSQL, MySQL and MariaDB the candidate row is selected with <code>FOR UPDATE SKIP LOCKED</code>, and on every dialect the claiming <code>UPDATE</code> only succeeds while the row is still <code>pending</code>, so two workers never hold the same message. The claim sets <code>status = 'sending'</code>, counts the attempt and takes a lease of <code>lease_seconds</code>. The worker's <code>ack</code> and <code>fail</code> only apply while it still holds the lease; a worker that lost its lease cannot overwrite the new owner's result (<code>lost_lease</code> in its stats).</p>
+<p>A worker polls for leases that ran out (its own and others') every ten seconds. Such a message was being sent by a worker that died or hung, so the outcome is unknown: it goes back to <code>pending</code> with <code>possibly_sent</code> set, or to <code>dead</code> when it has no attempts left or <code>possibly_sent="hold"</code>.</p>
+<p>SQLite serializes writers; use PostgreSQL, MySQL or MariaDB for more than a few workers.</p>
+<h3 id="retries-and-the-dead-state">Retries and the dead state<a class="headerlink" href="#retries-and-the-dead-state" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Outcome of an attempt</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The server accepted the message</td>
+<td><code>sent</code>, with the <code>Message-ID</code></td>
+</tr>
+<tr>
+<td><code>connect</code>, <code>timeout</code>, <code>tls</code>, <code>auth</code>, <code>busy</code>, <code>closed</code>, <code>temporary</code>, <code>protocol</code></td>
+<td><code>pending</code> again after the backoff, <code>dead</code> when attempts run out</td>
+</tr>
+<tr>
+<td><code>rejected</code> (a permanent <code>5xx</code>), <code>invalid_*</code>, <code>limit_exceeded</code>, <code>template</code>, a stored message that cannot be read</td>
+<td><code>dead</code> at once: a retry cannot help</td>
+</tr>
+<tr>
+<td>Outcome unknown (<code>possibly_sent</code>)</td>
+<td>see <a href="#when-a-message-can-be-delivered-twice">the next section</a></td>
+</tr>
+</tbody>
+</table>
+<p><code>last_error</code> holds the fixed sentence of the <code>EmailError</code> (kind and reply code), never an address, subject, body or server text. Fix the cause (credentials, a recipient), then <code>arequeue</code> the dead message: it goes back to <code>pending</code> with a fresh attempt count.</p>
+<h3 id="drain-on-shutdown">Drain on shutdown<a class="headerlink" href="#drain-on-shutdown" title="Permanent link">&para;</a></h3>
+<p>On <code>SIGTERM</code> the worker stops claiming, waits up to <code>shutdown_timeout</code> for the sends in flight to finish and record their result, and exits. A send still running after that is cancelled and handed back at once as <code>pending</code> with <code>possibly_sent</code> set (its outcome is unknown), available immediately with no backoff, so another worker takes it without waiting for the lease. It goes <code>dead</code> instead when it has used its <code>max_attempts</code> or the queue's <code>possibly_sent</code> is <code>"hold"</code>. The process exits <code>0</code>.</p>
+<h2 id="when-a-message-can-be-delivered-twice">When a message can be delivered twice<a class="headerlink" href="#when-a-message-can-be-delivered-twice" title="Permanent link">&para;</a></h2>
+<p>The queue delivers <strong>at least once</strong>. A message committed to the outbox is delivered unless it goes <code>dead</code>, and a duplicate is possible exactly when the worker cannot know whether the SMTP server accepted a message. That is the same ambiguity as <a href="../email/#errors-and-retries"><code>possibly_sent</code></a>, met in three places:</p>
+<ol>
+<li><strong>The worker dies after the server accepted the message and before the worker recorded it</strong> (a kill, a crash, a power loss, or the process hitting an out-of-memory kill). The row stays <code>sending</code> until its lease expires. Then <a href="#claims-and-leases">lease reclamation</a> puts it back as <code>possibly_sent</code> and another worker sends it again.</li>
+<li><strong>The connection fails after the end of the message data was written and before a reply came</strong> (<code>EmailError.possibly_sent</code>), or the send hits <code>send_timeout</code>. The server may have queued it.</li>
+<li><strong>The delivery succeeded but the database was unreachable when the worker recorded it</strong> (it retries the record three times, then gives up and leaves the lease to expire, as in 1), or <strong>a worker that lost its lease finishes a send that another worker took over</strong>.</li>
+</ol>
+<p>In every case the row's <code>possibly_sent</code> flag is <code>1</code> from then on, so you can see which messages may have a twin. A message that failed before any data was written (a refused connection, a <code>4xx</code> reply to a recipient, a TLS error) is never duplicated by a retry.</p>
+<p><code>possibly_sent</code> on the queue chooses between the two risks:</p>
+<ul>
+<li><code>"retry"</code> (default): send again. No message is lost; some are delivered twice.</li>
+<li><code>"hold"</code>: put the message in <code>dead</code> with <code>possibly_sent</code> set and let an operator decide (<code>hinoki mail queue dead</code>, then <code>requeue</code> it or leave it). Nothing is delivered twice by Hinoki; a message whose first send did not happen waits for a decision.</li>
+</ul>
+<p>Each delivery builds the message again, so a repeated send has a new <code>Message-ID</code>. If the receiving side must deduplicate, put your own stable identifier in a header (<code>headers=(("X-Request-Id", key),)</code>).</p>
+<p>Lowering the chance of a duplicate: keep <code>send_timeout</code> below <code>lease_seconds</code> with room to spare, so a slow but alive worker is not reclaimed, and stop workers with <code>SIGTERM</code>, not <code>SIGKILL</code>.</p>
+<h2 id="observe-the-queue">Observe the queue<a class="headerlink" href="#observe-the-queue" title="Permanent link">&para;</a></h2>
+<!-- doctest: skip reason="needs the hinoki_email_outbox table migrated" -->
+<div class="language-python highlight"><pre><span></span><code><span class="n">stats</span> <span class="o">=</span> <span class="k">await</span> <span class="n">outbox</span><span class="o">.</span><span class="n">astats</span><span class="p">()</span>
+<span class="c1"># {"pending": 3, "sending": 1, "sent": 120, "dead": 0, "oldest_pending_age_ms": 1840}</span>
+<span class="n">queued</span> <span class="o">=</span> <span class="k">await</span> <span class="n">outbox</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span>
+    <span class="n">mail_id</span>
+<span class="p">)</span>  <span class="c1"># QueuedMail: status, attempt, last_error, possibly_sent, ...</span>
+<span class="n">dead</span> <span class="o">=</span> <span class="k">await</span> <span class="n">outbox</span><span class="o">.</span><span class="n">adead</span><span class="p">(</span><span class="n">limit</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>
+<span class="k">await</span> <span class="n">outbox</span><span class="o">.</span><span class="n">arequeue</span><span class="p">(</span><span class="n">dead</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="k">await</span> <span class="n">outbox</span><span class="o">.</span><span class="n">apurge</span><span class="p">(</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">7</span><span class="p">))</span>  <span class="c1"># delete `sent` rows older than a week</span>
+</code></pre></div>
+<p><code>QueuedMail</code> never carries the message content or its recipients. The same from the shell:</p>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> </span>stats<span class="w"> </span><span class="o">[</span>TARGET<span class="o">]</span><span class="w"> </span><span class="o">[</span>--format<span class="w"> </span>json<span class="o">]</span>
+hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> </span>dead<span class="w"> </span><span class="o">[</span>TARGET<span class="o">]</span><span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span><span class="m">100</span><span class="o">]</span>
+hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> </span>requeue<span class="w"> </span>MAIL_ID<span class="w"> </span><span class="o">[</span>TARGET<span class="o">]</span>
+</code></pre></div>
+<p><code>requeue</code> exits <code>1</code> when no dead message has that id. <code>EmailQueueWorker.stats()</code> returns <code>sent</code>, <code>retried</code>, <code>dead</code>, <code>lost_lease</code>, <code>reclaimed</code> and <code>in_flight</code> for one worker process. The queue exports no Prometheus metrics.</p>
+<p>Purge old <code>sent</code> and <code>dead</code> rows yourself (<code>apurge</code>, from a <a href="../modules/">management command</a> or a scheduled job): the table is not trimmed automatically.</p>
+<h2 id="test-it">Test it<a class="headerlink" href="#test-it" title="Permanent link">&para;</a></h2>
+<p>Use the <code>memory</code> or <code>console</code> backend for the mailer and a disposable SQLite file for the table; <code>EmailQueueWorker.run_once()</code> delivers one message. The tests in <code>tests/mailqueuetest.py</code> also show a worker process killed in the middle of a send against a fake SMTP server on the loopback, with the resulting duplicate. Never send real mail from a test.</p>
+<h2 id="what-the-queue-does-not-do">What the queue does not do<a class="headerlink" href="#what-the-queue-does-not-do" title="Permanent link">&para;</a></h2>
+<ul>
+<li>No exactly-once delivery; see above.</li>
+<li>No scheduling beyond <code>delay=</code>, no priorities and no per-recipient queues.</li>
+<li>No bounce handling and no delivery tracking: <code>sent</code> means the SMTP server accepted the message.</li>
+<li>No Prometheus metrics, and no admin page.</li>
+<li>The message is stored in the table, attachments included (base64): a message can be as large as <code>max_message_bytes</code> (10 MiB by default), which is why <code>message_json</code> is a long text column; size the table for it. Treat the table with the care of the data in the messages.</li>
+</ul>
+        
+        <aside class="related" aria-label="Related pages">
+          <p class="related__label">Related</p>
+          <ul><li><a href="../email/">Send email</a></li><li><a href="../jobs/">Background jobs</a></li><li><a href="../transactions/">Transactions</a></li><li><a href="../migrations/">Migrations</a></li><li><a href="../cli/">Command line</a></li></ul>
+        </aside>
+        
+      </article>
+
+      <nav class="pager" aria-label="Previous and next page">
+        <a class="pager__link pager__link--prev" href="../email/"><small>Previous</small><span>Send email</span></a>
+        <a class="pager__link pager__link--next" href="../email-templates/"><small>Next</small><span>Email templates</span></a>
+      </nav>
+    </main>
+
+    <aside class="margin" aria-label="On this page">
+      <div class="margin__sticky">
+        
+        <p class="margin__label">On this page</p>
+        <nav class="toc" data-toc>
+          <span class="toc__marker" aria-hidden="true"></span>
+          
+          
+            <ul><li><a href="#create-the-table">Create the table</a></li><li><a href="#enqueue-in-the-transaction">Enqueue in the transaction</a>
+            <ul><li><a href="#idempotency-key">Idempotency key</a></li><li><a href="#bounds">Bounds</a></li></ul>
+          </li><li><a href="#run-the-worker">Run the worker</a>
+            <ul><li><a href="#claims-and-leases">Claims and leases</a></li><li><a href="#retries-and-the-dead-state">Retries and the dead state</a></li><li><a href="#drain-on-shutdown">Drain on shutdown</a></li></ul>
+          </li><li><a href="#when-a-message-can-be-delivered-twice">When a message can be delivered twice</a></li><li><a href="#observe-the-queue">Observe the queue</a></li><li><a href="#test-it">Test it</a></li><li><a href="#what-the-queue-does-not-do">What the queue does not do</a></li></ul>
+          
+        </nav>
+        
+        <dl class="titleblock">
+          <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 00:19:12 UTC">December 15, 2026</span></dd></div>
+          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-queue.md">Edit on GitHub</a></dd></div>
+        </dl>
+      </div>
+    </aside>
+  </div>
+  
+
+  <footer class="foot">
+    <div class="foot__inner">
+      <div class="foot__about">
+        <a class="foot__brand" href=".." aria-label="Hinoki home">
+          <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+          <svg class="brand__word" viewBox="0 0 655 184" aria-hidden="true"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+        </a>
+        <p class="foot__tagline">High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.</p>
+        <a class="foot__repo" href="https://github.com/caspel26/hinoki" target="_blank" rel="noopener noreferrer" aria-label="Hinoki on GitHub (opens in a new tab)"><span>Source on GitHub</span><span class="i i--external-link" aria-hidden="true"></span></a>
+      </div>
+      <nav aria-labelledby="foot-docs">
+        <p class="foot__title" id="foot-docs">Docs</p>
+        <ul>
+          
+            
+          
+            <li><a href="../getting-started/">Get started</a></li>
+          
+            <li><a href="../tutorial/">Tutorial</a></li>
+          
+            <li><a href="../guides/">Guides</a></li>
+          
+            
+          
+            <li><a href="../reference/">Reference</a></li>
+          
+            
+          
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-project">
+        <p class="foot__title" id="foot-project">Project</p>
+        <ul>
+          <li><a href="../status/">Status</a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer" aria-label="Roadmap (opens in a new tab)"><span>Roadmap</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer" aria-label="Contributing (opens in a new tab)"><span>Contributing</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-legal">
+        <p class="foot__title" id="foot-legal">Legal</p>
+        <ul>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" aria-label="Licence, MIT (opens in a new tab)"><span>Licence (MIT)</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a href="../static/icons/lucide/LICENSE.txt">Lucide icons (ISC)</a></li>
+        </ul>
+      </nav>
+      <div class="foot__bottom">
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span> <span class="chip">pre-alpha</span></span>
+        <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
+        <span>© 2026 caspel26</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="overlay" data-overlay hidden></div>
+  <div class="palette" data-palette role="dialog" aria-modal="true" aria-label="Search" hidden>
+    <div class="palette__box">
+      <div class="palette__bar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <input type="text" data-palette-input placeholder="Search docs, rules, commands…" autocomplete="off" spellcheck="false" aria-label="Search">
+        <kbd>esc</kbd>
+      </div>
+      <ul class="palette__list" data-palette-list role="listbox" aria-label="Results"></ul>
+      <div class="palette__foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    </div>
+  </div>
+  <div class="toast" data-toast role="status" aria-live="polite"></div>
+  <div class="popover" data-popover role="tooltip" hidden></div>
+
+  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev" };</script>
+  <script src="../static/js/hinoki.js" defer></script>
+  
+  
+  
+</body>
+</html>

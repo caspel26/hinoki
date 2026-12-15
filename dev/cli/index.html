@@ -366,6 +366,10 @@
               
             
               
+                <li><a class="side__link" href="../email-queue/"><span>Durable email queue</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
               
             
@@ -578,7 +582,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></span>
             <span>20 min read</span>
           </p>
           
@@ -673,6 +677,18 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <td><code>hinoki mail check</code></td>
 <td>Read and check every registered email template against its context.</td>
 <td><a href="../email-templates/#checked-at-startup">Email templates</a></td>
+</tr>
+<tr>
+<td></td>
+<td><code>hinoki mail worker</code></td>
+<td>Deliver the durable email queue until <code>SIGTERM</code> (<code>--concurrency</code>, <code>--send-timeout</code>, <code>--shutdown-timeout</code>).</td>
+<td><a href="../email-queue/#run-the-worker">Email queue</a></td>
+</tr>
+<tr>
+<td></td>
+<td><code>hinoki mail queue stats\|dead\|requeue ID</code></td>
+<td>Counts per state, dead messages, or put a dead message back.</td>
+<td><a href="../email-queue/#observe-the-queue">Email queue</a></td>
 </tr>
 <tr>
 <td></td>
@@ -1182,7 +1198,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

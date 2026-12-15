@@ -128,6 +128,7 @@ one makes every create pass the value. Opt in to
 | `Enum` subclass | its value: `bigint` when every value is an integer, else text | the member |
 | `IPv4Address`, `IPv6Address`, `IPv4Network`, `IPv6Network` | text | the `ipaddress` object; writes accept only that class |
 | `Decimal` | exact, per backend (below) | `Decimal` |
+| `str` with `field(long_text=True)` | `LONGTEXT` on MySQL and MariaDB, `text` on PostgreSQL and SQLite ([long text](https://hinoki.caspel.dev/dev/models.md#long-text-columns)) | `str` |
 
 A stored value that does not read back as its annotation raises `FieldError`.
 `date` and `timedelta` compare and order by value. A column type without a
@@ -225,6 +226,18 @@ SQLite tables created by Hinoki declare JSON columns as `jsontext`, which keeps
 the text as written. A column declared `jsonb` on SQLite has numeric affinity:
 SQLite converts a number stored alone in it, so a large integer loses digits and
 `1.0` reads as `1`. Hinoki plans no change to such an existing column.
+
+### Long text columns
+
+A MySQL or MariaDB `text` column holds 64 KiB. `body: str = field(long_text=True)`
+declares a column for longer values: `LONGTEXT` on MySQL and MariaDB, `text`
+(which has no such limit) on PostgreSQL and SQLite. The migration state records
+the logical type `longtext`, so the planner writes the right type for the backend
+you plan for. A long text column must be a `str`, cannot have `max_length`, and
+cannot be a primary key, unique or indexed (MySQL cannot index it whole);
+`field(...)` raises `RegistrationError` for those options. Adding the option to an
+existing `text` column plans a type change, which is destructive on MySQL and
+MariaDB and a no-op elsewhere.
 
 ### `Decimal` columns
 

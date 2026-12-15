@@ -366,6 +366,10 @@
               
             
               
+                <li><a class="side__link" href="../email-queue/"><span>Durable email queue</span></a></li>
+              
+            
+              
                 <li><a class="side__link is-active" href="./" aria-current="page"><span>Email templates</span></a></li>
               
             
@@ -578,7 +582,7 @@
           <h1 id="email-templates">Email templates<a class="headerlink" href="#email-templates" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></span>
             <span>17 min read</span>
           </p>
           
@@ -988,7 +992,7 @@ Your trial lasts 14 days.
 <li>No runtime pluralization, date or currency formatting inside templates: format those in Python on the context <code>Schema</code>, and use <code>[locales.&lt;tag&gt;]</code> in TOML for per-locale copy.</li>
 <li>No attachment templates; <code>attachments</code> and <code>inline_images</code> are options on <code>Message</code> and <code>Template.message</code>.</li>
 <li>The limits above are fixed and are not settings.</li>
-<li>Rendering does not send: delivery, retries and the lack of a queue are those of <a href="../email/"><code>mail.asend</code></a>.</li>
+<li>Rendering does not send: delivery and retries are those of <a href="../email/"><code>mail.asend</code></a>, or of the <a href="../email-queue/">email queue</a>.</li>
 </ul>
         
         <aside class="related" aria-label="Related pages">
@@ -999,7 +1003,7 @@ Your trial lasts 14 days.
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
-        <a class="pager__link pager__link--prev" href="../email/"><small>Previous</small><span>Send email</span></a>
+        <a class="pager__link pager__link--prev" href="../email-queue/"><small>Previous</small><span>Durable email queue</span></a>
         <a class="pager__link pager__link--next" href="../middleware/"><small>Next</small><span>Middleware</span></a>
       </nav>
     </main>
@@ -1018,7 +1022,7 @@ Your trial lasts 14 days.
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-templates.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -310,8 +310,8 @@
           <h1 id="email-api">Email API<a class="headerlink" href="#email-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:05:55 UTC">November 28, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></span>
+            <span>15 min read</span>
           </p>
           
         </header>
@@ -2188,6 +2188,688 @@ for every request, startup hook and management command); <code>None</code> clear
 
     </div>
 
+</div><h2 id="durable-queue">Durable queue<a class="headerlink" href="#durable-queue" title="Permanent link">&para;</a></h2>
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mailqueue.EmailQueue" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mailqueue.EmailQueue</span>
+
+
+<a href="#hinoki.mailqueue.EmailQueue" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">EmailQueue</span><span class="p">(</span>
+    <span class="n">settings</span><span class="p">:</span> <span class="n">EmailSettings</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">table</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"hinoki_email_outbox"</span><span class="p">,</span>
+    <span class="n">database</span><span class="p">:</span> <span class="n">Database</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">max_pending</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span><span class="p">,</span>
+    <span class="n">max_attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span><span class="p">,</span>
+    <span class="n">backoff_base</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">5.0</span><span class="p">,</span>
+    <span class="n">backoff_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span><span class="p">,</span>
+    <span class="n">lease_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">300.0</span><span class="p">,</span>
+    <span class="n">possibly_sent</span><span class="p">:</span> <span class="n">PossiblySent</span> <span class="o">=</span> <span class="s2">"retry"</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>The outbox: enqueue, observe and administer queued messages.</p>
+<p>Construction opens nothing. <code>settings</code> (the application's
+<code>EmailSettings</code>) supplies <code>default_sender</code> and <code>max_message_bytes</code> so a
+message that could never be sent is refused when it is enqueued, in the
+caller's request, rather than going dead later.</p>
+<p><code>max_pending</code> bounds the messages waiting or being sent (a soft bound:
+concurrent enqueuers may overshoot it by their number). <code>max_attempts</code> is
+the number of delivery attempts, each of which may itself retry inside the
+mailer. A failed attempt waits <code>backoff_base * 2**(attempt - 1)</code> seconds,
+at most <code>backoff_max</code>, scaled by a random factor between one half and one.
+<code>lease_seconds</code> is how long a claimed message belongs to its worker before
+another may take it back. <code>possibly_sent</code> decides what happens to a message
+whose delivery outcome is unknown (the connection broke after the message
+data was written, a send timed out, or a worker died): <code>"retry"</code> (the
+default, at-least-once) sends it again, which can deliver it twice;
+<code>"hold"</code> puts it in the dead state for an operator to decide.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueue.aenqueue" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aenqueue</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.EmailQueue.aenqueue" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aenqueue</span><span class="p">(</span>
+    <span class="n">message</span><span class="p">:</span> <span class="n">Message</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">idempotency_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">delay</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QueuedMail</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Write <code>message</code> to the outbox, in the active transaction when there
+is one (a rollback drops it). With an <code>idempotency_key</code> already in the
+table, nothing is written and the existing entry is returned, whatever
+its state; keys are kept until <code>apurge</code> removes the entry. Raises
+<code>EmailError</code> for a message that could never be sent and
+<code>EmailQueueFull</code> at <code>max_pending</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueue.enqueue" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">enqueue</span>
+
+
+<a href="#hinoki.mailqueue.EmailQueue.enqueue" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">enqueue</span><span class="p">(</span>
+    <span class="n">message</span><span class="p">:</span> <span class="n">Message</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">idempotency_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">delay</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QueuedMail</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Sync twin of <code>aenqueue</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueue.aget" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aget</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.EmailQueue.aget" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget</span><span class="p">(</span><span class="n">mail_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QueuedMail</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The state of one queued message, or <code>None</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueue.astats" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">astats</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.EmailQueue.astats" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">astats</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">QueueStats</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The number of messages in each state and the age of the oldest
+message still waiting to be sent.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueue.adead" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">adead</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.EmailQueue.adead" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">adead</span><span class="p">(</span><span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">QueuedMail</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Up to <code>limit</code> dead messages, oldest first.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueue.arequeue" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">arequeue</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.EmailQueue.arequeue" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">arequeue</span><span class="p">(</span><span class="n">mail_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Put a dead message back in line with a fresh attempt count. Returns
+whether a dead message with this id existed. Requeueing a message
+flagged <code>possibly_sent</code> may deliver it twice.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueue.apurge" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">apurge</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.EmailQueue.apurge" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">apurge</span><span class="p">(</span>
+    <span class="n">older_than</span><span class="p">:</span> <span class="n">timedelta</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">statuses</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">SENT</span><span class="p">,),</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Delete messages in <code>statuses</code> (<code>sent</code> and <code>dead</code> only) not
+changed for <code>older_than</code>, and free their idempotency keys. Returns the
+number deleted.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueue.retry_at" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">retry_at</span>
+
+
+<a href="#hinoki.mailqueue.EmailQueue.retry_at" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">retry_at</span><span class="p">(</span><span class="n">attempt</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>When (Unix milliseconds) a message that failed its <code>attempt</code>-th
+delivery is tried again.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mailqueue.EmailQueueWorker" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mailqueue.EmailQueueWorker</span>
+
+
+<a href="#hinoki.mailqueue.EmailQueueWorker" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">EmailQueueWorker</span><span class="p">(</span>
+    <span class="n">queue</span><span class="p">:</span> <span class="n">EmailQueue</span><span class="p">,</span>
+    <span class="n">mailer</span><span class="p">:</span> <span class="n">Mailer</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">concurrency</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4</span><span class="p">,</span>
+    <span class="n">poll_interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.25</span><span class="p">,</span>
+    <span class="n">send_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">90.0</span><span class="p">,</span>
+    <span class="n">shutdown_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">30.0</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Delivers queued messages through a <code>Mailer</code>, at most <code>concurrency</code> at
+a time, each bounded by <code>send_timeout</code> seconds (which must be less than
+the queue's <code>lease_seconds</code>, and should exceed the mailer's <code>timeout</code>).</p>
+<p><code>run</code> returns after <code>stop_event</code> is set (or SIGINT/SIGTERM): it stops
+claiming, waits up to <code>shutdown_timeout</code> seconds for the sends in flight,
+and hands back what it had to cancel as <code>possibly_sent</code> retries. Run one
+per process; any number of processes may share a table.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueueWorker.run" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">run</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.EmailQueueWorker.run" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">run</span><span class="p">(</span><span class="n">stop_event</span><span class="p">:</span> <span class="n">Event</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Deliver until <code>stop_event</code> is set, then drain.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueueWorker.run_once" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">run_once</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.EmailQueueWorker.run_once" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">run_once</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Claim and deliver at most one ready message; <code>True</code> if one ran.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mailqueue.EmailQueueWorker.stats" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">stats</span>
+
+
+<a href="#hinoki.mailqueue.EmailQueueWorker.stats" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">stats</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">WorkerStats</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mailqueue.EmailQueueModule" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mailqueue.EmailQueueModule</span>
+
+
+<a href="#hinoki.mailqueue.EmailQueueModule" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">EmailQueueModule</span><span class="p">(</span><span class="n">queue</span><span class="p">:</span> <span class="n">EmailQueue</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.modules.Module" href="../runtime/#hinoki.modules.Module">Module</a></code></p>
+
+
+
+        <p>Provides the <code>EmailQueue</code> to handlers and commands as a resource. It
+runs no worker and creates no table: deliver with <code>hinoki mail worker</code> and
+migrate with <code>hinoki.mailqueue_store</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mailqueue.QueuedMail" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mailqueue.QueuedMail</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.mailqueue.QueuedMail" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">QueuedMail</span><span class="p">(</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">attempt</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">max_attempts</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">available_at</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">idempotency_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">message_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">last_error</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">possibly_sent</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">updated_at</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">sent_at</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>The state of one queued message, without its content. Times are Unix
+milliseconds. <code>last_error</code> is a fixed sentence (never an address or a
+server reply). <code>possibly_sent</code> is set when an attempt ended with the
+outcome unknown, so the message may already have been delivered.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mailqueue.QueueStats" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mailqueue.QueueStats</span>
+
+
+<a href="#hinoki.mailqueue.QueueStats" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="typing.TypedDict">TypedDict</span></code></p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mailqueue.WorkerStats" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mailqueue.WorkerStats</span>
+
+
+<a href="#hinoki.mailqueue.WorkerStats" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="typing.TypedDict">TypedDict</span></code></p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mailqueue.EmailQueueError" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mailqueue.EmailQueueError</span>
+
+
+<a href="#hinoki.mailqueue.EmailQueueError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="Exception">Exception</span></code></p>
+
+
+
+        <p>The queue refused an operation (a bad setting or a bad argument).</p>
+
+
+
+
+
+
+
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mailqueue.EmailQueueFull" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mailqueue.EmailQueueFull</span>
+
+
+<a href="#hinoki.mailqueue.EmailQueueFull" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.mailqueue.EmailQueueError" href="#hinoki.mailqueue.EmailQueueError">EmailQueueError</a></code></p>
+
+
+
+        <p><code>max_pending</code> messages are already waiting or being sent.</p>
+
+
+
+
+
+
+
+
+
+    </div>
+
 </div>
         
       </article>
@@ -2218,13 +2900,17 @@ for every request, startup hook and management command); <code>None</code> clear
             <ul><li><a href="#hinoki.mail.Template.file">file</a></li><li><a href="#hinoki.mail.Template.from_toml">from_toml</a></li><li><a href="#hinoki.mail.Template.render">render</a></li><li><a href="#hinoki.mail.Template.message">message</a></li></ul>
           </li><li><a href="#hinoki.mail.TemplateBase">TemplateBase</a>
             <ul><li><a href="#hinoki.mail.TemplateBase.path">path</a></li><li><a href="#hinoki.mail.TemplateBase.loaded">loaded</a></li><li><a href="#hinoki.mail.TemplateBase.locales">locales</a></li><li><a href="#hinoki.mail.TemplateBase.load">load</a></li><li><a href="#hinoki.mail.TemplateBase.compiled">compiled</a></li></ul>
-          </li><li><a href="#hinoki.mail.TemplateError">TemplateError</a></li><li><a href="#hinoki.mail.TemplateReason">TemplateReason</a></li><li><a href="#hinoki.mail.TemplateProblem">TemplateProblem</a></li><li><a href="#hinoki.mail.RenderedTemplate">RenderedTemplate</a></li><li><a href="#hinoki.mail.Context">Context</a></li><li><a href="#hinoki.mail.Value">Value</a></li><li><a href="#hinoki.mail.send">send</a></li><li><a href="#hinoki.mail.asend">asend</a></li><li><a href="#hinoki.mail.use">use</a></li></ul>
+          </li><li><a href="#hinoki.mail.TemplateError">TemplateError</a></li><li><a href="#hinoki.mail.TemplateReason">TemplateReason</a></li><li><a href="#hinoki.mail.TemplateProblem">TemplateProblem</a></li><li><a href="#hinoki.mail.RenderedTemplate">RenderedTemplate</a></li><li><a href="#hinoki.mail.Context">Context</a></li><li><a href="#hinoki.mail.Value">Value</a></li><li><a href="#hinoki.mail.send">send</a></li><li><a href="#hinoki.mail.asend">asend</a></li><li><a href="#hinoki.mail.use">use</a></li><li><a href="#durable-queue">Durable queue</a></li><li><a href="#hinoki.mailqueue.EmailQueue">EmailQueue</a>
+            <ul><li><a href="#hinoki.mailqueue.EmailQueue.aenqueue">aenqueue</a></li><li><a href="#hinoki.mailqueue.EmailQueue.enqueue">enqueue</a></li><li><a href="#hinoki.mailqueue.EmailQueue.aget">aget</a></li><li><a href="#hinoki.mailqueue.EmailQueue.astats">astats</a></li><li><a href="#hinoki.mailqueue.EmailQueue.adead">adead</a></li><li><a href="#hinoki.mailqueue.EmailQueue.arequeue">arequeue</a></li><li><a href="#hinoki.mailqueue.EmailQueue.apurge">apurge</a></li><li><a href="#hinoki.mailqueue.EmailQueue.retry_at">retry_at</a></li></ul>
+          </li><li><a href="#hinoki.mailqueue.EmailQueueWorker">EmailQueueWorker</a>
+            <ul><li><a href="#hinoki.mailqueue.EmailQueueWorker.run">run</a></li><li><a href="#hinoki.mailqueue.EmailQueueWorker.run_once">run_once</a></li><li><a href="#hinoki.mailqueue.EmailQueueWorker.stats">stats</a></li></ul>
+          </li><li><a href="#hinoki.mailqueue.EmailQueueModule">EmailQueueModule</a></li><li><a href="#hinoki.mailqueue.QueuedMail">QueuedMail</a></li><li><a href="#hinoki.mailqueue.QueueStats">QueueStats</a></li><li><a href="#hinoki.mailqueue.WorkerStats">WorkerStats</a></li><li><a href="#hinoki.mailqueue.EmailQueueError">EmailQueueError</a></li><li><a href="#hinoki.mailqueue.EmailQueueFull">EmailQueueFull</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 23:05:55 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/email.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -101,7 +101,8 @@ assert "/greeting" in app.openapi()["paths"]
 - [WebSockets](https://hinoki.caspel.dev/dev/websockets.md): `@http.websocket` actions with `Access`, typed JSON messages, limits and back-pressure, on Kiso and Granian.
 - [Compress responses](https://hinoki.caspel.dev/dev/compression.md): optional brotli and gzip compression of bodies, on Kiso only.
 - [Export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md): request counters and histograms on a dedicated listener, on Kiso only.
-- [Send email](https://hinoki.caspel.dev/dev/email.md): SMTP, console and memory backends from a per-worker mailer, sent after a commit; no queue.
+- [Send email](https://hinoki.caspel.dev/dev/email.md): SMTP, console and memory backends from a per-worker mailer, sent after a commit.
+- [Durable email queue](https://hinoki.caspel.dev/dev/email-queue.md): an outbox written in the transaction, a separate `hinoki mail worker`, retries with backoff, a dead state and at-least-once delivery.
 - [Email templates](https://hinoki.caspel.dev/dev/email-templates.md): typed TOML templates rendered in Rust, checked at startup and previewed from the CLI.
 - [Middleware](https://hinoki.caspel.dev/dev/middleware.md): typed `Middleware` around an action or the whole app, identical on Kiso and Granian.
 - [Pagination](https://hinoki.caspel.dev/dev/pagination.md): page-number pagination with `PageNumberPagination` and keyset cursors with `CursorPagination`.

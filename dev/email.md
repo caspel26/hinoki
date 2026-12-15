@@ -2,7 +2,7 @@
 
 Hinoki sends outbound email over SMTP from a per-worker `Mailer`. The message is rendered, the SMTP conversation, TLS, the connection pool, timeouts and retries all run in Rust (`crates/mail`); the Python side is the `Message` you build, the settings and the module that owns the mailer. The call crosses the Python/Rust boundary once per message, with Python objects for the message and its result.
 
-What it is **not**: there is no queue, no delivery guarantee and no HTTP provider (the SMTP and the two local backends below are all there is). `send` returns when the server accepted the message, or raises. The [admin](https://hinoki.caspel.dev/dev/admin.md) sends no email in 0.1.0.
+What it is **not**: there is no queue in `send` itself (see the [durable email queue](https://hinoki.caspel.dev/dev/email-queue.md) for one), no delivery guarantee and no HTTP provider (the SMTP and the two local backends below are all there is). `send` returns when the server accepted the message, or raises. The [admin](https://hinoki.caspel.dev/dev/admin.md) sends no email in 0.1.0.
 
 ## Set it up
 
@@ -95,7 +95,7 @@ A send that fails after the commit is logged and does not undo the commit; the c
 
 ### When the message must not be lost
 
-Hinoki keeps no queue and cannot promise delivery: a crash after the commit and before the send loses the message. When that matters, write the message into your own table in the same transaction (an outbox) and send it from a [management command](https://hinoki.caspel.dev/dev/modules.md) that marks each row sent. That table, its retry policy and its cleanup are yours.
+A send after the commit is not retried: a crash after the commit and before the send loses the message. When that matters, use the [durable email queue](https://hinoki.caspel.dev/dev/email-queue.md): `EmailQueue.aenqueue` writes the message into an outbox table in the same transaction and `hinoki mail worker` delivers it with retries, at least once.
 
 ## Send from a synchronous handler
 
@@ -228,7 +228,7 @@ With `metrics.listen` on [Kiso](https://hinoki.caspel.dev/dev/kiso.md) and an em
 
 ## What email does not do
 
-- No queue, no scheduled sends and no guaranteed delivery; see [when the message must not be lost](https://hinoki.caspel.dev/dev/email.md#when-the-message-must-not-be-lost).
+- No queue, no scheduled sends and no guaranteed delivery in `send`; the [durable email queue](https://hinoki.caspel.dev/dev/email-queue.md) delivers at least once and supports `delay=`.
 - No template language beyond the small fixed one of [email templates](https://hinoki.caspel.dev/dev/email-templates.md); you can also build `text` and `html` yourself.
 - No HTTP email providers (only SMTP, console and memory).
 - No bounce or delivery tracking, no DKIM signing, no SMTPUTF8, no XOAUTH2.

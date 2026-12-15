@@ -41,3 +41,21 @@
 - `hinoki.mail.asend(message: 'Message') -> 'SentMail'`: Send ``message`` asynchronously through the current worker's mailer. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.asend)
 
 - `hinoki.mail.use(mailer: 'Mailer | None') -> 'Iterator[Mailer | None]'`: Make ``mailer`` the current one inside the block (the runtime does this for every request, startup hook and management command); ``None`` clears it. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mail.use)
+
+## Durable queue
+
+- `hinoki.mailqueue.EmailQueue(...)`: The outbox: enqueue, observe and administer queued messages. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mailqueue.EmailQueue)
+
+- `hinoki.mailqueue.EmailQueueWorker(...)`: Delivers queued messages through a ``Mailer``, at most ``concurrency`` at a time, each bounded by ``send_timeout`` seconds (which must be less than the…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mailqueue.EmailQueueWorker)
+
+- `hinoki.mailqueue.EmailQueueModule(queue: 'EmailQueue | None' = None) -> 'None'`: Provides the ``EmailQueue`` to handlers and commands as a resource. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mailqueue.EmailQueueModule)
+
+- `hinoki.mailqueue.QueuedMail(...)`: The state of one queued message, without its content. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mailqueue.QueuedMail)
+
+- `hinoki.mailqueue.QueueStats`: dict() -> new empty dictionary dict(mapping) -> new dictionary initialized from a mapping object's (key, value) pairs dict(iterable) -> new dictionary…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mailqueue.QueueStats)
+
+- `hinoki.mailqueue.WorkerStats`: dict() -> new empty dictionary dict(mapping) -> new dictionary initialized from a mapping object's (key, value) pairs dict(iterable) -> new dictionary…. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mailqueue.WorkerStats)
+
+- `hinoki.mailqueue.EmailQueueError`: The queue refused an operation (a bad setting or a bad argument). [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mailqueue.EmailQueueError)
+
+- `hinoki.mailqueue.EmailQueueFull`: ``max_pending`` messages are already waiting or being sent. [reference](https://hinoki.caspel.dev/dev/reference/email/#hinoki.mailqueue.EmailQueueFull)

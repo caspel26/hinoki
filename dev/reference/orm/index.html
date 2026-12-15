@@ -3105,6 +3105,7 @@ choose a row's identity (pass it as a keyword when the server does).</p>
     <span class="n">unique</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">index</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">max_length</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">long_text</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">constraints</span><span class="p">:</span> <span class="n">FieldInfo</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">validators</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">default</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">MISSING</span><span class="p">,</span>
@@ -3120,6 +3121,9 @@ choose a row's identity (pass it as a keyword when the server does).</p>
 <p><code>name: str = field(constraints=Field(min_length=1), validators=(check_name,))</code></p>
 <p><code>created_at: datetime = field(index=True, default_factory=utc_now)</code> adds a
 single-column index, the same index as <code>@db.indexed("created_at")</code>.</p>
+<p><code>body: str = field(long_text=True)</code> stores a <code>str</code> in a column that holds
+more than 64 KiB: <code>LONGTEXT</code> on MySQL and MariaDB, <code>TEXT</code> elsewhere. It
+cannot be a key, unique, indexed or have a <code>max_length</code>.</p>
 <p>Constraints run before ORM writes. Custom validators are synchronous and
 raise <code>ValueError</code> to refuse a value; they must not perform I/O.</p>
 

@@ -366,6 +366,10 @@
               
             
               
+                <li><a class="side__link" href="../email-queue/"><span>Durable email queue</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
               
             
@@ -578,14 +582,14 @@
           <h1 id="send-email">Send email<a class="headerlink" href="#send-email" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></span>
             <span>10 min read</span>
           </p>
           
         </header>
         
 <p>Hinoki sends outbound email over SMTP from a per-worker <code>Mailer</code>. The message is rendered, the SMTP conversation, TLS, the connection pool, timeouts and retries all run in Rust (<code>crates/mail</code>); the Python side is the <code>Message</code> you build, the settings and the module that owns the mailer. The call crosses the Python/Rust boundary once per message, with Python objects for the message and its result.</p>
-<p>What it is <strong>not</strong>: there is no queue, no delivery guarantee and no HTTP provider (the SMTP and the two local backends below are all there is). <code>send</code> returns when the server accepted the message, or raises. The <a href="../admin/">admin</a> sends no email in 0.1.0.</p>
+<p>What it is <strong>not</strong>: there is no queue in <code>send</code> itself (see the <a href="../email-queue/">durable email queue</a> for one), no delivery guarantee and no HTTP provider (the SMTP and the two local backends below are all there is). <code>send</code> returns when the server accepted the message, or raises. The <a href="../admin/">admin</a> sends no email in 0.1.0.</p>
 <h2 id="set-it-up">Set it up<a class="headerlink" href="#set-it-up" title="Permanent link">&para;</a></h2>
 <p>Declare an <code>email: settings.EmailSettings</code> field. Hinoki installs <code>EmailModule</code> for you, like the database module, and opens one <code>Mailer</code> in every worker's lifespan.</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/settings.py</span>
@@ -655,7 +659,7 @@
 </code></pre></div>
 <p>A send that fails after the commit is logged and does not undo the commit; the callback is not retried. See <a href="../transactions/#after-commit-callbacks">after-commit callbacks</a>.</p>
 <h3 id="when-the-message-must-not-be-lost">When the message must not be lost<a class="headerlink" href="#when-the-message-must-not-be-lost" title="Permanent link">&para;</a></h3>
-<p>Hinoki keeps no queue and cannot promise delivery: a crash after the commit and before the send loses the message. When that matters, write the message into your own table in the same transaction (an outbox) and send it from a <a href="../modules/">management command</a> that marks each row sent. That table, its retry policy and its cleanup are yours.</p>
+<p>A send after the commit is not retried: a crash after the commit and before the send loses the message. When that matters, use the <a href="../email-queue/">durable email queue</a>: <code>EmailQueue.aenqueue</code> writes the message into an outbox table in the same transaction and <code>hinoki mail worker</code> delivers it with retries, at least once.</p>
 <h2 id="send-from-a-synchronous-handler">Send from a synchronous handler<a class="headerlink" href="#send-from-a-synchronous-handler" title="Permanent link">&para;</a></h2>
 <p>A sync handler runs on a thread. Use <code>mail.send(...)</code> (or <code>mailer.send(...)</code>), which runs the send on the worker's event loop via <code>run_sync</code> and refuses to run on the event loop itself:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span><span class="p">,</span> <span class="n">mail</span>
@@ -910,7 +914,7 @@
 <p><code>Mailer.stats()</code> is always available, under Granian too: it returns the counts of sent and failed messages, retries, and open and idle connections of that worker.</p>
 <h2 id="what-email-does-not-do">What email does not do<a class="headerlink" href="#what-email-does-not-do" title="Permanent link">&para;</a></h2>
 <ul>
-<li>No queue, no scheduled sends and no guaranteed delivery; see <a href="#when-the-message-must-not-be-lost">when the message must not be lost</a>.</li>
+<li>No queue, no scheduled sends and no guaranteed delivery in <code>send</code>; the <a href="../email-queue/">durable email queue</a> delivers at least once and supports <code>delay=</code>.</li>
 <li>No template language beyond the small fixed one of <a href="../email-templates/">email templates</a>; you can also build <code>text</code> and <code>html</code> yourself.</li>
 <li>No HTTP email providers (only SMTP, console and memory).</li>
 <li>No bounce or delivery tracking, no DKIM signing, no SMTPUTF8, no XOAUTH2.</li>
@@ -927,7 +931,7 @@
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../metrics/"><small>Previous</small><span>Export Prometheus metrics</span></a>
-        <a class="pager__link pager__link--next" href="../email-templates/"><small>Next</small><span>Email templates</span></a>
+        <a class="pager__link pager__link--next" href="../email-queue/"><small>Next</small><span>Durable email queue</span></a>
       </nav>
     </main>
 
@@ -947,7 +951,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 18:16:03 UTC">November 28, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

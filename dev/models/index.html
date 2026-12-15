@@ -366,6 +366,10 @@
               
             
               
+                <li><a class="side__link" href="../email-queue/"><span>Durable email queue</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
               
             
@@ -578,8 +582,8 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>17 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 00:19:12 UTC">December 15, 2026</span></span>
+            <span>18 min read</span>
           </p>
           
         </header>
@@ -778,6 +782,11 @@ one makes every create pass the value. Opt in to
 <td>exact, per backend (below)</td>
 <td><code>Decimal</code></td>
 </tr>
+<tr>
+<td><code>str</code> with <code>field(long_text=True)</code></td>
+<td><code>LONGTEXT</code> on MySQL and MariaDB, <code>text</code> on PostgreSQL and SQLite (<a href="#long-text-columns">long text</a>)</td>
+<td><code>str</code></td>
+</tr>
 </tbody>
 </table>
 <p>A stored value that does not read back as its annotation raises <code>FieldError</code>.
@@ -871,6 +880,16 @@ annotation plans no migration.</p>
 the text as written. A column declared <code>jsonb</code> on SQLite has numeric affinity:
 SQLite converts a number stored alone in it, so a large integer loses digits and
 <code>1.0</code> reads as <code>1</code>. Hinoki plans no change to such an existing column.</p>
+<h3 id="long-text-columns">Long text columns<a class="headerlink" href="#long-text-columns" title="Permanent link">&para;</a></h3>
+<p>A MySQL or MariaDB <code>text</code> column holds 64 KiB. <code>body: str = field(long_text=True)</code>
+declares a column for longer values: <code>LONGTEXT</code> on MySQL and MariaDB, <code>text</code>
+(which has no such limit) on PostgreSQL and SQLite. The migration state records
+the logical type <code>longtext</code>, so the planner writes the right type for the backend
+you plan for. A long text column must be a <code>str</code>, cannot have <code>max_length</code>, and
+cannot be a primary key, unique or indexed (MySQL cannot index it whole);
+<code>field(...)</code> raises <code>RegistrationError</code> for those options. Adding the option to an
+existing <code>text</code> column plans a type change, which is destructive on MySQL and
+MariaDB and a no-op elsewhere.</p>
 <h3 id="decimal-columns"><code>Decimal</code> columns<a class="headerlink" href="#decimal-columns" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -1199,14 +1218,14 @@ partial unique index for live rows needs a custom SQL migration.</p>
           
           
             <ul><li><a href="#declare-columns">Declare columns</a></li><li><a href="#column-types">Column types</a>
-            <ul><li><a href="#json-columns">JSON columns</a></li><li><a href="#decimal-columns">Decimal columns</a></li></ul>
+            <ul><li><a href="#json-columns">JSON columns</a></li><li><a href="#long-text-columns">Long text columns</a></li><li><a href="#decimal-columns">Decimal columns</a></li></ul>
           </li><li><a href="#table-and-display-names">Table and display names</a></li><li><a href="#model-field-constraints-and-validators">Model field constraints and validators</a></li><li><a href="#share-fields-abstract-models-and-mixins">Share fields: abstract models and mixins</a></li><li><a href="#lifecycle-utilities">Lifecycle utilities</a></li><li><a href="#relate-models-through-a-link-table">Relate models through a link table</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 00:19:12 UTC">December 15, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
