@@ -276,9 +276,11 @@ async def matching_keys(
     if target is None or spec.column in target.exclude:
         refuse("This filter is not available.", 403)
     key = relation.model.__primary_key__
-    rows = await target.visible_rows(
-        principal, target.active_scope(principal).filter(**condition)
-    )
+    scoped = target.active_scope(principal).filter(**condition)
+    if target.checks_rows():
+        rows = await target.visible_rows(principal, scoped)
+    else:
+        rows = await scoped.stably_ordered().limit(RELATED_MATCHES + 1)
     if len(rows) > RELATED_MATCHES:
         refuse(f"More than {RELATED_MATCHES} related rows match: narrow the filter.")
     return [getattr(row, key) for row in rows]

@@ -387,3 +387,27 @@ async def test_a_relation_filter_matching_too_many_visible_rows_is_refused(
     assert status == 400 and "narrow the filter" in html
     hidden, _ = await get(application(database), **{"f.team__name.eq": "Locked Team"})
     assert hidden == 200  # a row the caller may not view is not counted
+
+
+class ScopedTeamAdmin(ModelAdmin[Team]):
+    slug = "teams"
+    columns = ("name",)
+
+    def queryset(self, principal: Caller[Any]) -> QuerySet[Team]:
+        return Team.filter(tenant="ours")
+
+
+async def test_a_related_admin_without_a_row_check_matches_in_the_database(
+    database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scanned(*args: Any) -> list[Any]:
+        raise AssertionError("scanned rows without a row check")
+
+    monkeypatch.setattr(ModelAdmin, "visible_rows", scanned)
+    app = application(database, MemberAdmin, ScopedTeamAdmin)
+    status, html = await get(app, **{"f.team__name.eq": "Red"})
+    assert status == 200 and names(html) == ["Ada", "Bo"]
+
+    monkeypatch.setattr(listfilters, "RELATED_MATCHES", 0)
+    status, html = await get(app, **{"f.team__name.eq": "Red"})
+    assert status == 400 and "narrow the filter" in html

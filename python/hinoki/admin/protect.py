@@ -93,8 +93,12 @@ async def _dependent_group(
     if not target.can(site.principal, "view"):
         return DependentGroup("", 0, (), viewable=False)
     scoped = target.active_scope(site.principal).filter(**{f"{column}__in": keys})
-    visible = await target.visible_count(site.principal, scoped)
-    found = await scoped.limit(PROTECT_LIST_LIMIT)
+    if target.checks_rows():
+        rows = await target.visible_rows(site.principal, scoped)
+        visible, found = len(rows), rows[:PROTECT_LIST_LIMIT]
+    else:
+        visible = await scoped.acount()
+        found = await scoped.stably_ordered().limit(PROTECT_LIST_LIMIT)
     pk_name = child.__primary_key__
     items: list[tuple[str, str]] = []
     for row in found:
