@@ -63,6 +63,10 @@ NOTICES = {
 MAX_PAGE = 1_000_000
 MAX_QUERY = 200
 MAX_RETURN_TO = 2000
+FILTER_PARAM = "f."
+MAX_FILTERS = 8  # filter values one list request may carry
+MAX_FILTER_VALUE = 200  # characters of one filter value
+MAX_FILTER_NAME = 128  # characters of a ``field.operator`` parameter name
 INT_MIN, INT_MAX = -(2**63), 2**63 - 1
 OPTION_LIMIT = 200
 RECENT = 5
@@ -82,8 +86,10 @@ def split_tone(done: str) -> tuple[str, Tone]:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ListState:
-    """The list's query string: search, page, tab, sort, the done notice and the
-    admin page a bulk action returns to."""
+    """The list's query string: search, page, tab, sort, filters (``f.<field>.<op>``
+    as ``(field.op, value)``, blank values dropped and one more than
+    ``MAX_FILTERS`` kept so that the list can refuse them), the done notice and
+    the admin page a bulk action returns to."""
 
     q: str = ""
     page: int = 1
@@ -93,6 +99,7 @@ class ListState:
     done: str = ""
     deleted: bool = False
     return_to: str = ""
+    filters: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_request(cls, request: Request, base: str = "") -> ListState:
@@ -109,6 +116,7 @@ class ListState:
             done=get.get("done", ""),
             deleted=get.get("deleted") == "1",
             return_to=(safe_admin_path(base, back) or "") if back else "",
+            filters=filters_of(request),
         )
 
     def query(self, **changes: Any) -> dict[str, str]:
@@ -124,7 +132,26 @@ class ListState:
             "deleted": "1" if state.deleted else "",
             "return_to": state.return_to,
         }
+        found.update({f"{FILTER_PARAM}{name}": v for name, v in state.filters})
         return {k: v for k, v in found.items() if v}
+
+
+def filters_of(request: Request) -> tuple[tuple[str, str], ...]:
+    """The non-blank ``f.<field>.<op>`` values of ``request``, at most one more
+    than ``MAX_FILTERS``, each cut one character past its limit."""
+    found: list[tuple[str, str]] = []
+    for name in request.GET:
+        if not name.startswith(FILTER_PARAM):
+            continue
+        for value in request.GET.getlist(name):
+            if value and len(found) <= MAX_FILTERS:
+                found.append(
+                    (
+                        name[len(FILTER_PARAM) :][: MAX_FILTER_NAME + 1],
+                        value[: MAX_FILTER_VALUE + 1],
+                    )
+                )
+    return tuple(found)
 
 
 def admin_url(
@@ -264,7 +291,9 @@ class Site:
             if not entry.can(self.principal, "view"):
                 continue
             count = (
-                await entry.queryset(self.principal).acount()
+                await entry.visible_count(
+                    self.principal, entry.queryset(self.principal)
+                )
                 if entry.show_count
                 else None
             )
