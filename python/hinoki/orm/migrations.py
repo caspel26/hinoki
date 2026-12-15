@@ -1,7 +1,9 @@
 """Schema state, migration planning and the on-disk migration format.
 
 Migrations are plain SQL files, ``NNNN-name.sql``, each with a
-``NNNN-name.state.json`` holding the schema after it. Planning compares the
+``NNNN-name.state.json`` holding the schema after it. A migration that needs
+different SQL on one dialect adds ``NNNN-name.<dialect>.sql`` beside it.
+Planning compares the
 models with the newest state file and writes the difference; nothing here
 touches a database (see ``hinoki.orm.migrator`` for applying). A statement ends at
 a line that ends with ``;``. Operations that lose data or may fail on existing
@@ -336,6 +338,19 @@ def migration_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
     return sorted(p for p in directory.iterdir() if FILE.fullmatch(p.name))
+
+
+def dialect_file(path: Path, dialect: str) -> Path:
+    """The file to run on ``dialect``: ``NNNN-name.mysql.sql`` beside
+    ``NNNN-name.sql`` replaces it on MySQL and MariaDB (``.mariadb.sql`` wins on
+    MariaDB), ``NNNN-name.<dialect>.sql`` on any other dialect. Without such a
+    file the migration is the portable ``path`` itself."""
+    candidates = [dialect, "mysql"] if dialect == "mariadb" else [dialect]
+    for name in candidates:
+        variant = path.with_name(f"{path.stem}.{name}.sql")
+        if variant.is_file():
+            return variant
+    return path
 
 
 def latest_state(directory: Path) -> State:
