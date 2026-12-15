@@ -1,0 +1,843 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redis · Hinoki</title>
+  <meta name="description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta name="theme-color" content="#0d0d10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="../static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../static/apple-touch-icon.png">
+  <link rel="manifest" href="../static/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hinoki">
+  <meta property="og:title" content="Redis · Hinoki">
+  <meta property="og:description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
+  <meta property="og:image" content="https://hinoki.caspel.dev/dev/static/og.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hinoki logo, the tagline “Typed Python APIs. Architecture rules you can run.” and a hinoki check violation with its fix.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://hinoki.caspel.dev/dev/static/og.png">
+  <link rel="canonical" href="https://hinoki.caspel.dev/dev/redis/">
+  <meta property="og:url" content="https://hinoki.caspel.dev/dev/redis/">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("hn-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.documentElement.dataset.theme = t;
+      document.documentElement.classList.add("js");
+      addEventListener("pagereveal", function (e) {
+        try {
+          if (e.viewTransition && sessionStorage.getItem("hn-section")) e.viewTransition.types.add("section");
+          sessionStorage.removeItem("hn-section");
+        } catch (err) {}
+      });
+    })();
+  </script>
+  <link rel="preload" href="../static/fonts/plex-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../static/fonts/ibm-plex-mono-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  
+  <link rel="stylesheet" href="../static/css/tokens.css">
+  <link rel="stylesheet" href="../static/css/base.css">
+  <link rel="stylesheet" href="../static/css/prose.css">
+  <link rel="stylesheet" href="../static/css/icons.css">
+  <link rel="stylesheet" href="../static/css/sections.css">
+  <link rel="stylesheet" href="../static/css/benchmarks.css">
+  <link rel="stylesheet" href="../static/css/changelog.css">
+  
+</head>
+
+
+<body class="is-doc" data-base=".." data-section="guides">
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="meter" aria-hidden="true"><i></i></div>
+
+  <header class="top">
+    <div class="top__inner">
+      <button class="icon-btn top__menu" type="button" aria-label="Open navigation" aria-controls="side" aria-expanded="false" data-menu>
+        <svg class="menu-icon-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <svg class="menu-icon-close" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <a class="brand" href=".." aria-label="Hinoki home">
+        <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+        <svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="hinoki"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+      </a>
+      <span class="status-chip" data-project-stage>pre-alpha</span>
+      <div class="docs-version" data-docs-version hidden>
+        <button class="status-chip docs-version__trigger" type="button" data-docs-version-trigger aria-controls="docs-version-menu" aria-expanded="false" aria-label="Choose documentation version">
+          <span data-docs-version-current>dev</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <nav class="docs-version__menu" id="docs-version-menu" data-docs-version-menu aria-label="Documentation versions" hidden></nav>
+      </div>
+      <nav class="top__nav" aria-label="Sections">
+        
+          
+        
+          
+            <a class="top__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span>Get started</a>
+          
+        
+          
+            <a class="top__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span>Tutorial</a>
+          
+        
+          
+            <a class="top__link is-active" href="../guides/" aria-current="true"><span class="i i--book-open" aria-hidden="true"></span>Guides</a>
+          
+        
+          
+            <a class="top__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span>Concepts</a>
+          
+        
+          
+            <a class="top__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span>Reference</a>
+          
+        
+          
+            <a class="top__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span>Project</a>
+          
+        
+      </nav>
+      <div class="top__actions">
+        <button class="search-btn" type="button" data-search aria-label="Search the documentation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span>Search</span><kbd>/</kbd>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch colour theme">
+          <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="icon-btn top__repo" href="https://github.com/caspel26/hinoki" aria-label="Source on GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  
+
+  
+  
+  
+  
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+    
+      
+      
+    
+  
+  
+  
+
+  <div class="shell">
+    <aside class="side" id="side" aria-label="Section navigation">
+      <div class="mobile-sheet__header">
+        <span class="mobile-sheet__handle" aria-hidden="true"></span>
+        <span class="mobile-sheet__title mobile-sheet__brand"><svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg><svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="Hinoki navigation"><use href="../static/hinoki-logo.svg#wordmark"/></svg></span>
+        <button class="icon-btn mobile-sheet__close" type="button" aria-label="Close navigation" data-menu-close>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="side__scroll">
+        <nav class="side__sections" aria-label="Documentation sections">
+          <p class="side__label">Sections</p>
+          <ul class="side__list">
+            
+              
+            
+              
+                <li><a class="side__link" href="../getting-started/"><span class="i i--rocket" aria-hidden="true"></span><span>Get started</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tutorial/"><span class="i i--graduation-cap" aria-hidden="true"></span><span>Tutorial</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="../guides/"><span class="i i--book-open" aria-hidden="true"></span><span>Guides</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../concepts/"><span class="i i--lightbulb" aria-hidden="true"></span><span>Concepts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../reference/"><span class="i i--braces" aria-hidden="true"></span><span>Reference</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../status/"><span class="i i--folder-git-2" aria-hidden="true"></span><span>Project</span></a></li>
+              
+            
+            <li class="side__repo"><a class="side__link" href="https://github.com/caspel26/hinoki"><svg class="side__gh" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg><span>GitHub</span></a></li>
+          </ul>
+        </nav>
+        
+          <p class="side__sec"><span class="i i--book-open" aria-hidden="true"></span>Guides</p>
+          <p class="side__label">In this section</p>
+          
+          
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../guides/"><span>Overview</span></a></li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--database" aria-hidden="true"></span>Data</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../databases/"><span>Configure a database</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../models/"><span>Define models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-options/"><span>Model options</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../relations/"><span>Relations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries/"><span>Query and write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../events/"><span>Events</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../migrations/"><span>Migrations</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schemas/"><span>Schemas</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-types/"><span>Scalar field types</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-collections/"><span>Collections and unions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../schema-validation/"><span>Validate input</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../model-schemas/"><span>Schemas from models</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../utilities/"><span>Time and utilities</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--route" aria-hidden="true"></span>Endpoints</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../function-endpoints/"><span>Function-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../class-endpoints/"><span>Class-based APIs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../routes/"><span>Register routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../endpoints/"><span>Requests and responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../idempotency/"><span>Idempotent requests</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../storage/"><span>Store uploaded files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../storage-s3/"><span>Store files in S3</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud/"><span>Generate CRUD routes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../streaming/"><span>Stream a response</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../static-files/"><span>Serve static files</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-pages/"><span>Build HTML pages from blocks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../templates/"><span>Page templates and components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ui-components/"><span>Build your own components</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../themes/"><span>Directory themes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../websockets/"><span>WebSockets</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../compression/"><span>Compress responses</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../metrics/"><span>Export Prometheus metrics</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email/"><span>Send email</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../email-templates/"><span>Email templates</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../middleware/"><span>Middleware</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../pagination/"><span>Pagination</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../codecs/"><span>Parsers and renderers</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../openapi/"><span>OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../import-openapi/"><span>Import an OpenAPI document</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../parity/"><span>Compare two servers</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../diff-contract/"><span>Diff two contracts</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../explain/"><span>Explain and replay a request</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--shield-check" aria-hidden="true"></span>Security and checks</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../authentication/"><span>Authentication and access</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sessions/"><span>Application sessions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cookies/"><span>Cookies, redirects and HTML pages</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../web-security/"><span>Hosts, CORS and HTTPS</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rules/"><span>Rules</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--server" aria-hidden="true"></span>Runtime</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../modules/"><span>Application modules</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../jobs/"><span>Background jobs</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link is-active" href="./" aria-current="page"><span>Redis</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../tracing/"><span>W3C tracing</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../transactions/"><span>Transactions</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../settings/"><span>Settings</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../serving/"><span>Serve an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../kiso/"><span>Kiso server</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../testing/"><span>Test an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cli/"><span>Command line</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../new-project/"><span>Create a project</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../inspect/"><span>Inspect an application</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../shell/"><span>Interactive shell</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../typing/"><span>Typing</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--plug" aria-hidden="true"></span>Integrations</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../admin/"><span>Add an admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../admin-customize/"><span>Customize the admin</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../app-mcp/"><span>Expose actions over MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../dev-mcp/"><span>Development MCP</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../ai-workflow/"><span>Build with a coding agent</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+              
+                <li class="side__group"><span><span class="i i--gauge" aria-hidden="true"></span>Operating</span>
+            <ul class="side__list">
+            
+              
+                <li><a class="side__link" href="../best-practices/"><span>Best practices</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../sync-async/"><span>Sync and async code</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../benchmarks/"><span>Benchmarks</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../changelog/"><span>Changelog</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../rust-crud-orientation/"><span>Native CRUD orientation run</span></a></li>
+              
+            
+            </ul>
+          </li>
+              
+            
+            </ul>
+          
+        
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <article class="prose">
+        <header class="page-head">
+          <p class="kicker" data-search-exclude><span class="i-tile"><span class="i i--server i--m" aria-hidden="true"></span></span><span>Guides<span class="kicker__sep" aria-hidden="true">/</span>Runtime</span></p>
+          <h1 id="redis">Redis<a class="headerlink" href="#redis" title="Permanent link">&para;</a></h1>
+          
+          <p class="page-meta" data-search-exclude>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:43:03 UTC">December 14, 2026</span></span>
+            <span>4 min read</span>
+          </p>
+          
+        </header>
+        
+<p><code>RedisModule</code> owns one bounded Redis connection pool per worker and provides it
+as the <code>Redis</code> resource. Two adapters count on it through the existing
+protocols, with no change to handler signatures: <code>RedisSessionStore</code>
+(sessions shared by every worker and host) and <code>RedisRateLimit</code> (one rate-limit
+budget shared by every worker and host). The same pool serves <code>Redis.cache</code>, a
+<a href="../cache/"><code>RedisCache</code></a> with typed <code>HashRecord</code> and <code>ValueRecord</code> records.</p>
+<!-- doctest: skip reason="the example connects to a Redis server" -->
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span><span class="p">,</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.ratelimit</span><span class="w"> </span><span class="kn">import</span> <span class="n">RedisRateLimit</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.redis</span><span class="w"> </span><span class="kn">import</span> <span class="n">RedisModule</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.sessions</span><span class="w"> </span><span class="kn">import</span> <span class="n">RedisSessionStore</span><span class="p">,</span> <span class="n">SessionModule</span><span class="p">,</span> <span class="n">SessionSettings</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/auth/login"</span><span class="p">,</span> <span class="n">rate_limit</span><span class="o">=</span><span class="n">RedisRateLimit</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">60</span><span class="p">))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">login</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"ok"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}</span>
+
+
+<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span>
+    <span class="n">include</span><span class="o">=</span><span class="p">[</span><span class="n">login</span><span class="p">],</span>
+    <span class="n">modules</span><span class="o">=</span><span class="p">[</span>
+        <span class="n">RedisModule</span><span class="p">(</span><span class="s2">"rediss://app:secret@redis.internal:6380/0"</span><span class="p">),</span>
+        <span class="n">SessionModule</span><span class="p">(</span><span class="n">RedisSessionStore</span><span class="p">(),</span> <span class="n">SessionSettings</span><span class="p">(</span><span class="n">csrf_secret</span><span class="o">=</span><span class="sa">b</span><span class="s2">"x"</span> <span class="o">*</span> <span class="mi">32</span><span class="p">)),</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+<h2 id="the-contract">The contract<a class="headerlink" href="#the-contract" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Declaring <code>RedisModule</code> opens nothing and does no I/O; it refuses a bad URL or
+  limit at once. The URL is kept as a <code>Secret</code> and never appears in a message,
+  <code>repr</code> or log.</li>
+<li>Each worker's lifespan builds its own pool (<code>pool_size</code>, default 8, with a
+  <code>timeout</code> of 2 seconds for connecting, waiting for a connection and each
+  command). Workers never share a pool, and shutdown closes it: later commands
+  raise <code>CacheUnavailable</code>.</li>
+<li>Connections open lazily on the event loop that first uses the pool. Use from
+  another loop raises <code>RuntimeError</code>.</li>
+<li>The client is the bounded RESP2 client of <code>RedisCache</code>, in Rust. The rate-limit
+  decision (the GCRA algorithm of <a href="../endpoints/#rate-limit-an-action"><code>RateLimit</code></a>)
+  runs in Rust; session logic is Python with one Lua script per write. Both cross
+  Python objects at the module boundary.</li>
+<li>Redis Cluster and Sentinel are not supported: the scripts touch keys that are
+  derived inside the script.</li>
+</ul>
+<p><code>startup_check="none"</code> (the default) lets a worker start while Redis is down: the
+first use fails and use recovers by itself when Redis answers.
+<code>startup_check="ping"</code> raises <code>RedisStartupError</code> in the lifespan, so the worker
+does not start without Redis (the message names neither address nor credentials).</p>
+<h2 id="when-redis-is-unavailable">When Redis is unavailable<a class="headerlink" href="#when-redis-is-unavailable" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Sessions</th>
+<th><code>RedisRateLimit</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No <code>RedisModule</code> installed</td>
+<td><code>SessionModule(RedisSessionStore())</code> fails at startup with <code>ModuleGraphError</code>; a store with no <code>Redis</code> used directly raises <code>SessionUnavailable</code> (503)</td>
+<td><code>LookupError</code>, so 503, even with <code>on_error="open"</code></td>
+</tr>
+<tr>
+<td>Down at startup, <code>startup_check="none"</code></td>
+<td>The worker starts; each request that needs the session gets 503</td>
+<td><code>on_error="closed"</code> (default): 503. <code>"open"</code>: the request is admitted and counted as failed open</td>
+</tr>
+<tr>
+<td>Down on first use, or lost during an operation</td>
+<td>503 (<code>SessionUnavailable</code>), never an anonymous session</td>
+<td>As above</td>
+</tr>
+<tr>
+<td>A command times out</td>
+<td>503. The write may or may not have been applied: each script is atomic, never half applied</td>
+<td>As above</td>
+</tr>
+<tr>
+<td>Redis answers again</td>
+<td>Requests work again, with no restart</td>
+<td>Counting resumes</td>
+</tr>
+<tr>
+<td>Redis restarted without its data</td>
+<td>Sessions are gone (users sign in again); revocation tombstones are gone too</td>
+<td>Buckets are forgotten: a fresh burst is admitted</td>
+</tr>
+</tbody>
+</table>
+<p>A session store never fails open, because an unreadable session cannot be told
+apart from an anonymous visitor. Use Redis persistence or replication if a lost
+session or revocation matters.</p>
+<h2 id="sessions">Sessions<a class="headerlink" href="#sessions" title="Permanent link">&para;</a></h2>
+<p><code>SessionModule</code> binds the worker's <code>Redis</code> to a <code>RedisSessionStore()</code> that was
+not given one, for the lifespan, and releases it at shutdown. A store serves one
+worker at a time (a second concurrent binding raises <code>RuntimeError</code>); build one
+store per application or pass <code>RedisSessionStore(redis)</code> explicitly.</p>
+<p>Keys (<code>prefix</code> defaults to <code>hinoki:sessions</code>; the session token and the subject
+are stored as hashes):</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;prefix&gt;:s:&lt;hash&gt;</code></td>
+<td>The session hash; Redis expires it at the earlier of its absolute and idle expiry, so <code>purge_expired</code> returns 0</td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;:r:&lt;hash&gt;</code></td>
+<td>A revocation tombstone, kept until the session's absolute expiry, so a revoked token cannot be saved back</td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;:u:&lt;hash&gt;</code></td>
+<td>The tokens of one subject, for <code>delete_by_subject</code> (revoked in batches of 500)</td>
+</tr>
+</tbody>
+</table>
+<p>A tombstone is written when a session that exists is deleted. The per-subject set
+has no size cap beyond the session lifetimes.</p>
+<h2 id="rate-limits">Rate limits<a class="headerlink" href="#rate-limits" title="Permanent link">&para;</a></h2>
+<p><code>RedisRateLimit(limit, window, ...)</code> takes the options of
+<a href="../endpoints/#rate-limit-an-action"><code>RateLimit</code></a>, including <code>on_error</code>, <code>key</code>,
+<code>headers</code> and <code>cost</code>, and <code>storage=RedisLimits(prefix="hinoki:rl:", timeout=0.5)</code>.
+One Lua script advances a bucket atomically, so exactly <code>limit</code> requests are
+admitted per window however many workers count; a refusal costs nothing; Redis
+expires the bucket by itself, so there is no row cap and no sweep. Only a hash of
+the client or caller is sent to Redis. The application clock must stay below
+2^52 microseconds; a later clock makes the limiter report storage unavailable.</p>
+<h2 id="typed-commands">Typed commands<a class="headerlink" href="#typed-commands" title="Permanent link">&para;</a></h2>
+<p><code>Redis.cache</code> is the <code>RedisCache</code> over the worker's pool: use <code>HashRecord</code> and
+<code>ValueRecord</code> for structured values, <code>aget_hash</code>/<code>aset_hash</code> for hash fields and
+<code>apublish</code> for pub/sub. Failures are <code>CacheUnavailable</code> or <code>CacheCommandError</code>, as
+described in <a href="../cache/#failures">cache values</a>.</p>
+<!-- doctest: skip reason="the example connects to a Redis server" -->
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.redis</span><span class="w"> </span><span class="kn">import</span> <span class="n">Redis</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/ping"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">ping</span><span class="p">(</span><span class="n">redis</span><span class="p">:</span> <span class="n">Redis</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"redis"</span><span class="p">:</span> <span class="k">await</span> <span class="n">redis</span><span class="o">.</span><span class="n">aping</span><span class="p">()}</span>
+</code></pre></div>
+<h2 id="test-it">Test it<a class="headerlink" href="#test-it" title="Permanent link">&para;</a></h2>
+<p>The tests of Hinoki start a disposable local <code>redis-server</code> on a random loopback
+port with no persistence. Use a synthetic server of your own for yours, never a
+shared one.</p>
+        
+      </article>
+
+      <nav class="pager" aria-label="Previous and next page">
+        <a class="pager__link pager__link--prev" href="../cache/"><small>Previous</small><span>Cache values</span></a>
+        <a class="pager__link pager__link--next" href="../http-clients/"><small>Next</small><span>HTTP clients</span></a>
+      </nav>
+    </main>
+
+    <aside class="margin" aria-label="On this page">
+      <div class="margin__sticky">
+        
+        <p class="margin__label">On this page</p>
+        <nav class="toc" data-toc>
+          <span class="toc__marker" aria-hidden="true"></span>
+          
+          
+            <ul><li><a href="#the-contract">The contract</a></li><li><a href="#when-redis-is-unavailable">When Redis is unavailable</a></li><li><a href="#sessions">Sessions</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#typed-commands">Typed commands</a></li><li><a href="#test-it">Test it</a></li></ul>
+          
+        </nav>
+        
+        <dl class="titleblock">
+          <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:43:03 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/redis.md">Edit on GitHub</a></dd></div>
+        </dl>
+      </div>
+    </aside>
+  </div>
+  
+
+  <footer class="foot">
+    <div class="foot__inner">
+      <div class="foot__about">
+        <a class="foot__brand" href=".." aria-label="Hinoki home">
+          <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
+          <svg class="brand__word" viewBox="0 0 655 184" aria-hidden="true"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
+        </a>
+        <p class="foot__tagline">High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.</p>
+        <a class="foot__repo" href="https://github.com/caspel26/hinoki" target="_blank" rel="noopener noreferrer" aria-label="Hinoki on GitHub (opens in a new tab)"><span>Source on GitHub</span><span class="i i--external-link" aria-hidden="true"></span></a>
+      </div>
+      <nav aria-labelledby="foot-docs">
+        <p class="foot__title" id="foot-docs">Docs</p>
+        <ul>
+          
+            
+          
+            <li><a href="../getting-started/">Get started</a></li>
+          
+            <li><a href="../tutorial/">Tutorial</a></li>
+          
+            <li><a href="../guides/">Guides</a></li>
+          
+            
+          
+            <li><a href="../reference/">Reference</a></li>
+          
+            
+          
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-project">
+        <p class="foot__title" id="foot-project">Project</p>
+        <ul>
+          <li><a href="../status/">Status</a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer" aria-label="Roadmap (opens in a new tab)"><span>Roadmap</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer" aria-label="Contributing (opens in a new tab)"><span>Contributing</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-legal">
+        <p class="foot__title" id="foot-legal">Legal</p>
+        <ul>
+          <li><a class="foot__ext" href="https://github.com/caspel26/hinoki/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" aria-label="Licence, MIT (opens in a new tab)"><span>Licence (MIT)</span><span class="i i--external-link" aria-hidden="true"></span></a></li>
+          <li><a href="../static/icons/lucide/LICENSE.txt">Lucide icons (ISC)</a></li>
+        </ul>
+      </nav>
+      <div class="foot__bottom">
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span> <span class="chip">pre-alpha</span></span>
+        <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
+        <span>© 2026 caspel26</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="overlay" data-overlay hidden></div>
+  <div class="palette" data-palette role="dialog" aria-modal="true" aria-label="Search" hidden>
+    <div class="palette__box">
+      <div class="palette__bar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <input type="text" data-palette-input placeholder="Search docs, rules, commands…" autocomplete="off" spellcheck="false" aria-label="Search">
+        <kbd>esc</kbd>
+      </div>
+      <ul class="palette__list" data-palette-list role="listbox" aria-label="Results"></ul>
+      <div class="palette__foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    </div>
+  </div>
+  <div class="toast" data-toast role="status" aria-live="polite"></div>
+  <div class="popover" data-popover role="tooltip" hidden></div>
+
+  <script>window.HN = { base: "..", repo: "https://github.com/caspel26/hinoki", site: "https://hinoki.caspel.dev/dev" };</script>
+  <script src="../static/js/hinoki.js" defer></script>
+  
+  
+  
+</body>
+</html>

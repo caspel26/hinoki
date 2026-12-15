@@ -304,6 +304,8 @@ Return a value matching the declared response type, or return `Response` (`from 
 
 ### Rate limit an action
 
+`RedisRateLimit` counts the same budget in Redis instead of a table: see [Redis](https://hinoki.caspel.dev/dev/redis.md#rate-limits).
+
 `RateLimit(limit, window)` admits `limit` requests per `window` seconds for one key. Its counters live in a database table that every worker and host shares, so the limit holds across workers and after a restart. A route names it with `rate_limit=`:
 
 <!-- doctest: skip reason="relative import inside the reader's project package" -->

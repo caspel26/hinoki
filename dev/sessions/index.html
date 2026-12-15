@@ -454,6 +454,10 @@
               
             
               
+                <li><a class="side__link" href="../redis/"><span>Redis</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
               
             
@@ -574,8 +578,8 @@
           <h1 id="application-sessions">Application sessions<a class="headerlink" href="#application-sessions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>5 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></span>
+            <span>6 min read</span>
           </p>
           
         </header>
@@ -711,6 +715,11 @@ retired key is removed.</p>
 <td>Bounded by session count; it removes expired sessions and returns 503 when full of live or revoked sessions</td>
 </tr>
 <tr>
+<td><code>RedisSessionStore()</code></td>
+<td>Shared by workers through the worker's <a href="../redis/"><code>Redis</code></a> pool (<code>RedisModule</code>)</td>
+<td>Redis expires each session; fails closed with 503 when Redis is unavailable</td>
+</tr>
+<tr>
 <td><code>DatabaseSessionStore()</code></td>
 <td>Shared by workers through the application's <code>Database</code></td>
 <td>No configured row cap; call <code>purge_expired()</code> from a scheduled maintenance task</td>
@@ -758,7 +767,7 @@ and cache migrations.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sessions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

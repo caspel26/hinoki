@@ -126,6 +126,7 @@ assert "/greeting" in app.openapi()["paths"]
 - [Application modules](https://hinoki.caspel.dev/dev/modules.md): resources that live as long as a worker, such as a database pool.
 - [Background jobs](https://hinoki.caspel.dev/dev/jobs.md): `Schema`-typed jobs with transactional outbox enqueueing, `SKIP LOCKED` database claiming, exponential backoff retries, dead-letter state and `hinoki worker`.
 - [Cache values](https://hinoki.caspel.dev/dev/cache.md): bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.
+- [Redis](https://hinoki.caspel.dev/dev/redis.md): a per-worker bounded pool (`RedisModule`) with Redis-backed sessions (`RedisSessionStore`) and shared rate limits (`RedisRateLimit`), and an explicit fail-closed or fail-open behavior when Redis is unavailable.
 - [HTTP clients](https://hinoki.caspel.dev/dev/http-clients.md): several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.
 - [W3C tracing](https://hinoki.caspel.dev/dev/tracing.md): end-to-end `traceparent` and `tracestate` validation and propagation across Kiso, ORM queries and `HTTPClient`, with bounded async span export.
 - [Transactions](https://hinoki.caspel.dev/dev/transactions.md): `atomic=True` on actions, `db.atomic` in application code.
@@ -180,6 +181,7 @@ assert "/greeting" in app.openapi()["paths"]
 - [Reference: Email](https://hinoki.caspel.dev/dev/reference/email.md): API reference for email messages, senders and templates.
 - [Reference: Sessions](https://hinoki.caspel.dev/dev/reference/sessions.md): `from hinoki.sessions import SessionModule, SessionAuth, Session`.
 - [Reference: Cache](https://hinoki.caspel.dev/dev/reference/cache.md): `from hinoki.cache import Cache, CacheModule, MemoryCache, DatabaseCache`.
+- [Reference: Redis](https://hinoki.caspel.dev/dev/reference/redis.md): `from hinoki.redis import Redis, RedisModule, RedisStartupError`.
 - [Reference: File storage](https://hinoki.caspel.dev/dev/reference/storage.md): `from hinoki.storage import FileStorage, FileStorageModule, LocalFileStorage`.
 - [Reference: Rules](https://hinoki.caspel.dev/dev/reference/rules.md): API reference for rules, rule sets and waivers.
 - [Reference: Modules and runtime](https://hinoki.caspel.dev/dev/reference/runtime.md): The events guide explains the two moments a handler runs in.

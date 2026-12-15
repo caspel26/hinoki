@@ -454,6 +454,10 @@
               
             
               
+                <li><a class="side__link" href="../redis/"><span>Redis</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
               
             
@@ -574,7 +578,7 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></span>
             <span>16 min read</span>
           </p>
           
@@ -680,6 +684,7 @@ not coalesce concurrent misses, so applications with expensive factories may
 need their own single-flight or locking policy. Schema validation mismatches in
 <code>aget_schema</code> delete the stale value and return a miss; malformed JSON raises
 <code>CacheDecodeError</code>.</p>
+<p>The <a href="../redis/">Redis module</a> provides the same pool to sessions and rate limits.</p>
 <h2 id="backends-and-ownership">Backends and ownership<a class="headerlink" href="#backends-and-ownership" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1012,7 +1017,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../jobs/"><small>Previous</small><span>Background jobs</span></a>
-        <a class="pager__link pager__link--next" href="../http-clients/"><small>Next</small><span>HTTP clients</span></a>
+        <a class="pager__link pager__link--next" href="../redis/"><small>Next</small><span>Redis</span></a>
       </nav>
     </main>
 
@@ -1034,7 +1039,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

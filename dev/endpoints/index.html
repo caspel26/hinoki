@@ -454,6 +454,10 @@
               
             
               
+                <li><a class="side__link" href="../redis/"><span>Redis</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
               
             
@@ -574,7 +578,7 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:01:19 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></span>
             <span>26 min read</span>
           </p>
           
@@ -881,6 +885,7 @@ allow: GET
 <h2 id="responses">Responses<a class="headerlink" href="#responses" title="Permanent link">&para;</a></h2>
 <p>Return a value matching the declared response type, or return <code>Response</code> (<code>from hinoki.http import Response</code>) when the handler must set a status, headers or body that a typed result cannot express, annotated as <code>InvoiceOut | Response</code>. Declare expected <code>APIError</code> subclasses in <code>errors=(...)</code>; their status, stable code and message feed the OpenAPI document and the strict test client (<a href="../errors/">errors</a>). Paginated actions are described in <a href="../pagination/">pagination</a>. <code>http.Redirect</code>, <code>http.HTML</code> and the cookie methods of <code>Response</code> are in <a href="../cookies/">cookies, redirects and HTML pages</a>; a handler may be annotated <code>-&gt; http.Redirect</code> or <code>-&gt; http.HTML</code>.</p>
 <h3 id="rate-limit-an-action">Rate limit an action<a class="headerlink" href="#rate-limit-an-action" title="Permanent link">&para;</a></h3>
+<p><code>RedisRateLimit</code> counts the same budget in Redis instead of a table: see <a href="../redis/#rate-limits">Redis</a>.</p>
 <p><code>RateLimit(limit, window)</code> admits <code>limit</code> requests per <code>window</code> seconds for one key. Its counters live in a database table that every worker and host shares, so the limit holds across workers and after a restart. A route names it with <code>rate_limit=</code>:</p>
 <!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/api.py</span>
@@ -1069,7 +1074,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:01:19 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

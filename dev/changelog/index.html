@@ -454,6 +454,10 @@
               
             
               
+                <li><a class="side__link" href="../redis/"><span>Redis</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../http-clients/"><span>HTTP clients</span></a></li>
               
             
@@ -917,6 +921,10 @@
 </ul>
 <h4>📮 Cache, events, email, storage and HTTP clients</h4>
 <ul>
+<li><strong>Redis module</strong>: <code>RedisModule</code> owns one bounded Redis pool per worker in its lifespan (no import-time I/O, a <code>Secret</code> URL, event-loop affinity, closed on shutdown, <code>startup_check="none"</code> or <code>"ping"</code>) and provides the <code>Redis</code> resource, whose <code>cache</code> is a <code>RedisCache</code> for typed <code>HashRecord</code> and <code>ValueRecord</code> commands. <code>RedisSessionStore</code> shares sessions across workers and hosts (atomic Lua writes, native expiry, revocation tombstones, <code>delete_by_subject</code>) and always fails closed with <code>SessionUnavailable</code>; <code>RedisRateLimit</code> (<code>RedisLimits</code>) shares one exact GCRA budget counted in Rust, with <code>on_error="closed"</code> or <code>"open"</code> while Redis is unavailable. Neither changes a handler signature. Redis Cluster and Sentinel are not supported.<blockquote>
+<p><code>python/hinoki/redis.py</code>, <code>python/hinoki/sessions.py</code>, <code>python/hinoki/ratelimit.py</code>, <code>crates/bindings/src/ratelimit.rs</code>, <code>crates/ratelimit/src/store.rs</code>, <code>docs/redis.md</code></p>
+</blockquote>
+</li>
 <li>
 <p><strong>Cache</strong>: <code>MemoryCache</code> (per worker), <code>DatabaseCache</code> (shared) and <code>RedisCache</code> (a Rust RESP2 client that never pickles values) behind one <code>Cache</code> API with <code>aget</code>/<code>get</code>, <code>aset</code>/<code>set</code>, <code>pop</code>, hash fields, <code>ttl</code> and <code>ping</code>; <code>HashRecord</code> and <code>ValueRecord</code> give typed records, <code>ValueRecord[Profile]</code> storing the <code>Schema</code> its type argument names (<code>HashRecord.update</code> on Redis is one atomic <code>EVAL</code>, so the Redis user needs that command), and a <code>cache: settings.CacheSettings</code> field installs <code>CacheModule</code>. <code>aupdate_bytes</code> is an atomic read-modify-write with bounded retries on every backend, and <code>RedisCache.apublish</code> sends a message on a channel. <code>Cache.namespace(..., max_value_bytes=...)</code> and per-call <code>max_value_bytes=</code> overrides bound reads and writes within each backend's hard ceiling (inherited by nested namespaces), and cache failures distinguish <code>CacheUnavailable</code> (503, with typed <code>cause</code>) from <code>CacheCommandError</code> (500, with sanitized <code>kind</code>) without leaking keys, payloads or credentials. <code>CacheUnavailable.reply_code</code> and <code>CacheCommandError.reply_code</code> carry the Redis reply word (<code>CacheReplyCode</code>: <code>LOADING</code>, <code>BUSY</code>, <code>MASTERDOWN</code>, <code>TRYAGAIN</code>, <code>CLUSTERDOWN</code>, <code>WRONGPASS</code>, <code>NOAUTH</code>, ...) and never keys, payloads or secrets, and <code>MAX_REDIS_VALUE_BYTES</code> (<code>16_777_152</code>) is the public hard value ceiling.</p>
 <blockquote>
