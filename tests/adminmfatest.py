@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import os
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -48,13 +49,41 @@ class Clock:
         return int(self.now.timestamp()) // STEP_SECONDS
 
 
-@pytest.fixture
-async def database(tmp_path: Path) -> AsyncIterator[Database]:
-    connected = await Database.connect(f"sqlite://{tmp_path / 'mfa.sqlite3'}")
+ADMIN_TABLES = (
+    "hinoki_admin_users, hinoki_admin_sessions, hinoki_admin_grants, "
+    "hinoki_admin_login_windows, hinoki_admin_rate_limits, hinoki_admin_mfa, "
+    "hinoki_admin_recovery_codes, hinoki_admin_pending_sessions"
+)
+
+
+async def reset_postgres(database: Database) -> None:
+    """Leave the disposable PostgreSQL database as it was found."""
+    await database.aexecute(f"DROP TABLE IF EXISTS {ADMIN_TABLES} CASCADE")
+    await database.aexecute("DELETE FROM hinoki_migrations WHERE name LIKE 'admin:%'")
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+async def database(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> AsyncIterator[Database]:
+    if request.param == "postgres":
+        url = os.environ.get("HINOKI_TEST_DATABASE_URL", "")
+        if not url.startswith("postgres"):
+            pytest.skip("HINOKI_TEST_DATABASE_URL is not a PostgreSQL database")
+    else:
+        url = f"sqlite://{tmp_path / 'mfa.sqlite3'}"
+    connected = await Database.connect(url)
+    if request.param == "postgres":
+        await migrator.apply(connected, migrations_path(), namespace="admin")
+        await reset_postgres(connected)
     await migrator.apply(connected, migrations_path(), namespace="admin")
-    with use_database(connected):
-        yield connected
-    connected.close()
+    try:
+        with use_database(connected):
+            yield connected
+    finally:
+        if request.param == "postgres":
+            await reset_postgres(connected)
+        connected.close()
 
 
 @pytest.fixture
