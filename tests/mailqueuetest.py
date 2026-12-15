@@ -203,11 +203,17 @@ async def test_the_shipped_migration_applies_on_mysql_with_a_long_message() -> N
     database = await Database.connect(MYSQL_URL)
     try:
         await database.aexecute("DROP TABLE IF EXISTS hinoki_email_outbox")
-        await database.aexecute("DROP TABLE IF EXISTS hinoki_migrations")
-        assert await migrator.apply(database, MIGRATION.parent) == ["0001-initial"]
-        assert await migrator.status(database, MIGRATION.parent) == [
-            ("0001-initial", "applied")
-        ]
+        await migrator.ensure_ledger(database)
+        await database.aexecute(
+            "DELETE FROM hinoki_migrations WHERE name = ?",
+            "mailqueue-test:0001-initial",
+        )
+        assert await migrator.apply(
+            database, MIGRATION.parent, namespace="mailqueue-test"
+        ) == ["0001-initial"]
+        assert await migrator.status(
+            database, MIGRATION.parent, namespace="mailqueue-test"
+        ) == [("0001-initial", "applied")]
         (column,) = await database.afetch(
             "SELECT data_type AS kind FROM information_schema.columns WHERE "
             "table_schema = DATABASE() AND table_name = 'hinoki_email_outbox' "
@@ -232,7 +238,10 @@ async def test_the_shipped_migration_applies_on_mysql_with_a_long_message() -> N
         assert message_from_json(row["message_json"]) == message
     finally:
         await database.aexecute("DROP TABLE IF EXISTS hinoki_email_outbox")
-        await database.aexecute("DROP TABLE IF EXISTS hinoki_migrations")
+        await database.aexecute(
+            "DELETE FROM hinoki_migrations WHERE name = ?",
+            "mailqueue-test:0001-initial",
+        )
         database.close()
 
 
