@@ -13,7 +13,7 @@ from pathlib import Path
 
 from hinoki.db import Database, DatabaseError
 from hinoki.errors import MigrationError
-from hinoki.orm.migrations import migration_files, statements
+from hinoki.orm.migrations import dialect_file, migration_files, statements
 
 LOCK_KEY = 7266017
 CREATE_LEDGER = (
@@ -95,7 +95,7 @@ async def status(
             result.append((name, "missing"))
         elif name not in applied:
             result.append((name, "pending"))
-        elif applied[name] != checksum(files[name]):
+        elif applied[name] != checksum(dialect_file(files[name], database.dialect)):
             result.append((name, "changed"))
         else:
             result.append((name, "applied"))
@@ -122,7 +122,9 @@ async def apply(
 
 
 async def apply_one(database: Database, path: Path, *, namespace: str = "") -> bool:
-    """One file, one transaction. False when it was already applied."""
+    """One file, one transaction. False when it was already applied. The file is
+    the dialect's variant of ``path`` when there is one."""
+    source = dialect_file(path, database.dialect)
     async with database.migration():
         if database.dialect == "postgres":
             await database.afetch("SELECT pg_advisory_xact_lock($1)", LOCK_KEY)
@@ -130,7 +132,7 @@ async def apply_one(database: Database, path: Path, *, namespace: str = "") -> b
         if path.stem in applied:
             return False
         try:
-            for statement in statements(path.read_text(encoding="utf-8")):
+            for statement in statements(source.read_text(encoding="utf-8")):
                 await database.aexecute(statement)
         except DatabaseError as error:
             detail = (
@@ -153,6 +155,6 @@ async def apply_one(database: Database, path: Path, *, namespace: str = "") -> b
             if database.dialect in {"mysql", "mariadb"}
             else INSERT_LEDGER,
             f"{namespace}:{path.stem}" if namespace else path.stem,
-            checksum(path),
+            checksum(source),
         )
     return True

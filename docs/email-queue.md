@@ -24,13 +24,7 @@ hinoki migrations plan mailqueue
 hinoki migrations apply mailqueue
 ```
 
-The shipped migration is one `CREATE TABLE hinoki_email_outbox` (plus an index) that runs unchanged on SQLite and PostgreSQL. Times in it are Unix milliseconds. The `message_json` column is a [long text column](models.md#long-text-columns): `text` there, but `LONGTEXT` on MySQL and MariaDB, where `text` holds only 64 KiB and a larger message would be refused. On MySQL and MariaDB register the app with your own migrations package instead of `hinoki.mailqueue_store.migrations` and plan it for that backend, which writes `LONGTEXT`:
-
-```sh
-hinoki app add mailqueue --models hinoki.mailqueue_store.models --migrations myproject.mailqueue_migrations
-hinoki migrations plan mailqueue --dialect mysql
-hinoki migrations apply mailqueue
-```
+The shipped migration creates one `hinoki_email_outbox` table (plus an index). Times in it are Unix milliseconds. The `message_json` column is a [long text column](models.md#long-text-columns): `text` on SQLite and PostgreSQL, `LONGTEXT` on MySQL and MariaDB, where `text` holds only 64 KiB. The package ships `0001-initial.sql` and `0001-initial.mysql.sql`, and `hinoki migrations apply` runs the MySQL file on MySQL and MariaDB (see [dialect-specific files](migrations.md#dialect-specific-files)), so the commands above need no change on any of the four backends.
 
 ## Enqueue in the transaction
 
