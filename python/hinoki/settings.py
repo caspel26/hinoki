@@ -2102,6 +2102,40 @@ class RedisCacheSettings(Settings):
                 raise ValueError(f"url: {error}") from None
 
 
+REDIS_MAX_POOL_SIZE = 64
+REDIS_STARTUP_CHECKS = ("none", "ping")
+
+
+class RedisSettings(Settings):
+    """The application's Redis pool, installed as ``RedisModule``. ``url`` is a
+    secret (``redis://`` or ``rediss://``) and required. ``pool_size`` bounds
+    the connections per worker (1 to 64), ``timeout`` is the seconds for
+    connecting, waiting for a connection and each command, and
+    ``startup_check`` is ``none`` (a worker starts while Redis is down) or
+    ``ping`` (it does not)."""
+
+    url: Secret
+    pool_size: int = CACHE_DEFAULT_POOL_SIZE
+    timeout: float = CACHE_DEFAULT_TIMEOUT
+    startup_check: Literal["none", "ping"] = "none"
+
+    def validate(self) -> None:
+        if not 1 <= self.pool_size <= REDIS_MAX_POOL_SIZE:
+            raise ValueError(f"pool_size must be 1 to {REDIS_MAX_POOL_SIZE}")
+        if not math.isfinite(self.timeout) or not 0 < self.timeout <= CACHE_MAX_SECONDS:
+            raise ValueError(
+                f"timeout must be more than 0 and at most {CACHE_MAX_SECONDS} seconds"
+            )
+        if self.startup_check not in REDIS_STARTUP_CHECKS:
+            raise ValueError(
+                f"startup_check must be one of {list(REDIS_STARTUP_CHECKS)}"
+            )
+        try:
+            core.RedisClient(self.url.reveal())
+        except ValueError as error:
+            raise ValueError(f"url: {error}") from None
+
+
 class CacheSettings(Settings):
     """The cache the application installs. ``backend`` is ``memory`` (default,
     per process: workers and hosts do not share it), ``database`` (the

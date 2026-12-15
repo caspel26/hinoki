@@ -118,6 +118,24 @@ class RedisModule(Module):
         self.startup_check = startup_check
         self._make()  # refuses a bad URL or limit now; opens nothing
 
+    @classmethod
+    def from_settings(cls, settings: object) -> RedisModule:
+        """The module for ``settings.redis`` (a ``settings.RedisSettings``: url,
+        pool_size, timeout and startup_check), so
+        ``Hinoki(settings=..., modules=[RedisModule])`` works."""
+        group = getattr(settings, "redis", None)
+        if group is None or not hasattr(group, "url"):
+            raise TypeError(
+                "RedisModule needs a `redis: RedisSettings` field in the "
+                "application's settings"
+            )
+        return cls(
+            group.url,
+            pool_size=group.pool_size,
+            timeout=group.timeout,
+            startup_check=group.startup_check,
+        )
+
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         redis = self._make()
