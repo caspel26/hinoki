@@ -142,11 +142,25 @@ An image path must start with a single `/`: the admin's content security policy 
 
 Users can protect their sign-in with a TOTP authenticator app (RFC 6238: HMAC-SHA1, 6 digits, 30-second steps, one step of clock drift either side) and ten single-use recovery codes. The factor belongs to the user's own account; `admin.mfa_required` makes it mandatory.
 
+### Minimal setup
+
+Keys are secrets, so they come from the environment or a `*_FILE` variable (a TOML file cannot hold a `Secret`); the other settings can live in the TOML file the settings class names.
+
 ```sh
-python -c 'import secrets; print("k1:" + secrets.token_urlsafe(32))'   # one key
-export BLOG_ADMIN__MFA_KEYS="k1:..."                                  # the key ring
+python -c 'import secrets; print("k1:" + secrets.token_urlsafe(32))'   # prints one key, id k1
+export BLOG_ADMIN__MFA_KEYS="k1:..."                                  # paste the printed key
 hinoki migrations apply admin                                        # adds the 0004-mfa tables
 ```
+
+```toml
+# settings.toml
+[admin]
+mfa_required = true          # nobody gets in on a password alone
+mfa_pending_minutes = 10     # a password-only sign-in, or a pending setup, lasts this long
+mfa_recent_minutes = 15      # turning the factor on or off needs a sign-in this recent
+```
+
+Start the app, sign in, and the admin sends you to `/admin/mfa` to set the factor up.
 
 Setup is explicit. Without `admin.mfa_keys` nobody can enrol and a user whose factor is on cannot finish a sign-in with a code (recovery codes still work); `admin.mfa_required = true` without keys is refused when the settings are read.
 
@@ -169,7 +183,30 @@ Setup is explicit. Without `admin.mfa_keys` nobody can enrol and a user whose fa
 
 ### Key rotation
 
-Secrets are encrypted with AES-256-GCM, bound to their user, and stored as `v1.<key id>.<data>`. To rotate: put the new key first and keep the old one, deploy, run `hinoki admin mfa-reencrypt`, then drop the old key. A secret whose key is not in the ring is never guessed at: the challenge answers `503` and no one is signed in by it (recovery codes do not need the key). Re-running the command is safe from any host.
+Secrets are encrypted with AES-256-GCM, bound to their user, and stored as `v1.<key id>.<data>`. The first key of `admin.mfa_keys` encrypts; every key decrypts. A secret whose key is not in the ring is never guessed at: the challenge answers `503` and no one is signed in by it (recovery codes do not need the key).
+
+To rotate without a lockout:
+
+```sh
+python -c 'import secrets; print("k2:" + secrets.token_urlsafe(32))'   # a new key with a new id
+export BLOG_ADMIN__MFA_KEYS="k2:...,k1:..."                          # 1. new key first, old key kept; deploy
+hinoki admin mfa-reencrypt                                           # 2. moves every secret to k2
+export BLOG_ADMIN__MFA_KEYS="k2:..."                                 # 3. drop k1; deploy
+```
+
+`mfa-reencrypt` prints how many secrets it moved. Re-running it is safe from any host, and nothing needs to stop while it runs. Do step 3 only after step 2 has finished.
+
+### Recovery walkthrough
+
+1. **A user loses the phone but kept the recovery codes.** They sign in with the password, follow **Use a recovery code** on the challenge page and enter one (case, spaces and dashes do not matter). It works once. They then open `/admin/mfa`, revoke the factor with the password and a recovery code, and enrol the new device, which issues ten new recovery codes.
+2. **A user lost both the device and the codes.** An operator with shell access runs:
+
+    ```sh
+    hinoki admin mfa-reset alice     # turns alice's factor off and ends her sessions
+    ```
+
+    Alice signs in with her password. With `admin.mfa_required` she is sent straight to enrolment; otherwise she can enrol again from `/admin/mfa`.
+3. **A key left the ring too early.** Put it back in `admin.mfa_keys` and run `mfa-reencrypt`; if it is gone for good, `mfa-reset` the affected users.
 
 ### Attempt limits
 
