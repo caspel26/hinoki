@@ -24,7 +24,13 @@ hinoki migrations plan mailqueue
 hinoki migrations apply mailqueue
 ```
 
-The migration is one portable `CREATE TABLE hinoki_email_outbox` (plus an index) for SQLite, PostgreSQL, MySQL and MariaDB. Times in it are Unix milliseconds.
+The shipped migration is one `CREATE TABLE hinoki_email_outbox` (plus an index) that runs unchanged on SQLite and PostgreSQL. Times in it are Unix milliseconds. The `message_json` column is a [long text column](models.md#long-text-columns): `text` there, but `LONGTEXT` on MySQL and MariaDB, where `text` holds only 64 KiB and a larger message would be refused. On MySQL and MariaDB register the app with your own migrations package instead of `hinoki.mailqueue_store.migrations` and plan it for that backend, which writes `LONGTEXT`:
+
+```sh
+hinoki app add mailqueue --models hinoki.mailqueue_store.models --migrations myproject.mailqueue_migrations
+hinoki migrations plan mailqueue --dialect mysql
+hinoki migrations apply mailqueue
+```
 
 ## Enqueue in the transaction
 
@@ -164,4 +170,4 @@ Use the `memory` or `console` backend for the mailer and a disposable SQLite fil
 - No scheduling beyond `delay=`, no priorities and no per-recipient queues.
 - No bounce handling and no delivery tracking: `sent` means the SMTP server accepted the message.
 - No Prometheus metrics, and no admin page.
-- The message is stored in the table, attachments included (base64): size the table for `max_message_bytes`. Treat the table with the care of the data in the messages.
+- The message is stored in the table, attachments included (base64): a message can be as large as `max_message_bytes` (10 MiB by default), which is why `message_json` is a long text column; size the table for it. Treat the table with the care of the data in the messages.
