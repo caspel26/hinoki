@@ -119,6 +119,8 @@ need their own single-flight or locking policy. Schema validation mismatches in
 `aget_schema` delete the stale value and return a miss; malformed JSON raises
 `CacheDecodeError`.
 
+The [Redis module](redis.md) provides the same pool to sessions and rate limits.
+
 ## Backends and ownership
 
 | Backend | State and visibility | Limits and expiration |

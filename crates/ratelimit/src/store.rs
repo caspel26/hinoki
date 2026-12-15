@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -27,6 +28,8 @@ const MEMORY_SHARDS: usize = 64;
 pub enum StoreError {
     Timeout,
     Database(DbError),
+    /// An external store failed; it carries no key, address or server message.
+    Unavailable,
 }
 
 impl StoreError {
@@ -99,6 +102,15 @@ pub trait Store: Send + Sync {
         now_us: i64,
         max_rows: u64,
     ) -> impl Future<Output = Result<bool, StoreError>> + Send;
+}
+
+/// The boxed answer of an [`ExternalStore`] hit.
+pub type HitFuture<'a> = Pin<Box<dyn Future<Output = Result<Option<i64>, StoreError>> + Send + 'a>>;
+
+/// A store that lives outside this crate (Redis, in the bindings). It expires its
+/// own buckets, so it has no table to sweep and never reports itself full.
+pub trait ExternalStore: Send + Sync {
+    fn hit<'a>(&'a self, bucket: &'a Bucket, step: &'a Step) -> HitFuture<'a>;
 }
 
 pub struct DatabaseStore {
@@ -292,6 +304,7 @@ impl Store for MemoryStore {
 pub enum Backend {
     Database(DatabaseStore),
     Memory(Box<MemoryStore>),
+    External(Box<dyn ExternalStore>),
 }
 
 impl Store for Backend {
@@ -304,6 +317,7 @@ impl Store for Backend {
         match self {
             Self::Database(store) => store.hit(bucket, step, full).await,
             Self::Memory(store) => store.hit(bucket, step, full).await,
+            Self::External(store) => store.hit(bucket, step).await,
         }
     }
 
@@ -311,6 +325,7 @@ impl Store for Backend {
         match self {
             Self::Database(store) => store.hit_overflow(bucket, step).await,
             Self::Memory(store) => store.hit_overflow(bucket, step).await,
+            Self::External(store) => store.hit(bucket, step).await,
         }
     }
 
@@ -318,6 +333,7 @@ impl Store for Backend {
         match self {
             Self::Database(store) => store.sweep(now_us, max_rows).await,
             Self::Memory(store) => store.sweep(now_us, max_rows).await,
+            Self::External(_) => Ok(false),
         }
     }
 }
@@ -348,6 +364,10 @@ impl Limiter {
     pub fn database(db: Database, table: &TableName, limits: Limits) -> Self {
         let sql = statements(dialect_of(db.dialect()), table);
         Self::new(Backend::Database(DatabaseStore { db, sql }), limits)
+    }
+
+    pub fn external(store: Box<dyn ExternalStore>, limits: Limits) -> Self {
+        Self::new(Backend::External(store), limits)
     }
 
     pub fn memory(limits: Limits) -> Self {
