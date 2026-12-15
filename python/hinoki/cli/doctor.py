@@ -124,7 +124,7 @@ def _environment_checks() -> list[Check]:
                 "environment.server",
                 "warning",
                 "Granian is not installed (needed for --server granian)",
-                "Install Hinoki with its server extra to serve with Granian.",
+                "Install Hinoki with its granian extra to serve with Granian.",
             )
         )
     else:

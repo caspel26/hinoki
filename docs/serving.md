@@ -40,12 +40,16 @@ Both commands run on **Kiso**, Hinoki's own Rust server, unless you choose
 
 | | Kiso (default) | Granian |
 | --- | --- | --- |
-| What it is | Hinoki's HTTP server in the native extension (Rust: hyper, tokio, rustls) | A general-purpose ASGI server, installed with the `server` extra |
+| What it is | Hinoki's HTTP server in the native extension (Rust: hyper, tokio, rustls) | A general-purpose ASGI server, installed with the `granian` extra |
 | Runs on the native lane | Eligible routes skip Python routing and binding ([details](kiso.md#what-is-native-and-what-still-runs-in-python)) | Every request goes through the ASGI pipeline |
 | Access log | Kiso's own, with `access_log_format`, `access_log_skip`, `server_timing` | Granian's |
 | Hinoki [middleware](middleware.md) | Yes; the route runs in Python instead of the native lane | Yes, identical |
 | ASGI wrapper around the app | Not possible: there is no ASGI boundary | Yes, run the wrapper with `granian` ([metrics](#metrics-and-tracing)) |
 | WSGI | `--interface wsgi`: Python threads behind Kiso's listener, not native ([WSGI](#wsgi)) | `--interface wsgi` |
+
+Granian is not part of the base install. Add it with the `granian` extra
+(`pip install 'hinoki-api[granian]'`, or `uv add 'hinoki-api[granian]'`); the extra
+also brings `watchfiles` for `hinoki dev`. Kiso needs no extra.
 
 Choose per run with a flag, or per project in settings:
 
@@ -285,8 +289,8 @@ Before the first deployment:
 ## Errors and edge cases
 
 - `error: X is neither an application nor a factory`: the target names something else, for example an ASGI wrapper; run wrappers with `granian`.
-- `error: Granian is not installed; install the server extra`: run `uv sync` in a generated project (it depends on `hinoki-api[server]`), or use Kiso.
-- `hinoki dev` reloads with `watchfiles`, also part of the `server` extra, on either server; without it `dev` exits with that message and `serve` still works.
+- `error: Granian is not installed; install the granian extra`: run `uv sync` in a generated project (it depends on `hinoki-api[granian]`), or use Kiso.
+- `hinoki dev` reloads with `watchfiles`, also part of the `granian` extra, on either server; without it `dev` exits with that message and `serve` still works.
 - `--workers` outside the supported range is refused on Kiso; `0` means "use `server.workers`".
 - `--interface wsgi` with `server.native_dispatch` or `server.trusted_proxies` set on Kiso exits with status `2` and names the setting.
 - `WSGIAdapter` raises `WSGIStartupError` when `server.trust_forwarded_host` is set with the default `x-forwarded` family, on every WSGI server; with `server.forwarded_headers = "forwarded"` it starts (see [forwarded host](web-security.md#forwarded-host) and [the `Forwarded` header](web-security.md#the-forwarded-header)).

@@ -245,6 +245,7 @@ def test_doctor_warns_when_granian_is_not_installed(
 
     assert code == 0
     assert check["status"] == "warning"
+    assert "granian extra" in check["remediation"]
 
 
 def test_doctor_reports_openapi_generation_failure_without_details(
