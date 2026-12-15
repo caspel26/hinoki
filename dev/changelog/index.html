@@ -583,7 +583,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 01:02:17 UTC">December 3, 2026</span></span>
-            <span>45 min read</span>
+            <span>46 min read</span>
           </p>
           
         </header>
@@ -1111,7 +1111,8 @@
 </li>
 <li>
 <p><strong>Sign-in protection</strong>: <code>LoginWindow</code> (per worker, with a startup warning when several workers use it) or <code>DatabaseLoginWindow</code> (shared, admin migration <code>0003-rate-limits</code>) limit sign-in attempts; a successful sign-in upgrades an outdated password hash, and <code>hinoki admin create-superuser|set-password</code> apply <code>admin.min_password_length</code>.</p>
-<blockquote>
+</li>
+<li><strong>Admin two-factor authentication</strong>: users turn on a TOTP factor (RFC 6238: HMAC-SHA1, 6 digits, 30-second steps, one step of drift, a time step accepted once) with ten single-use recovery codes, and <code>admin.mfa_required</code> makes it mandatory. A password alone opens only a short-lived pending sign-in (<code>admin.mfa_pending_minutes</code>) that reaches the challenge and sign-out; a valid code swaps it for a full session with a new token. Enrolment needs a recent sign-in and the password, shows the key and <code>otpauth://</code> URI once, and confirmation ends the other sessions; revoking needs the password and a code and erases the secret. Secrets are encrypted with AES-256-GCM under the versioned <code>admin.mfa_keys</code> ring (rotation keeps old keys, <code>hinoki admin mfa-reencrypt</code> moves secrets, a missing key fails closed), attempts per scope go through the shared database <code>RateLimit</code> and fail closed, all state lives in the <code>0004-mfa</code> migration's tables, and <code>hinoki admin mfa-reset</code> recovers a locked-out user.<blockquote>
 <p><code>python/hinoki/admin/users/</code>, <code>docs/admin.md</code></p>
 </blockquote>
 </li>

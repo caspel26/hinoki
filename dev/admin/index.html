@@ -582,8 +582,8 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>15 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 10:43:09 UTC">December 15, 2026</span></span>
+            <span>20 min read</span>
           </p>
           
         </header>
@@ -622,7 +622,7 @@
 </code></pre></div>
 <p>The <a href="https://github.com/caspel26/hinoki/blob/main/examples/blog/blog/apps/blog/adminsite.py">Blog example</a> builds a fuller site the same way, with a theme, links, a dashboard and activity; its <a href="https://github.com/caspel26/hinoki/blob/main/examples/blog/blog/routes.py"><code>routes.py</code></a> mounts it beside the API and its <code>hinoki.toml</code> registers the admin's tables as the <code>admin</code> app.</p>
 <h2 id="create-the-admins-tables">Create the admin's tables<a class="headerlink" href="#create-the-admins-tables" title="Permanent link">&para;</a></h2>
-<p>The admin keeps its users in five tables of your database (four active plus the legacy login-window table). Register them as an app, apply the migrations, then create the first user:</p>
+<p>The admin keeps its users in eight tables of your database (seven active plus the legacy login-window table). Register them as an app, apply the migrations, then create the first user:</p>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>app<span class="w"> </span>add<span class="w"> </span>admin<span class="w"> </span>--models<span class="w"> </span>hinoki.admin.users.models<span class="w"> </span>--migrations<span class="w"> </span>hinoki.admin.users.migrations
 hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>admin
 hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span class="w"> </span>alice<span class="w">    </span><span class="c1"># asks for the password twice</span>
@@ -659,7 +659,22 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <tr>
 <td><code>hinoki_admin_rate_limits</code></td>
 <td><code>0003-rate-limits</code></td>
-<td>Buckets of <code>DatabaseLoginWindow</code>: a digest of the client and the route, and a counter state</td>
+<td>Buckets of <code>DatabaseLoginWindow</code> and of the second-factor attempt limits: a digest of the client and the route, and a counter state</td>
+</tr>
+<tr>
+<td><code>hinoki_admin_pending_sessions</code></td>
+<td><code>0004-mfa</code></td>
+<td>The SHA-256 of the token of a sign-in that still owes a second factor, its user, kind and short expiry</td>
+</tr>
+<tr>
+<td><code>hinoki_admin_mfa</code></td>
+<td><code>0004-mfa</code></td>
+<td>One row per user: the encrypted TOTP secret, the id of the key that sealed it, <code>pending</code> or <code>active</code>, and the newest accepted time step</td>
+</tr>
+<tr>
+<td><code>hinoki_admin_recovery_codes</code></td>
+<td><code>0004-mfa</code></td>
+<td>One row per recovery code: a salted SHA-256 of the code and when it was used</td>
 </tr>
 </tbody>
 </table>
@@ -767,7 +782,95 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <li>The session is a random token in the <code>hinoki_admin_session</code> cookie: <code>HttpOnly</code>, <code>SameSite=Lax</code>, scoped to the admin's path. The database stores only its SHA-256, so a copy of the table cannot be replayed.</li>
 <li>Every form carries a signed CSRF token that must equal the <code>SameSite=Strict</code> <code>hinoki_csrf</code> cookie. On the sign-in form the token is signed for signing in; on every other form it is bound to the signed-in user. A form is also refused when the browser marks it as sent from another site (<code>Sec-Fetch-Site: cross-site</code> or <code>same-site</code>) or its <code>Origin</code> header names another host; a request without these headers relies on the token alone.</li>
 <li>Cookies are <code>Secure</code> on HTTPS. Behind a TLS-terminating proxy, set <code>server.trusted_proxies</code> so the forwarded scheme is believed, or pass <code>Admin(secure_cookies=True)</code>: cookies are then always <code>Secure</code> and named <code>__Secure-hinoki_admin_session</code> and <code>__Secure-hinoki_csrf</code>, so a sibling site cannot plant them. Changing the option signs everyone out once.</li>
-<li>A session ends after <code>admin.session_hours</code>, after <code>admin.idle_minutes</code> without a request, on sign-out, on a password change and when its user is deactivated. Reactivating a user never revives an old session.</li>
+<li>A session ends after <code>admin.session_hours</code>, after <code>admin.idle_minutes</code> without a request, on sign-out, on a password change, when the second factor is turned on or off and when its user is deactivated. Reactivating a user never revives an old session.</li>
+</ul>
+<h2 id="two-factor">Two-factor authentication<a class="headerlink" href="#two-factor" title="Permanent link">&para;</a></h2>
+<p>Users can protect their sign-in with a TOTP authenticator app (RFC 6238: HMAC-SHA1, 6 digits, 30-second steps, one step of clock drift either side) and ten single-use recovery codes. The factor belongs to the user's own account; <code>admin.mfa_required</code> makes it mandatory.</p>
+<h3 id="minimal-setup">Minimal setup<a class="headerlink" href="#minimal-setup" title="Permanent link">&para;</a></h3>
+<p>Keys are secrets, so they come from the environment or a <code>*_FILE</code> variable (a TOML file cannot hold a <code>Secret</code>); the other settings can live in the TOML file the settings class names.</p>
+<div class="language-sh highlight"><pre><span></span><code>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">'import secrets; print("k1:" + secrets.token_urlsafe(32))'</span><span class="w">   </span><span class="c1"># prints one key, id k1</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">BLOG_ADMIN__MFA_KEYS</span><span class="o">=</span><span class="s2">"k1:..."</span><span class="w">                                  </span><span class="c1"># paste the printed key</span>
+hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>admin<span class="w">                                        </span><span class="c1"># adds the 0004-mfa tables</span>
+</code></pre></div>
+<div class="language-toml highlight"><pre><span></span><code><span class="c1"># settings.toml</span>
+<span class="k">[admin]</span>
+<span class="n">mfa_required</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="w">          </span><span class="c1"># nobody gets in on a password alone</span>
+<span class="n">mfa_pending_minutes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">10</span><span class="w">     </span><span class="c1"># a password-only sign-in, or a pending setup, lasts this long</span>
+<span class="n">mfa_recent_minutes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">15</span><span class="w">      </span><span class="c1"># turning the factor on or off needs a sign-in this recent</span>
+</code></pre></div>
+<p>Start the app, sign in, and the admin sends you to <code>/admin/mfa</code> to set the factor up.</p>
+<p>Setup is explicit. Without <code>admin.mfa_keys</code> nobody can enrol and a user whose factor is on cannot finish a sign-in with a code (recovery codes still work); <code>admin.mfa_required = true</code> without keys is refused when the settings are read.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>admin.mfa_keys</code></td>
+<td>unset</td>
+<td>The key ring: one <code>Secret</code> or a list shaped <code>&lt;key id&gt;:&lt;32 random bytes, URL-safe base64&gt;</code>. The first key encrypts, all of them decrypt</td>
+</tr>
+<tr>
+<td><code>admin.mfa_required</code></td>
+<td><code>false</code></td>
+<td>A correct password alone never opens the admin; a user without a factor is sent to set one up</td>
+</tr>
+<tr>
+<td><code>admin.mfa_pending_minutes</code></td>
+<td><code>10</code></td>
+<td><code>1</code> to <code>60</code>; how long a sign-in may wait for its code and how long a pending setup lasts</td>
+</tr>
+<tr>
+<td><code>admin.mfa_recent_minutes</code></td>
+<td><code>15</code></td>
+<td><code>1</code> to <code>60</code>; changing the factor needs a sign-in at most this old</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-flows">The flows<a class="headerlink" href="#the-flows" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Enrolment</strong> (<strong>Two-factor authentication</strong> from the password page, or <code>/admin/mfa</code>): needs a session signed in within <code>mfa_recent_minutes</code> and the password again. It creates a pending secret that expires after <code>mfa_pending_minutes</code> and shows the key and the <code>otpauth://</code> URI <strong>once</strong>; there is no QR image. With <code>mfa_required</code>, a session older than <code>mfa_recent_minutes</code> that is sent to setup cannot enrol: the page offers <strong>Sign out</strong>, and signing in again goes straight to enrolment.</li>
+<li><strong>Confirmation</strong>: a valid code from the app activates the factor in one transaction, shows ten recovery codes <strong>once</strong>, and ends every other session of the user.</li>
+<li><strong>Sign-in</strong>: a correct password opens only a <em>pending</em> sign-in (a cookie that lives <code>mfa_pending_minutes</code>). It reaches the code challenge and sign-out, nothing else. A valid code, or a recovery code, swaps it for a full session with a new token.</li>
+<li><strong>Recovery</strong>: each recovery code works once. Two requests that race with the same code succeed once, on any worker.</li>
+<li><strong>Revocation</strong>: password plus a current code or a recovery code erases the secret and the codes and ends every session.</li>
+<li>A code already accepted for a time step is refused again, so a code seen over a shoulder cannot be replayed.</li>
+<li>If an operator must reset a user who lost both the device and the codes: <code>hinoki admin mfa-reset alice</code>.</li>
+</ul>
+<h3 id="key-rotation">Key rotation<a class="headerlink" href="#key-rotation" title="Permanent link">&para;</a></h3>
+<p>Secrets are encrypted with AES-256-GCM, bound to their user, and stored as <code>v1.&lt;key id&gt;.&lt;data&gt;</code>. The first key of <code>admin.mfa_keys</code> encrypts; every key decrypts. A secret whose key is not in the ring is never guessed at: the challenge answers <code>503</code> and no one is signed in by it (recovery codes do not need the key).</p>
+<p>To rotate without a lockout:</p>
+<div class="language-sh highlight"><pre><span></span><code>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">'import secrets; print("k2:" + secrets.token_urlsafe(32))'</span><span class="w">   </span><span class="c1"># a new key with a new id</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">BLOG_ADMIN__MFA_KEYS</span><span class="o">=</span><span class="s2">"k2:...,k1:..."</span><span class="w">                          </span><span class="c1"># 1. new key first, old key kept; deploy</span>
+hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span class="w">                                           </span><span class="c1"># 2. moves every secret to k2</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">BLOG_ADMIN__MFA_KEYS</span><span class="o">=</span><span class="s2">"k2:..."</span><span class="w">                                 </span><span class="c1"># 3. drop k1; deploy</span>
+</code></pre></div>
+<p><code>mfa-reencrypt</code> prints how many secrets it moved. Re-running it is safe from any host, and nothing needs to stop while it runs. Do step 3 only after step 2 has finished.</p>
+<h3 id="recovery-walkthrough">Recovery walkthrough<a class="headerlink" href="#recovery-walkthrough" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>A user loses the phone but kept the recovery codes.</strong> They sign in with the password, follow <strong>Use a recovery code</strong> on the challenge page and enter one (case, spaces and dashes do not matter). It works once. They then open <code>/admin/mfa</code>, revoke the factor with the password and a recovery code, and enrol the new device, which issues ten new recovery codes.</li>
+<li>
+<p><strong>A user lost both the device and the codes.</strong> An operator with shell access runs:</p>
+<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reset<span class="w"> </span>alice<span class="w">     </span><span class="c1"># turns alice's factor off and ends her sessions</span>
+</code></pre></div>
+<p>Alice signs in with her password. With <code>admin.mfa_required</code> she is sent straight to enrolment; otherwise she can enrol again from <code>/admin/mfa</code>.
+3. <strong>A key left the ring too early.</strong> Put it back in <code>admin.mfa_keys</code> and run <code>mfa-reencrypt</code>; if it is gone for good, <code>mfa-reset</code> the affected users.</p>
+</li>
+</ol>
+<h3 id="attempt-limits">Attempt limits<a class="headerlink" href="#attempt-limits" title="Permanent link">&para;</a></h3>
+<p>Five attempts per user and scope (challenge, enrolment confirmation, recovery, revoke), then one more each minute, counted in the shared <code>hinoki_admin_rate_limits</code> table so every worker agrees, per user rather than per address. When the table cannot be read or written the attempt is refused (<code>503</code>), never allowed. A wrong attempt costs budget, so someone who knows a user's password can lock that user's second factor for a few minutes; that is accepted in exchange for bounding guesses.</p>
+<h3 id="production-checklist">Production checklist<a class="headerlink" href="#production-checklist" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Serve the admin over HTTPS with secure cookies (<code>Admin(secure_cookies=True)</code>), and set <code>server.trusted_proxies</code> so the forwarded scheme and client address are believed only from your proxy.</li>
+<li>Use one shared database for every worker and host; all second-factor state lives there, none in a process.</li>
+<li>Keep clocks synchronised (NTP). TOTP accepts about 30 seconds of drift either way.</li>
+<li>Keep <code>admin.mfa_keys</code> in a secret manager (<code>*_FILE</code>), separate from <code>admin.secret</code> and from database backups, with the old key until <code>mfa-reencrypt</code> has run.</li>
+<li>Before exposing the admin directly to the internet: <code>admin.mfa_required = true</code>, HTTPS, allowed hosts, a proxy or firewall limiting who reaches <code>/admin</code>, and monitoring of the <code>503</code> and <code>429</code> answers.</li>
+<li>A custom route, page or action of the admin only ever sees full sessions: a pending sign-in is a separate record that <code>AdminSessionAuth</code> does not read, so extra routes cannot accept it.</li>
 </ul>
 <h2 id="manage-users">Manage users<a class="headerlink" href="#manage-users" title="Permanent link">&para;</a></h2>
 <p>A superuser sees a <strong>Users</strong> section in the sidebar: create a user, choose the models and actions it may use, rename, deactivate, change a password or delete.</p>
@@ -1035,6 +1138,8 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
           
             <ul><li><a href="#create-the-admins-tables">Create the admin's tables</a></li><li><a href="#set-the-signing-secret">Set the signing secret</a></li><li><a href="#who-may-sign-in">Who may sign in</a></li><li><a href="#the-sign-in-page">The sign-in page</a>
             <ul><li><a href="#the-logo">The logo</a></li><li><a href="#sessions-and-cookies">Sessions and cookies</a></li></ul>
+          </li><li><a href="#two-factor">Two-factor authentication</a>
+            <ul><li><a href="#minimal-setup">Minimal setup</a></li><li><a href="#the-flows">The flows</a></li><li><a href="#key-rotation">Key rotation</a></li><li><a href="#recovery-walkthrough">Recovery walkthrough</a></li><li><a href="#attempt-limits">Attempt limits</a></li><li><a href="#production-checklist">Production checklist</a></li></ul>
           </li><li><a href="#manage-users">Manage users</a>
             <ul><li><a href="#legacy-password-hashes">Legacy password hashes</a></li></ul>
           </li><li><a href="#limit-sign-in-attempts">Limit sign-in attempts</a></li><li><a href="#serve-it-under-another-path">Serve it under another path</a></li><li><a href="#errors-and-edge-cases">Errors and edge cases</a>
@@ -1045,7 +1150,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 10:43:09 UTC">December 15, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

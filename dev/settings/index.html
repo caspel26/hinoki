@@ -582,8 +582,8 @@
           <h1 id="configure-an-application-with-settings">Configure an application with settings<a class="headerlink" href="#configure-an-application-with-settings" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></span>
-            <span>17 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:55:45 UTC">December 14, 2026</span></span>
+            <span>18 min read</span>
           </p>
           
         </header>
@@ -1070,6 +1070,30 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 </tr>
 <tr>
 <td><code>admin</code></td>
+<td><code>mfa_keys</code></td>
+<td>unset</td>
+<td><code>settings.Secret</code> or list of <code>&lt;key id&gt;:&lt;32 bytes, URL-safe base64&gt;</code> that encrypts TOTP secrets (first encrypts, all decrypt); see <a href="../admin/#two-factor">two-factor authentication</a></td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td><code>mfa_required</code></td>
+<td><code>false</code></td>
+<td>A password alone never opens the admin; needs <code>mfa_keys</code></td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td><code>mfa_pending_minutes</code></td>
+<td><code>10</code></td>
+<td><code>1</code> to <code>60</code>; lifetime of a sign-in that waits for its code and of a pending setup</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td><code>mfa_recent_minutes</code></td>
+<td><code>15</code></td>
+<td><code>1</code> to <code>60</code>; how recent a sign-in must be to change the factor</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
 <td><code>idle_minutes</code></td>
 <td><code>120</code></td>
 <td><code>1</code> to <code>session_hours * 60</code>; ... or this long after its last request</td>
@@ -1499,7 +1523,7 @@ uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:55:45 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/settings.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

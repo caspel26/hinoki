@@ -36,7 +36,7 @@ uv run hinoki migrations apply
 | Data | `hinoki migrations plan\|status\|apply\|sql` | Plan and apply migrations for every registered app. | [below](https://hinoki.caspel.dev/dev/cli.md#migrations) |
 | | `hinoki migrations adopt` | Record an existing database as an app's baseline migration; read-only on the database. | [below](https://hinoki.caspel.dev/dev/cli.md#migrations) |
 | | `hinoki db introspect` | Print models for the tables of an existing database; read-only. | [below](https://hinoki.caspel.dev/dev/cli.md#db) |
-| | `hinoki admin create-superuser\|set-password` | Manage admin users from the terminal. | [below](https://hinoki.caspel.dev/dev/cli.md#admin) |
+| | `hinoki admin create-superuser\|set-password\|mfa-reencrypt\|mfa-reset` | Manage admin users and their second factor from the terminal. | [below](https://hinoki.caspel.dev/dev/cli.md#admin) |
 | Integrate | `hinoki import openapi SPEC` | Generate a route package from an OpenAPI JSON document; handlers raise `NotImplementedError`. | [Import an OpenAPI document](https://hinoki.caspel.dev/dev/import-openapi.md) |
 | | `hinoki parity run\|init` | Send one request catalogue to two servers and compare status, headers and body; write a starter catalogue from OpenAPI. | [Compare two servers](https://hinoki.caspel.dev/dev/parity.md) |
 | | `hinoki diff-contract REF CAND` | Compare two OpenAPI documents (file, URL or `module:app`) and optionally live GET answers; exit 1 on unapproved differences. | [Diff two contracts](https://hinoki.caspel.dev/dev/diff-contract.md) |
@@ -145,7 +145,11 @@ The admin's own users are managed from the admin itself, except the first one:
 ```sh
 uv run hinoki admin create-superuser ada            # asks for the password twice, no echo
 printf '%s\n' "$ADA_PASSWORD" | uv run hinoki admin set-password ada --password-stdin
+uv run hinoki admin mfa-reencrypt                   # move every TOTP secret to the newest key
+uv run hinoki admin mfa-reset ada                   # turn off ada's second factor, end her sessions
 ```
+
+`mfa-reencrypt` and `mfa-reset` take no password and read `admin.mfa_keys` from the project application's settings (see [two-factor authentication](https://hinoki.caspel.dev/dev/admin.md#two-factor)); both are safe to run again.
 
 A password is read from a terminal prompt or, with `--password-stdin`, from one line of standard input; it is never taken from the command line, where other users of the machine could read it, and it is never printed. Without a terminal and without the flag the command stops; with the flag on a terminal it still prompts without echo, and a line longer than a password can be is refused unread. Ctrl-C or Ctrl-D at the prompt exits with status `2`, and a refused connection is reported as such, naming the masked database and its source (status `1`), not as missing tables. The database is chosen as for `hinoki migrations`: `--database`, `HINOKI_DATABASE_URL`, the project application's installed `DatabaseModule` or `database` setting, then the project's local SQLite; the command prints it on standard error as `database: … (from …)`, and stops with status `2` when the project's application or database cannot be resolved. The user tables must exist: register and apply them first (`hinoki app add admin ...`, `hinoki migrations apply admin`, see [create the admin's tables](https://hinoki.caspel.dev/dev/admin.md#create-the-admins-tables) and [who may sign in](https://hinoki.caspel.dev/dev/admin.md#who-may-sign-in)); otherwise the command exits 1 and says so. Usernames are lower-cased; the shortest password is `admin.min_password_length` of the project application's `admin` settings (the default without a project). Exit status is `0` on success, `2` for a refused input (a taken name, a weak or mistyped password, an unknown user).
 

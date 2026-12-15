@@ -310,8 +310,8 @@
           <h1 id="admin-api">Admin API<a class="headerlink" href="#admin-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 11:25:57 UTC">December 14, 2026</span></span>
-            <span>30 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:55:45 UTC">December 14, 2026</span></span>
+            <span>34 min read</span>
           </p>
           
         </header>
@@ -5807,6 +5807,835 @@ failure refuses the attempt (503).</p>
     </div>
 
 </div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.users.mfa.AdminMfaService" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.users.mfa.AdminMfaService</span>
+
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">AdminMfaService</span><span class="p">(</span><span class="n">accounts</span><span class="p">:</span> <span class="n">AdminAccounts</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Enrolment, confirmation, challenge, recovery and revocation of one admin.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.accounts" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">accounts</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.accounts" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">accounts</span> <span class="o">=</span> <span class="n">accounts</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.limits" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">limits</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.limits" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">limits</span> <span class="o">=</span> <span class="n">MfaLimits</span><span class="p">(</span><span class="n">accounts</span><span class="o">.</span><span class="n">clock</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.cached" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cached</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.cached" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">cached</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">object</span><span class="p">,</span> <span class="n">KeyRing</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.ring" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">ring</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.ring" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">ring</span><span class="p">:</span> <span class="n">KeyRing</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The key ring of <code>admin.mfa_keys</code>; without one nothing is encrypted and
+nothing is accepted.</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.now" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">now</span>
+
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.now" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">now</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">datetime</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.current_step" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">current_step</span>
+
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.current_step" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">current_step</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.context" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">context</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.context" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">context</span><span class="p">(</span><span class="n">user_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>What a sealed secret is bound to: it decrypts only for its own user.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.digest" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">digest</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.digest" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">digest</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span> <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.enabled" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">enabled</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.enabled" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">enabled</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.remaining" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">remaining</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.remaining" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">remaining</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.check_password" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">check_password</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.check_password" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">check_password</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span> <span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.matching_step" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">matching_step</span>
+
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.matching_step" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">matching_step</span><span class="p">(</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span> <span class="n">row</span><span class="p">:</span> <span class="n">AdminMfa</span><span class="p">,</span> <span class="n">code</span><span class="p">:</span> <span class="nb">str</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The time step of a valid <code>code</code>; <code>MfaKeyError</code> when the secret cannot
+be decrypted (fails closed), <code>AdminUserError</code> for a wrong code.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.claim_step" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">claim_step</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.claim_step" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">claim_step</span><span class="p">(</span><span class="n">row</span><span class="p">:</span> <span class="n">AdminMfa</span><span class="p">,</span> <span class="n">step</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Accept <code>step</code> only if it is newer than every step accepted before.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.spend" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">spend</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.spend" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">spend</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span> <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Use a recovery code: one conditional update, so it succeeds once.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.erase" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">erase</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.erase" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">erase</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Delete the secret, the recovery codes and every session of the user.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.begin_enrollment" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">begin_enrollment</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.begin_enrollment" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">begin_enrollment</span><span class="p">(</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span> <span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Enrollment</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Start setup after a password re-check: a new pending secret (any older
+pending one is replaced) valid for <code>mfa_pending_minutes</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.confirm" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">confirm</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.confirm" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">confirm</span><span class="p">(</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">keep</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">pending</span><span class="p">:</span> <span class="n">AdminPendingSession</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">user_agent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Confirmed</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Activate the pending secret when <code>code</code> is valid, in one transaction:
+new recovery codes, every other session ended, and (for a sign-in that was
+waiting to enrol) the pending session replaced by a full one.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.activate" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">activate</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.activate" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">activate</span><span class="p">(</span><span class="n">row</span><span class="p">:</span> <span class="n">AdminMfa</span><span class="p">,</span> <span class="n">step</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">now</span><span class="p">:</span> <span class="n">datetime</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.after_password" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">after_password</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.after_password" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">after_password</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>What a correct password earns: <code>full</code>, <code>mfa</code> (a code is owed) or
+<code>enroll</code> (a second factor is required but not set up).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.promote" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">promote</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.promote" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">promote</span><span class="p">(</span>
+    <span class="n">pending</span><span class="p">:</span> <span class="n">AdminPendingSession</span><span class="p">,</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span>
+    <span class="n">user_agent</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Swap a pending session for a full one with a new token. The pending row
+is deleted by a conditional delete, so it can be promoted only once.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.complete_totp" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">complete_totp</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.complete_totp" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">complete_totp</span><span class="p">(</span>
+    <span class="n">pending</span><span class="p">:</span> <span class="n">AdminPendingSession</span><span class="p">,</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">user_agent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Finish a sign-in with a TOTP code; the new full session's token.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.complete_recovery" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">complete_recovery</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.complete_recovery" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">complete_recovery</span><span class="p">(</span>
+    <span class="n">pending</span><span class="p">:</span> <span class="n">AdminPendingSession</span><span class="p">,</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">user_agent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Finish a sign-in with a recovery code, which is spent.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.disable" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">disable</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.disable" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">disable</span><span class="p">(</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">,</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">recovery</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Turn the second factor off: password plus a TOTP or a recovery code.
+Secret, codes and every session of the user are erased.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.reset" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">reset</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.reset" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">reset</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="n">AdminUser</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>An operator's reset of a user who lost both the device and the codes.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.admin.users.mfa.AdminMfaService.reencrypt" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">reencrypt</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.admin.users.mfa.AdminMfaService.reencrypt" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">reencrypt</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Encrypt every stored secret with the active key; <code>(moved, current)</code>.
+A secret whose key is not in the ring raises <code>MfaKeyError</code> and nothing
+after it is touched. Safe to run again and from several hosts.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.mfakeys.KeyRing" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.mfakeys.KeyRing</span>
+
+
+<a href="#hinoki.mfakeys.KeyRing" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">KeyRing</span><span class="p">(</span><span class="n">keys</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]])</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>The first key encrypts, all of them decrypt.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.mfakeys.KeyRing.keys" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">keys</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.mfakeys.KeyRing.keys" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">keys</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">keys</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.mfakeys.KeyRing.active" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">active</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.mfakeys.KeyRing.active" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">active</span> <span class="o">=</span> <span class="n">ids</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mfakeys.KeyRing.parse" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">parse</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.mfakeys.KeyRing.parse" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">parse</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Secret</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Secret</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">KeyRing</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mfakeys.KeyRing.seal" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">seal</span>
+
+
+<a href="#hinoki.mfakeys.KeyRing.seal" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">seal</span><span class="p">(</span><span class="n">plaintext</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mfakeys.KeyRing.key_id_of" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">key_id_of</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+  </span>
+
+<a href="#hinoki.mfakeys.KeyRing.key_id_of" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">key_id_of</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.mfakeys.KeyRing.open" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">open</span>
+
+
+<a href="#hinoki.mfakeys.KeyRing.open" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">open</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
         
       </article>
 
@@ -5840,13 +6669,17 @@ failure refuses the attempt (503).</p>
             <ul><li><a href="#hinoki.admin.DetailPage.title">title</a></li><li><a href="#hinoki.admin.DetailPage.root">root</a></li><li><a href="#hinoki.admin.DetailPage.narrow">narrow</a></li><li><a href="#hinoki.admin.DetailPage.fields">fields</a></li><li><a href="#hinoki.admin.DetailPage.subtitle">subtitle</a></li><li><a href="#hinoki.admin.DetailPage.blocks">blocks</a></li><li><a href="#hinoki.admin.DetailPage.render">render</a></li></ul>
           </li><li><a href="#hinoki.admin.Stats">Stats</a></li><li><a href="#hinoki.admin.Form">Form</a></li><li><a href="#hinoki.admin.FormError">FormError</a></li><li><a href="#hinoki.admin.THEMES">THEMES</a></li><li><a href="#hinoki.admin.action">action</a></li><li><a href="#hinoki.admin.Tone">Tone</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow">LoginWindow</a>
             <ul><li><a href="#hinoki.admin.users.limits.LoginWindow.limit">limit</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.window">window</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.clock">clock</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.windows">windows</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.check">check</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.make_room">make_room</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.expire">expire</a></li></ul>
-          </li><li><a href="#hinoki.admin.users.limits.DatabaseLoginWindow">DatabaseLoginWindow</a></li></ul>
+          </li><li><a href="#hinoki.admin.users.limits.DatabaseLoginWindow">DatabaseLoginWindow</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService">AdminMfaService</a>
+            <ul><li><a href="#hinoki.admin.users.mfa.AdminMfaService.accounts">accounts</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.limits">limits</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.cached">cached</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.ring">ring</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.now">now</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.current_step">current_step</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.context">context</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.digest">digest</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.enabled">enabled</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.remaining">remaining</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.check_password">check_password</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.matching_step">matching_step</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.claim_step">claim_step</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.spend">spend</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.erase">erase</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.begin_enrollment">begin_enrollment</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.confirm">confirm</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.activate">activate</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.after_password">after_password</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.promote">promote</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.complete_totp">complete_totp</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.complete_recovery">complete_recovery</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.disable">disable</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.reset">reset</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.reencrypt">reencrypt</a></li></ul>
+          </li><li><a href="#hinoki.mfakeys.KeyRing">KeyRing</a>
+            <ul><li><a href="#hinoki.mfakeys.KeyRing.keys">keys</a></li><li><a href="#hinoki.mfakeys.KeyRing.active">active</a></li><li><a href="#hinoki.mfakeys.KeyRing.parse">parse</a></li><li><a href="#hinoki.mfakeys.KeyRing.seal">seal</a></li><li><a href="#hinoki.mfakeys.KeyRing.key_id_of">key_id_of</a></li><li><a href="#hinoki.mfakeys.KeyRing.open">open</a></li></ul>
+          </li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 11:25:57 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:55:45 UTC">December 14, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

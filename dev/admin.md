@@ -41,7 +41,7 @@ The [Blog example](https://github.com/caspel26/hinoki/blob/main/examples/blog/bl
 
 ## Create the admin's tables
 
-The admin keeps its users in five tables of your database (four active plus the legacy login-window table). Register them as an app, apply the migrations, then create the first user:
+The admin keeps its users in eight tables of your database (seven active plus the legacy login-window table). Register them as an app, apply the migrations, then create the first user:
 
 ```sh
 hinoki app add admin --models hinoki.admin.users.models --migrations hinoki.admin.users.migrations
@@ -55,7 +55,10 @@ hinoki admin create-superuser alice    # asks for the password twice
 | `hinoki_admin_sessions` | `0001-initial` | The SHA-256 of each session token, its user, expiry and last request |
 | `hinoki_admin_grants` | `0001-initial` | One row per user, model and action |
 | `hinoki_admin_login_windows` | `0002-login-windows` | Fixed-window counters of earlier versions; no policy reads it any more and it can stay empty |
-| `hinoki_admin_rate_limits` | `0003-rate-limits` | Buckets of `DatabaseLoginWindow`: a digest of the client and the route, and a counter state |
+| `hinoki_admin_rate_limits` | `0003-rate-limits` | Buckets of `DatabaseLoginWindow` and of the second-factor attempt limits: a digest of the client and the route, and a counter state |
+| `hinoki_admin_pending_sessions` | `0004-mfa` | The SHA-256 of the token of a sign-in that still owes a second factor, its user, kind and short expiry |
+| `hinoki_admin_mfa` | `0004-mfa` | One row per user: the encrypted TOTP secret, the id of the key that sealed it, `pending` or `active`, and the newest accepted time step |
+| `hinoki_admin_recovery_codes` | `0004-mfa` | One row per recovery code: a salted SHA-256 of the code and when it was used |
 
 Every other user is created from the admin's Users section. `hinoki admin set-password alice` resets a password from a shell; both commands are described in [`hinoki admin`](https://hinoki.caspel.dev/dev/cli.md#admin).
 
@@ -125,7 +128,90 @@ An image path must start with a single `/`: the admin's content security policy 
 * The session is a random token in the `hinoki_admin_session` cookie: `HttpOnly`, `SameSite=Lax`, scoped to the admin's path. The database stores only its SHA-256, so a copy of the table cannot be replayed.
 * Every form carries a signed CSRF token that must equal the `SameSite=Strict` `hinoki_csrf` cookie. On the sign-in form the token is signed for signing in; on every other form it is bound to the signed-in user. A form is also refused when the browser marks it as sent from another site (`Sec-Fetch-Site: cross-site` or `same-site`) or its `Origin` header names another host; a request without these headers relies on the token alone.
 * Cookies are `Secure` on HTTPS. Behind a TLS-terminating proxy, set `server.trusted_proxies` so the forwarded scheme is believed, or pass `Admin(secure_cookies=True)`: cookies are then always `Secure` and named `__Secure-hinoki_admin_session` and `__Secure-hinoki_csrf`, so a sibling site cannot plant them. Changing the option signs everyone out once.
-* A session ends after `admin.session_hours`, after `admin.idle_minutes` without a request, on sign-out, on a password change and when its user is deactivated. Reactivating a user never revives an old session.
+* A session ends after `admin.session_hours`, after `admin.idle_minutes` without a request, on sign-out, on a password change, when the second factor is turned on or off and when its user is deactivated. Reactivating a user never revives an old session.
+
+## Two-factor authentication {#two-factor}
+
+Users can protect their sign-in with a TOTP authenticator app (RFC 6238: HMAC-SHA1, 6 digits, 30-second steps, one step of clock drift either side) and ten single-use recovery codes. The factor belongs to the user's own account; `admin.mfa_required` makes it mandatory.
+
+### Minimal setup
+
+Keys are secrets, so they come from the environment or a `*_FILE` variable (a TOML file cannot hold a `Secret`); the other settings can live in the TOML file the settings class names.
+
+```sh
+python -c 'import secrets; print("k1:" + secrets.token_urlsafe(32))'   # prints one key, id k1
+export BLOG_ADMIN__MFA_KEYS="k1:..."                                  # paste the printed key
+hinoki migrations apply admin                                        # adds the 0004-mfa tables
+```
+
+```toml
+# settings.toml
+[admin]
+mfa_required = true          # nobody gets in on a password alone
+mfa_pending_minutes = 10     # a password-only sign-in, or a pending setup, lasts this long
+mfa_recent_minutes = 15      # turning the factor on or off needs a sign-in this recent
+```
+
+Start the app, sign in, and the admin sends you to `/admin/mfa` to set the factor up.
+
+Setup is explicit. Without `admin.mfa_keys` nobody can enrol and a user whose factor is on cannot finish a sign-in with a code (recovery codes still work); `admin.mfa_required = true` without keys is refused when the settings are read.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `admin.mfa_keys` | unset | The key ring: one `Secret` or a list shaped `<key id>:<32 random bytes, URL-safe base64>`. The first key encrypts, all of them decrypt |
+| `admin.mfa_required` | `false` | A correct password alone never opens the admin; a user without a factor is sent to set one up |
+| `admin.mfa_pending_minutes` | `10` | `1` to `60`; how long a sign-in may wait for its code and how long a pending setup lasts |
+| `admin.mfa_recent_minutes` | `15` | `1` to `60`; changing the factor needs a sign-in at most this old |
+
+### The flows
+
+* **Enrolment** (**Two-factor authentication** from the password page, or `/admin/mfa`): needs a session signed in within `mfa_recent_minutes` and the password again. It creates a pending secret that expires after `mfa_pending_minutes` and shows the key and the `otpauth://` URI **once**; there is no QR image. With `mfa_required`, a session older than `mfa_recent_minutes` that is sent to setup cannot enrol: the page offers **Sign out**, and signing in again goes straight to enrolment.
+* **Confirmation**: a valid code from the app activates the factor in one transaction, shows ten recovery codes **once**, and ends every other session of the user.
+* **Sign-in**: a correct password opens only a *pending* sign-in (a cookie that lives `mfa_pending_minutes`). It reaches the code challenge and sign-out, nothing else. A valid code, or a recovery code, swaps it for a full session with a new token.
+* **Recovery**: each recovery code works once. Two requests that race with the same code succeed once, on any worker.
+* **Revocation**: password plus a current code or a recovery code erases the secret and the codes and ends every session.
+* A code already accepted for a time step is refused again, so a code seen over a shoulder cannot be replayed.
+* If an operator must reset a user who lost both the device and the codes: `hinoki admin mfa-reset alice`.
+
+### Key rotation
+
+Secrets are encrypted with AES-256-GCM, bound to their user, and stored as `v1.<key id>.<data>`. The first key of `admin.mfa_keys` encrypts; every key decrypts. A secret whose key is not in the ring is never guessed at: the challenge answers `503` and no one is signed in by it (recovery codes do not need the key).
+
+To rotate without a lockout:
+
+```sh
+python -c 'import secrets; print("k2:" + secrets.token_urlsafe(32))'   # a new key with a new id
+export BLOG_ADMIN__MFA_KEYS="k2:...,k1:..."                          # 1. new key first, old key kept; deploy
+hinoki admin mfa-reencrypt                                           # 2. moves every secret to k2
+export BLOG_ADMIN__MFA_KEYS="k2:..."                                 # 3. drop k1; deploy
+```
+
+`mfa-reencrypt` prints how many secrets it moved. Re-running it is safe from any host, and nothing needs to stop while it runs. Do step 3 only after step 2 has finished.
+
+### Recovery walkthrough
+
+1. **A user loses the phone but kept the recovery codes.** They sign in with the password, follow **Use a recovery code** on the challenge page and enter one (case, spaces and dashes do not matter). It works once. They then open `/admin/mfa`, revoke the factor with the password and a recovery code, and enrol the new device, which issues ten new recovery codes.
+2. **A user lost both the device and the codes.** An operator with shell access runs:
+
+    ```sh
+    hinoki admin mfa-reset alice     # turns alice's factor off and ends her sessions
+    ```
+
+    Alice signs in with her password. With `admin.mfa_required` she is sent straight to enrolment; otherwise she can enrol again from `/admin/mfa`.
+3. **A key left the ring too early.** Put it back in `admin.mfa_keys` and run `mfa-reencrypt`; if it is gone for good, `mfa-reset` the affected users.
+
+### Attempt limits
+
+Five attempts per user and scope (challenge, enrolment confirmation, recovery, revoke), then one more each minute, counted in the shared `hinoki_admin_rate_limits` table so every worker agrees, per user rather than per address. When the table cannot be read or written the attempt is refused (`503`), never allowed. A wrong attempt costs budget, so someone who knows a user's password can lock that user's second factor for a few minutes; that is accepted in exchange for bounding guesses.
+
+### Production checklist
+
+* Serve the admin over HTTPS with secure cookies (`Admin(secure_cookies=True)`), and set `server.trusted_proxies` so the forwarded scheme and client address are believed only from your proxy.
+* Use one shared database for every worker and host; all second-factor state lives there, none in a process.
+* Keep clocks synchronised (NTP). TOTP accepts about 30 seconds of drift either way.
+* Keep `admin.mfa_keys` in a secret manager (`*_FILE`), separate from `admin.secret` and from database backups, with the old key until `mfa-reencrypt` has run.
+* Before exposing the admin directly to the internet: `admin.mfa_required = true`, HTTPS, allowed hosts, a proxy or firewall limiting who reaches `/admin`, and monitoring of the `503` and `429` answers.
+* A custom route, page or action of the admin only ever sees full sessions: a pending sign-in is a separate record that `AdminSessionAuth` does not read, so extra routes cannot accept it.
 
 ## Manage users
 

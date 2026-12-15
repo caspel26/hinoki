@@ -73,3 +73,7 @@
 - `hinoki.admin.users.limits.LoginWindow(limit: 'int' = 10, window: 'int' = 60, clock: 'Callable[[], float]' = monotonic) -> 'None'`: At most ``limit`` attempts per ``window`` seconds from one address. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.users.limits.LoginWindow)
 
 - `hinoki.admin.users.limits.DatabaseLoginWindow(limit: 'int' = 10, window: 'int' = 60, clock: 'Callable[[], datetime]' = utc_now, timeout: 'float' = 0.5) -> 'None'`: At most ``limit`` attempts per ``window`` seconds from one address on one route, counted by the shared ``RateLimit`` in the ``hinoki_admin_rate_limits``…. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.users.limits.DatabaseLoginWindow)
+
+- `hinoki.admin.users.mfa.AdminMfaService(accounts: 'AdminAccounts') -> 'None'`: Enrolment, confirmation, challenge, recovery and revocation of one admin. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.users.mfa.AdminMfaService)
+
+- `hinoki.mfakeys.KeyRing(keys: 'Sequence[tuple[str, bytes]]') -> 'None'`: The first key encrypts, all of them decrypt. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.mfakeys.KeyRing)
