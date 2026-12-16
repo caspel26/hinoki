@@ -55,4 +55,4 @@ Schemas also support aliases, computed fields and tagged unions; see
 - Output schemas can be derived from a model, minus what must stay private.
 - Ownership comes from the caller, never from the request body.
 
-Next: [3. Endpoints](4-endpoints.md).
+Next: [3. Endpoints](3-endpoints.md).
