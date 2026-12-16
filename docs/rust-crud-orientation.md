@@ -9,7 +9,7 @@ Hinoki 0.0.1 uses Kiso and tokio-postgres; Django Bolt 0.13.0 uses Django 6.1.3 
 Scenarios: list page sizes 20 and 100, detail, create and PATCH update. Each sample has 10 s warm-up, then 20 s measured with 64 concurrent connections. Server CPUs: 0-3; load generator CPUs: 6-7; response compression disabled.
 Each sample's one-minute host load is checked before its server starts and must be at most 1.0. Across the samples, scenario start loads ranged from 0.81 to 1.00. SQL calls are read from `pg_stat_statements` after each timed request window; the table reports the median calls per successful HTTP request.
 
-| Scenario | Hinoki median req/s (range, CV) | Django Bolt median req/s (range, CV) | Paired median ratio | SQL calls/request (Hinoki / Bolt) | Median p50 ms (Hinoki / Bolt) | Median p99 ms (Hinoki / Bolt) |
+| Scenario | Hinoki median req/s (range, CV) | Django Bolt median req/s (range, CV) | Paired median ratio (Hinoki / Bolt) | SQL calls/request (Hinoki / Bolt) | Median p50 ms (Hinoki / Bolt) | Median p99 ms (Hinoki / Bolt) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | list_20 | 4444.4 (4340.9-4492.7, 1.3%) | 2342.2 (2289.1-2347.0, 1.0%) | 1.90x | 2.00 / 2.00 | 13.62 / 27.18 | 34.91 / 43.04 |
 | list_100 | 3860.4 (3843.6-5415.4, 19.1%) | 2151.1 (1864.7-2160.4, 7.8%) | 2.06x | 2.00 / 2.00 | 14.51 / 28.58 | 35.67 / 58.00 |

@@ -9,7 +9,7 @@ related:
 
 Creating a task and completing one both leave a line in the member's activity
 feed, but `tasks` does not know the feed exists. It announces: generated create
-emits `Created[Task]`, and `complete_task` ([chapter 4](3-operations.md)) emits
+emits `Created[Task]`, and `complete_task` ([chapter 4](4-operations.md)) emits
 `Updated[Task]` itself because `aupdate_where` emits no model event. The
 `activity` app listens:
 
@@ -41,7 +41,7 @@ async def task_updated(event: events.Updated[Task]) -> None:
 `in_transaction` runs the handler inside the transaction of the change, so the
 task and its activity line commit together or not at all. The handlers are
 registered by the `events` entry of the `activity` app in `hinoki.toml`
-([chapter 7](6-run.md)), and one command lists them:
+([chapter 7](7-run.md)), and one command lists them:
 
 ```sh
 uv run hinoki events
@@ -56,7 +56,7 @@ declared in hinoki.toml: activity -> tracker.apps.activity.events:handlers
 ```
 
 The dependency points from `activity` to `tasks` only, which is also why
-`activity` lists `requires = ["tasks", "members"]`. [Chapter 6](5-rules.md)
+`activity` lists `requires = ["tasks", "members"]`. [Chapter 6](6-rules.md)
 makes the other direction a failing check. See [events](../events.md) for
 `after_commit` handlers and the limits.
 
@@ -67,4 +67,4 @@ makes the other direction a failing check. See [events](../events.md) for
 - `in_transaction` keeps the main write and its audit trail atomic.
 - `hinoki events` inspects the handlers declared in `hinoki.toml`.
 
-Next: [6. Rules](5-rules.md).
+Next: [6. Rules](6-rules.md).

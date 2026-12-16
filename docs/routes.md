@@ -3,7 +3,7 @@ status: implemented
 related:
   - function-endpoints.md
   - class-endpoints.md
-  - tutorial/8-projects.md
+  - tutorial/9-projects.md
   - cli.md
 ---
 

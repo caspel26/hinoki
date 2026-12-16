@@ -201,7 +201,7 @@ Pass `returning=False` on `abulk_create` and `QuerySet.aupdate` when you do not 
 
 Never return an unbounded table scan; enforce `Actions.require_pagination` in your project rules.
 
-* **`PageNumberPagination()`** when clients need page numbers and a `total` count. On read-only endpoints (`atomic=False`) backed by PostgreSQL or MySQL with `database.max_size >= 2`, pass `concurrent=True` to run the `COUNT(*)` and page-row queries in parallel (inside a transaction or on SQLite, Hinoki automatically runs them sequentially).
+* **`PageNumberPagination()`** when clients need page numbers and a `total` count. On read-only endpoints (`atomic=False`) backed by PostgreSQL or MySQL with `database.max_size >= 2`, pass `concurrent=True` to `apaginate` or `apaginate_as` to run the `COUNT(*)` and page-row queries in parallel (inside a transaction or on SQLite, Hinoki automatically runs them sequentially).
 * **`CursorPagination()`** for deep or rapidly growing feeds where constant-time pages matter and `total` is unnecessary. Set a 32+ byte `pagination.cursor_secret` via the environment or `*_FILE`, index the sort columns in sort order, and never order by a sensitive column (cursors are HMAC-signed, not encrypted). See [pagination](pagination.md).
 
 ## 5. Performance and Rust fast paths

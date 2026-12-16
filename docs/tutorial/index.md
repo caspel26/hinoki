@@ -17,13 +17,13 @@ to your own project.
 | --- | --- | --- |
 | [1. Models](1-models.md) | tables, a foreign key, an index, a default order | models and migrations |
 | [2. Schemas](2-schemas.md) | what clients send and receive | strict validation, derived schemas |
-| [3. Endpoints](4-endpoints.md) | the HTTP layer and explicit app mounts | access, generated CRUD with filters, transactions, declared errors |
-| [4. Implement a business rule](3-operations.md) | `complete_task(...)` and `delete_task(...)` | why domain rules live in `operations.py` with ownership in SQL |
-| [5. Events between apps](events.md) | `Created[Task]`, `Updated[Task]` and `activity` | decoupled `in_transaction` handlers and `hinoki events` |
-| [6. Rules](5-rules.md) | checks that keep the layers apart | `hinoki check` |
-| [7. Run and test it](6-run.md) | the manifest, settings, a server, tests | `hinoki dev`, the test client |
-| [8. Validate input](7-validation.md) | normalizers and checks | field and cross-field errors |
-| [9. Projects and apps](8-projects.md) | an app in your own project | `hinoki app create`, planned migrations |
+| [3. Endpoints](3-endpoints.md) | the HTTP layer and explicit app mounts | access, generated CRUD with filters, transactions, declared errors |
+| [4. Implement a business rule](4-operations.md) | `complete_task(...)` and `delete_task(...)` | why domain rules live in `operations.py` with ownership in SQL |
+| [5. Events between apps](5-events.md) | `Created[Task]`, `Updated[Task]` and `activity` | decoupled `in_transaction` handlers and `hinoki events` |
+| [6. Rules](6-rules.md) | checks that keep the layers apart | `hinoki check` |
+| [7. Run and test it](7-run.md) | the manifest, settings, a server, tests | `hinoki dev`, the test client |
+| [8. Validate input](8-validation.md) | normalizers and checks | field and cross-field errors |
+| [9. Projects and apps](9-projects.md) | an app in your own project | `hinoki app create`, planned migrations |
 
 Chapters 1–7 cover the Tracker. Chapter 8 uses standalone examples, and
 chapter 9 continues the project from the [Quick start](../quick-start.md).
@@ -87,7 +87,7 @@ models.py       tables and relations
 ```
 
 `activity` reacts to what `tasks` announces, and `tasks` never imports it
-([chapter 3](3-operations.md) and [chapter 5](5-rules.md)).
+([chapter 3](4-operations.md) and [chapter 5](6-rules.md)).
 
 ## Before you start
 
