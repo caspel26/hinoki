@@ -7,7 +7,7 @@ related:
 
 # 4. Implement a business rule
 
-Generated CRUD ([chapter 3](4-endpoints.md)) already handles listing, retrieving,
+Generated CRUD ([chapter 3](3-endpoints.md)) already handles listing, retrieving,
 creating and deleting rows. When an action encodes a domain rule — such as
 marking an open task done or refusing to delete a completed one — put that rule
 in `operations.py` instead of writing SQL or state checks directly inside the
@@ -18,7 +18,7 @@ HTTP handler:
   or an admin hook can call the same rule.
 - **Layer isolation**: `api.py` stays responsible only for HTTP shapes, status
   codes, `Access` policies and `atomic=True` transaction boundaries, while
-  [chapter 6](5-rules.md) enforces that `operations.py` never imports HTTP types.
+  [chapter 6](6-rules.md) enforces that `operations.py` never imports HTTP types.
 - **Single-statement ownership**: writes include the owner in the `WHERE` clause
   so there is no race between reading a row, checking ownership and updating it.
 
@@ -98,4 +98,4 @@ class DoneTasksAreKept(errors.Conflict):
 - Ownership is part of the `WHERE` clause, not a separate check.
 - Errors are classes with a status and a stable code.
 
-Next: [5. Events between apps](events.md).
+Next: [5. Events between apps](5-events.md).

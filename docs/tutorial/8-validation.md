@@ -157,4 +157,4 @@ See [field constraints and validators](../models.md#model-field-constraints-and-
 - Unknown keys are an error unless a `Schema` opts out.
 - Model constraints guard writes that bypass HTTP.
 
-Next: [9. Projects and apps](8-projects.md).
+Next: [9. Projects and apps](9-projects.md).

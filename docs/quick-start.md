@@ -1,7 +1,7 @@
 ---
 status: implemented
 related:
-  - tutorial/8-projects.md
+  - tutorial/9-projects.md
   - cli.md
   - serving.md
 ---
@@ -223,7 +223,7 @@ Endpoints inside the app declare paths relative to the `/entries` prefix.
 App names are lower-case letters and digits with single underscores between words
 (for example `api_v1`), starting with a letter. Define the
 app's models in `notes/apps/entries/models.py`, then
-`uv run hinoki migrations plan entries`; [9. Projects and apps](tutorial/8-projects.md)
+`uv run hinoki migrations plan entries`; [9. Projects and apps](tutorial/9-projects.md)
 walks through it.
 
 ### Add another app
@@ -237,7 +237,7 @@ uv run hinoki app create billing
 ## Next
 
 - [Tutorial](tutorial/index.md): build an API layer by layer.
-- [9. Projects and apps](tutorial/8-projects.md): add an app with its own
+- [9. Projects and apps](tutorial/9-projects.md): add an app with its own
   models and migrations to this project.
 - [Notes example](https://github.com/caspel26/hinoki/tree/main/examples/notes):
   a separate, complete project with a model, schemas and generated CRUD routes.
