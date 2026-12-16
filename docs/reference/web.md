@@ -92,6 +92,16 @@ The types are available from `hinoki.http`, from `hinoki`, or from their modules
 
 ::: hinoki.http.response.set_cookie
 
+::: hinoki.http.HTML
+
+::: hinoki.http.Redirect
+
+::: hinoki.http.Answer
+
+::: hinoki.http.ResponseSpec
+
+::: hinoki.http.Deferred
+
 ::: hinoki.http.Stream
     options:
       show_if_no_docstring: true

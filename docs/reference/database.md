@@ -64,6 +64,8 @@ operations may need backend-specific SQL.
 
 ::: hinoki.db.AtomicScope
 
+::: hinoki.db.NoTransaction
+
 ::: hinoki.db.DatabaseModule
     options:
       show_if_no_docstring: true

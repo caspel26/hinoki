@@ -14,6 +14,24 @@ description: API reference for the optional admin.
 
 ::: hinoki.admin.BulkAction
 
+::: hinoki.admin.Choices
+
+::: hinoki.admin.Inline
+
+::: hinoki.admin.ActionForm
+
+::: hinoki.admin.ActionOutcome
+
+::: hinoki.admin.RowIssue
+
+::: hinoki.admin.StreamDownload
+
+::: hinoki.admin.spreadsheet_text
+
+::: hinoki.admin.HistorySource
+    options:
+      show_if_no_docstring: true
+
 ::: hinoki.admin.Theme
 
 ::: hinoki.admin.Avatar
