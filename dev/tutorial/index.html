@@ -226,31 +226,31 @@
               
             
               
-                <li><a class="side__link" href="4-endpoints/"><span>3. Endpoints</span></a></li>
+                <li><a class="side__link" href="3-endpoints/"><span>3. Endpoints</span></a></li>
               
             
               
-                <li><a class="side__link" href="3-operations/"><span>4. Implement a business rule</span></a></li>
+                <li><a class="side__link" href="4-operations/"><span>4. Implement a business rule</span></a></li>
               
             
               
-                <li><a class="side__link" href="events/"><span>5. Events between apps</span></a></li>
+                <li><a class="side__link" href="5-events/"><span>5. Events between apps</span></a></li>
               
             
               
-                <li><a class="side__link" href="5-rules/"><span>6. Rules</span></a></li>
+                <li><a class="side__link" href="6-rules/"><span>6. Rules</span></a></li>
               
             
               
-                <li><a class="side__link" href="6-run/"><span>7. Run and test it</span></a></li>
+                <li><a class="side__link" href="7-run/"><span>7. Run and test it</span></a></li>
               
             
               
-                <li><a class="side__link" href="7-validation/"><span>8. Validate input</span></a></li>
+                <li><a class="side__link" href="8-validation/"><span>8. Validate input</span></a></li>
               
             
               
-                <li><a class="side__link" href="8-projects/"><span>9. Projects and apps</span></a></li>
+                <li><a class="side__link" href="9-projects/"><span>9. Projects and apps</span></a></li>
               
             
             </ul>
@@ -266,7 +266,7 @@
           <h1 id="tutorial">Tutorial<a class="headerlink" href="#tutorial" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:21:46 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:20:08 UTC">December 16, 2026</span></span>
             <span>2 min read</span>
           </p>
           
@@ -297,37 +297,37 @@ to your own project.</p>
 <td>strict validation, derived schemas</td>
 </tr>
 <tr>
-<td><a href="4-endpoints/">3. Endpoints</a></td>
+<td><a href="3-endpoints/">3. Endpoints</a></td>
 <td>the HTTP layer and explicit app mounts</td>
 <td>access, generated CRUD with filters, transactions, declared errors</td>
 </tr>
 <tr>
-<td><a href="3-operations/">4. Implement a business rule</a></td>
+<td><a href="4-operations/">4. Implement a business rule</a></td>
 <td><code>complete_task(...)</code> and <code>delete_task(...)</code></td>
 <td>why domain rules live in <code>operations.py</code> with ownership in SQL</td>
 </tr>
 <tr>
-<td><a href="events/">5. Events between apps</a></td>
+<td><a href="5-events/">5. Events between apps</a></td>
 <td><code>Created[Task]</code>, <code>Updated[Task]</code> and <code>activity</code></td>
 <td>decoupled <code>in_transaction</code> handlers and <code>hinoki events</code></td>
 </tr>
 <tr>
-<td><a href="5-rules/">6. Rules</a></td>
+<td><a href="6-rules/">6. Rules</a></td>
 <td>checks that keep the layers apart</td>
 <td><code>hinoki check</code></td>
 </tr>
 <tr>
-<td><a href="6-run/">7. Run and test it</a></td>
+<td><a href="7-run/">7. Run and test it</a></td>
 <td>the manifest, settings, a server, tests</td>
 <td><code>hinoki dev</code>, the test client</td>
 </tr>
 <tr>
-<td><a href="7-validation/">8. Validate input</a></td>
+<td><a href="8-validation/">8. Validate input</a></td>
 <td>normalizers and checks</td>
 <td>field and cross-field errors</td>
 </tr>
 <tr>
-<td><a href="8-projects/">9. Projects and apps</a></td>
+<td><a href="9-projects/">9. Projects and apps</a></td>
 <td>an app in your own project</td>
 <td><code>hinoki app create</code>, planned migrations</td>
 </tr>
@@ -384,7 +384,7 @@ operations.py   business rules: plain async functions, no HTTP types
 models.py       tables and relations
 </code></pre></div>
 <p><code>activity</code> reacts to what <code>tasks</code> announces, and <code>tasks</code> never imports it
-(<a href="3-operations/">chapter 3</a> and <a href="5-rules/">chapter 5</a>).</p>
+(<a href="4-operations/">chapter 3</a> and <a href="6-rules/">chapter 5</a>).</p>
 <h2 id="before-you-start">Before you start<a class="headerlink" href="#before-you-start" title="Permanent link">&para;</a></h2>
 <p><a href="../getting-started/">Install Hinoki</a>. Chapters 1–7 run in the Tracker's own
 directory of the checkout, which is a complete project with its own
@@ -423,7 +423,7 @@ repository ignores.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:21:46 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:20:08 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/index.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

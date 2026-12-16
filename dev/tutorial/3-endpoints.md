@@ -227,7 +227,7 @@ cookies or the raw body. File uploads are covered in
 Nothing in `main.py` lists these routes. `hinoki.toml` points each app at its
 `routes` list and gives it the prefix (`/tasks`, `/members`, `/activity`, by
 default `/<app name>`), which is why `path=""` above repeats nothing
-([chapter 6](https://hinoki.caspel.dev/dev/tutorial/6-run.md)).
+([chapter 6](https://hinoki.caspel.dev/dev/tutorial/7-run.md)).
 
 ## Recap
 
@@ -236,4 +236,4 @@ default `/<app name>`), which is why `path=""` above repeats nothing
 - Handlers call operations and convert rows with `from_model`.
 - Every error an action raises is declared.
 
-Next: [4. Implement a business rule](https://hinoki.caspel.dev/dev/tutorial/3-operations.md). In the guides: [function-based APIs](https://hinoki.caspel.dev/dev/function-endpoints.md) and [class-based APIs](https://hinoki.caspel.dev/dev/class-endpoints.md).
+Next: [4. Implement a business rule](https://hinoki.caspel.dev/dev/tutorial/4-operations.md). In the guides: [function-based APIs](https://hinoki.caspel.dev/dev/function-endpoints.md) and [class-based APIs](https://hinoki.caspel.dev/dev/class-endpoints.md).

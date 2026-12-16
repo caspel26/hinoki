@@ -226,31 +226,31 @@
               
             
               
-                <li><a class="side__link" href="../4-endpoints/"><span>3. Endpoints</span></a></li>
+                <li><a class="side__link" href="../3-endpoints/"><span>3. Endpoints</span></a></li>
               
             
               
-                <li><a class="side__link" href="../3-operations/"><span>4. Implement a business rule</span></a></li>
+                <li><a class="side__link" href="../4-operations/"><span>4. Implement a business rule</span></a></li>
               
             
               
-                <li><a class="side__link" href="../events/"><span>5. Events between apps</span></a></li>
+                <li><a class="side__link" href="../5-events/"><span>5. Events between apps</span></a></li>
               
             
               
-                <li><a class="side__link" href="../5-rules/"><span>6. Rules</span></a></li>
+                <li><a class="side__link" href="../6-rules/"><span>6. Rules</span></a></li>
               
             
               
-                <li><a class="side__link" href="../6-run/"><span>7. Run and test it</span></a></li>
+                <li><a class="side__link" href="../7-run/"><span>7. Run and test it</span></a></li>
               
             
               
-                <li><a class="side__link" href="../7-validation/"><span>8. Validate input</span></a></li>
+                <li><a class="side__link" href="../8-validation/"><span>8. Validate input</span></a></li>
               
             
               
-                <li><a class="side__link" href="../8-projects/"><span>9. Projects and apps</span></a></li>
+                <li><a class="side__link" href="../9-projects/"><span>9. Projects and apps</span></a></li>
               
             
             </ul>
@@ -266,7 +266,7 @@
           <h1 id="1-models">1. Models<a class="headerlink" href="#1-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:20:08 UTC">December 16, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -325,11 +325,11 @@ app owns the table of people:</p>
   when a query asks for it. Because <code>tasks</code> imports <code>Member</code>, its entry in
   <code>hinoki.toml</code> says <code>requires = ["members"]</code>.</li>
 <li><code>@db.table(...)</code> pins the table name, because a Tracker rule requires it
-  (<a href="../5-rules/">chapter 5</a>). Without it, Hinoki derives <code>&lt;app&gt;_&lt;models&gt;</code>, as
-  <a href="../8-projects/">chapter 8</a> shows.</li>
+  (<a href="../6-rules/">chapter 5</a>). Without it, Hinoki derives <code>&lt;app&gt;_&lt;models&gt;</code>, as
+  <a href="../9-projects/">chapter 8</a> shows.</li>
 </ul>
 <p>The third app, <code>activity</code>, has an <code>Activity</code> model of the same kind: a line per
-task change. <a href="../3-operations/">Chapter 3</a> shows how it gets written.</p>
+task change. <a href="../4-operations/">Chapter 3</a> shows how it gets written.</p>
 <h2 id="apply-the-migrations">Apply the migrations<a class="headerlink" href="#apply-the-migrations" title="Permanent link">&para;</a></h2>
 <p>A migration is a SQL file generated from the models and checked in beside them.
 Each app has its own <code>migrations/</code> directory. Tasks ships one:</p>
@@ -405,7 +405,7 @@ migration of that app. Review its SQL, then apply it.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:20:08 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/1-models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

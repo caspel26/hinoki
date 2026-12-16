@@ -59,11 +59,11 @@ class Task(Model, label="Task", plural="Tasks"):
   when a query asks for it. Because `tasks` imports `Member`, its entry in
   `hinoki.toml` says `requires = ["members"]`.
 - `@db.table(...)` pins the table name, because a Tracker rule requires it
-  ([chapter 5](https://hinoki.caspel.dev/dev/tutorial/5-rules.md)). Without it, Hinoki derives `<app>_<models>`, as
-  [chapter 8](https://hinoki.caspel.dev/dev/tutorial/8-projects.md) shows.
+  ([chapter 5](https://hinoki.caspel.dev/dev/tutorial/6-rules.md)). Without it, Hinoki derives `<app>_<models>`, as
+  [chapter 8](https://hinoki.caspel.dev/dev/tutorial/9-projects.md) shows.
 
 The third app, `activity`, has an `Activity` model of the same kind: a line per
-task change. [Chapter 3](https://hinoki.caspel.dev/dev/tutorial/3-operations.md) shows how it gets written.
+task change. [Chapter 3](https://hinoki.caspel.dev/dev/tutorial/4-operations.md) shows how it gets written.
 
 ## Apply the migrations
 

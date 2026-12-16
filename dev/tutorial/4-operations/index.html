@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>5. Events between apps · Hinoki</title>
+  <title>4. Implement a business rule · Hinoki</title>
   <meta name="description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
   <meta name="theme-color" content="#0d0d10" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
@@ -12,7 +12,7 @@
   <link rel="manifest" href="../../static/site.webmanifest">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Hinoki">
-  <meta property="og:title" content="5. Events between apps · Hinoki">
+  <meta property="og:title" content="4. Implement a business rule · Hinoki">
   <meta property="og:description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
   <meta property="og:image" content="https://hinoki.caspel.dev/dev/static/og.png">
   <meta property="og:image:type" content="image/png">
@@ -21,8 +21,8 @@
   <meta property="og:image:alt" content="Hinoki logo, the tagline “Typed Python APIs. Architecture rules you can run.” and a hinoki check violation with its fix.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://hinoki.caspel.dev/dev/static/og.png">
-  <link rel="canonical" href="https://hinoki.caspel.dev/dev/tutorial/events/">
-  <meta property="og:url" content="https://hinoki.caspel.dev/dev/tutorial/events/">
+  <link rel="canonical" href="https://hinoki.caspel.dev/dev/tutorial/4-operations/">
+  <meta property="og:url" content="https://hinoki.caspel.dev/dev/tutorial/4-operations/">
   <script>
     (function () {
       var t = null;
@@ -226,31 +226,31 @@
               
             
               
-                <li><a class="side__link" href="../4-endpoints/"><span>3. Endpoints</span></a></li>
+                <li><a class="side__link" href="../3-endpoints/"><span>3. Endpoints</span></a></li>
               
             
               
-                <li><a class="side__link" href="../3-operations/"><span>4. Implement a business rule</span></a></li>
+                <li><a class="side__link is-active" href="./" aria-current="page"><span>4. Implement a business rule</span></a></li>
               
             
               
-                <li><a class="side__link is-active" href="./" aria-current="page"><span>5. Events between apps</span></a></li>
+                <li><a class="side__link" href="../5-events/"><span>5. Events between apps</span></a></li>
               
             
               
-                <li><a class="side__link" href="../5-rules/"><span>6. Rules</span></a></li>
+                <li><a class="side__link" href="../6-rules/"><span>6. Rules</span></a></li>
               
             
               
-                <li><a class="side__link" href="../6-run/"><span>7. Run and test it</span></a></li>
+                <li><a class="side__link" href="../7-run/"><span>7. Run and test it</span></a></li>
               
             
               
-                <li><a class="side__link" href="../7-validation/"><span>8. Validate input</span></a></li>
+                <li><a class="side__link" href="../8-validation/"><span>8. Validate input</span></a></li>
               
             
               
-                <li><a class="side__link" href="../8-projects/"><span>9. Projects and apps</span></a></li>
+                <li><a class="side__link" href="../9-projects/"><span>9. Projects and apps</span></a></li>
               
             
             </ul>
@@ -263,78 +263,108 @@
       <article class="prose">
         <header class="page-head">
           <p class="kicker" data-search-exclude><span class="i-tile"><span class="i i--graduation-cap i--m" aria-hidden="true"></span></span><span>Tutorial</span></p>
-          <h1 id="5-events-between-apps">5. Events between apps<a class="headerlink" href="#5-events-between-apps" title="Permanent link">&para;</a></h1>
+          <h1 id="4-implement-a-business-rule">4. Implement a business rule<a class="headerlink" href="#4-implement-a-business-rule" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>1 min read</span>
+            <span>2 min read</span>
           </p>
           
         </header>
         
-<p>Creating a task and completing one both leave a line in the member's activity
-feed, but <code>tasks</code> does not know the feed exists. It announces: generated create
-emits <code>Created[Task]</code>, and <code>complete_task</code> (<a href="../3-operations/">chapter 4</a>) emits
-<code>Updated[Task]</code> itself because <code>aupdate_where</code> emits no model event. The
-<code>activity</code> app listens:</p>
-<!-- doctest: skip reason="imports tracker, a module of the reader's own project or an optional dependency" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/activity/events.py</span>
+<p>Generated CRUD (<a href="../3-endpoints/">chapter 3</a>) already handles listing, retrieving,
+creating and deleting rows. When an action encodes a domain rule — such as
+marking an open task done or refusing to delete a completed one — put that rule
+in <code>operations.py</code> instead of writing SQL or state checks directly inside the
+HTTP handler:</p>
+<ul>
+<li><strong>Reuse across entry points</strong>: plain <code>async def</code> functions take <code>owner_id</code> and
+  plain values, never a <code>Request</code>, so an endpoint, a management command, a test
+  or an admin hook can call the same rule.</li>
+<li><strong>Layer isolation</strong>: <code>api.py</code> stays responsible only for HTTP shapes, status
+  codes, <code>Access</code> policies and <code>atomic=True</code> transaction boundaries, while
+  <a href="../6-rules/">chapter 6</a> enforces that <code>operations.py</code> never imports HTTP types.</li>
+<li><strong>Single-statement ownership</strong>: writes include the owner in the <code>WHERE</code> clause
+  so there is no race between reading a row, checking ownership and updating it.</li>
+</ul>
+<p>It starts with one scoped query that every action reuses:</p>
+<!-- doctest: skip reason="relative import inside the reader's project package" -->
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/tasks/operations.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
+
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">events</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">tracker.apps.tasks.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Task</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.events</span><span class="w"> </span><span class="kn">import</span> <span class="n">Updated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuerySet</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">utc_now</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Activity</span>
-
-<span class="n">handlers</span> <span class="o">=</span> <span class="n">events</span><span class="o">.</span><span class="n">Handlers</span><span class="p">(</span><span class="s2">"activity"</span><span class="p">)</span>
-
-
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">record</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">Task</span><span class="p">,</span> <span class="n">kind</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-    <span class="k">await</span> <span class="n">Activity</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">member_id</span><span class="o">=</span><span class="n">task</span><span class="o">.</span><span class="n">owner_id</span><span class="p">,</span> <span class="n">task_id</span><span class="o">=</span><span class="n">task</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="n">kind</span><span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">DoneTasksAreKept</span><span class="p">,</span> <span class="n">TaskAlreadyDone</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Task</span>
 
 
-<span class="nd">@handlers</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">(</span><span class="n">events</span><span class="o">.</span><span class="n">Created</span><span class="p">[</span><span class="n">Task</span><span class="p">])</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">task_created</span><span class="p">(</span><span class="n">event</span><span class="p">:</span> <span class="n">events</span><span class="o">.</span><span class="n">Created</span><span class="p">[</span><span class="n">Task</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-    <span class="k">await</span> <span class="n">record</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">instance</span><span class="p">,</span> <span class="s2">"created"</span><span class="p">)</span>
-
-
-<span class="nd">@handlers</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">(</span><span class="n">events</span><span class="o">.</span><span class="n">Updated</span><span class="p">[</span><span class="n">Task</span><span class="p">])</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">task_updated</span><span class="p">(</span><span class="n">event</span><span class="p">:</span> <span class="n">events</span><span class="o">.</span><span class="n">Updated</span><span class="p">[</span><span class="n">Task</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-    <span class="k">await</span> <span class="n">record</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">instance</span><span class="p">,</span> <span class="s2">"updated"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">mine</span><span class="p">(</span><span class="n">owner_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Task</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="n">Task</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">owner_id</span><span class="o">=</span><span class="n">owner_id</span><span class="p">)</span>
 </code></pre></div>
-<p><code>in_transaction</code> runs the handler inside the transaction of the change, so the
-task and its activity line commit together or not at all. The handlers are
-registered by the <code>events</code> entry of the <code>activity</code> app in <code>hinoki.toml</code>
-(<a href="../6-run/">chapter 7</a>), and one command lists them:</p>
-<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>events
-</code></pre></div>
-<div class="language-text highlight"><pre><span></span><code>Created[Task]  in_transaction  activity     async  tracker.apps.activity.events.task_created
-Updated[Task]  in_transaction  activity     async  tracker.apps.activity.events.task_updated
+<p>Writes put the owner in the statement itself:</p>
+<!-- doctest: skip reason="fragment: UUID is defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/tasks/operations.py (continued)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">complete_task</span><span class="p">(</span><span class="n">owner_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">task_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Task</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Mark an own open task done in one statement."""</span>
+    <span class="n">changed</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Task</span><span class="o">.</span><span class="n">aupdate_where</span><span class="p">(</span>
+        <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">task_id</span><span class="p">,</span> <span class="s2">"owner_id"</span><span class="p">:</span> <span class="n">owner_id</span><span class="p">,</span> <span class="s2">"done"</span><span class="p">:</span> <span class="kc">False</span><span class="p">},</span>
+        <span class="p">{</span><span class="s2">"done"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">"completed_at"</span><span class="p">:</span> <span class="n">utc_now</span><span class="p">()},</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">changed</span><span class="p">:</span>
+        <span class="c1"># aupdate_where emits no model event, so announce the change ourselves.</span>
+        <span class="k">await</span> <span class="n">events</span><span class="o">.</span><span class="n">emit</span><span class="p">(</span><span class="n">Updated</span><span class="p">(</span><span class="n">Task</span><span class="p">,</span> <span class="n">changed</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="p">(</span><span class="s2">"done"</span><span class="p">,</span> <span class="s2">"completed_at"</span><span class="p">)))</span>
+        <span class="k">return</span> <span class="n">changed</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="k">await</span> <span class="n">mine</span><span class="p">(</span><span class="n">owner_id</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">task_id</span><span class="p">)</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>  <span class="c1"># missing or not yours: 404</span>
+    <span class="k">raise</span> <span class="n">TaskAlreadyDone</span><span class="p">()</span>
 
-limits: events.handler_timeout=5.0, events.max_handlers=16, events.max_depth=4
-declared in hinoki.toml: activity -&gt; tracker.apps.activity.events:handlers
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_task</span><span class="p">(</span><span class="n">owner_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">task_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Delete an own open task; completed ones are kept."""</span>
+    <span class="n">removed</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Task</span><span class="o">.</span><span class="n">adelete</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">task_id</span><span class="p">,</span> <span class="n">owner_id</span><span class="o">=</span><span class="n">owner_id</span><span class="p">,</span> <span class="n">done</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">removed</span><span class="p">:</span>
+        <span class="k">return</span>
+    <span class="k">await</span> <span class="n">mine</span><span class="p">(</span><span class="n">owner_id</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">task_id</span><span class="p">)</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>  <span class="c1"># missing or not yours: 404</span>
+    <span class="k">raise</span> <span class="n">DoneTasksAreKept</span><span class="p">()</span>
 </code></pre></div>
-<p>The dependency points from <code>activity</code> to <code>tasks</code> only, which is also why
-<code>activity</code> lists <code>requires = ["tasks", "members"]</code>. <a href="../5-rules/">Chapter 6</a>
-makes the other direction a failing check. See <a href="../../events/">events</a> for
-<code>after_commit</code> handlers and the limits.</p>
+<p>There is no gap between reading a row, checking its owner and writing it.
+Another member's task looks exactly like a missing one (404), so nothing leaks.</p>
+<p>Business failures are named after the rule they report. Each carries its HTTP
+status (409 for <code>Conflict</code>) and a stable code:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/apps/tasks/errors.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">TaskAlreadyDone</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">Conflict</span><span class="p">):</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"task_already_done"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"The task is already done."</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">DoneTasksAreKept</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">Conflict</span><span class="p">):</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="s2">"done_tasks_are_kept"</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Completed tasks are kept as a record and cannot be deleted."</span>
+</code></pre></div>
 <h2 id="recap">Recap<a class="headerlink" href="#recap" title="Permanent link">&para;</a></h2>
 <ul>
-<li>An app announces what happened; another app listens without an import in the
-  other direction.</li>
-<li><code>in_transaction</code> keeps the main write and its audit trail atomic.</li>
-<li><code>hinoki events</code> inspects the handlers declared in <code>hinoki.toml</code>.</li>
+<li>Business rules such as <code>complete_task(...)</code> belong in <code>operations.py</code>,
+  separate from HTTP handlers in <code>api.py</code>.</li>
+<li>Ownership is part of the <code>WHERE</code> clause, not a separate check.</li>
+<li>Errors are classes with a status and a stable code.</li>
 </ul>
-<p>Next: <a href="../5-rules/">6. Rules</a>.</p>
+<p>Next: <a href="../5-events/">5. Events between apps</a>.</p>
         
         <aside class="related" aria-label="Related pages">
           <p class="related__label">Related</p>
-          <ul><li><a href="../../events/">Events</a></li><li><a href="../../patterns/">Structure an application</a></li></ul>
+          <ul><li><a href="../../patterns/">Structure an application</a></li><li><a href="../../errors/">Errors</a></li></ul>
         </aside>
         
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
-        <a class="pager__link pager__link--prev" href="../3-operations/"><small>Previous</small><span>4. Implement a business rule</span></a>
-        <a class="pager__link pager__link--next" href="../5-rules/"><small>Next</small><span>6. Rules</span></a>
+        <a class="pager__link pager__link--prev" href="../3-endpoints/"><small>Previous</small><span>3. Endpoints</span></a>
+        <a class="pager__link pager__link--next" href="../5-events/"><small>Next</small><span>5. Events between apps</span></a>
       </nav>
     </main>
 
@@ -353,7 +383,7 @@ makes the other direction a failing check. See <a href="../../events/">events</a
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
           <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
-          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/events.md">Edit on GitHub</a></dd></div>
+          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/4-operations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
     </aside>

@@ -197,4 +197,4 @@ error it did not declare. For tests without `async`, use `SyncClient`. See
 - `hinoki dev` serves with reload; migrations stay a separate step.
 - Test operations directly and the stack with `ASGIClient`.
 
-Next: [8. Validate input](https://hinoki.caspel.dev/dev/tutorial/7-validation.md).
+Next: [8. Validate input](https://hinoki.caspel.dev/dev/tutorial/8-validation.md).

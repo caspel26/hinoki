@@ -162,7 +162,7 @@ project-wide `middleware`, an `events` module per app and more than one rule
 set (`rules`), as the Tracker's `hinoki.toml` does.
 
 The project's rules (listed in `hinoki.toml`) require every action to name an
-`Access` policy with permissions; build one as in [chapter 3](https://hinoki.caspel.dev/dev/tutorial/4-endpoints.md).
+`Access` policy with permissions; build one as in [chapter 3](https://hinoki.caspel.dev/dev/tutorial/3-endpoints.md).
 
 ## Recap
 

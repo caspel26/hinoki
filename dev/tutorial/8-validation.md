@@ -149,4 +149,4 @@ See [field constraints and validators](https://hinoki.caspel.dev/dev/models.md#m
 - Unknown keys are an error unless a `Schema` opts out.
 - Model constraints guard writes that bypass HTTP.
 
-Next: [9. Projects and apps](https://hinoki.caspel.dev/dev/tutorial/8-projects.md).
+Next: [9. Projects and apps](https://hinoki.caspel.dev/dev/tutorial/9-projects.md).

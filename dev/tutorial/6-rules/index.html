@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>9. Projects and apps · Hinoki</title>
+  <title>6. Rules · Hinoki</title>
   <meta name="description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
   <meta name="theme-color" content="#0d0d10" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
@@ -12,7 +12,7 @@
   <link rel="manifest" href="../../static/site.webmanifest">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Hinoki">
-  <meta property="og:title" content="9. Projects and apps · Hinoki">
+  <meta property="og:title" content="6. Rules · Hinoki">
   <meta property="og:description" content="High-throughput Python API framework powered by a Rust HTTP server and SQL ORM. One typed declaration drives routing, validation, OpenAPI, architecture rules, and MCP.">
   <meta property="og:image" content="https://hinoki.caspel.dev/dev/static/og.png">
   <meta property="og:image:type" content="image/png">
@@ -21,8 +21,8 @@
   <meta property="og:image:alt" content="Hinoki logo, the tagline “Typed Python APIs. Architecture rules you can run.” and a hinoki check violation with its fix.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://hinoki.caspel.dev/dev/static/og.png">
-  <link rel="canonical" href="https://hinoki.caspel.dev/dev/tutorial/8-projects/">
-  <meta property="og:url" content="https://hinoki.caspel.dev/dev/tutorial/8-projects/">
+  <link rel="canonical" href="https://hinoki.caspel.dev/dev/tutorial/6-rules/">
+  <meta property="og:url" content="https://hinoki.caspel.dev/dev/tutorial/6-rules/">
   <script>
     (function () {
       var t = null;
@@ -226,31 +226,31 @@
               
             
               
-                <li><a class="side__link" href="../4-endpoints/"><span>3. Endpoints</span></a></li>
+                <li><a class="side__link" href="../3-endpoints/"><span>3. Endpoints</span></a></li>
               
             
               
-                <li><a class="side__link" href="../3-operations/"><span>4. Implement a business rule</span></a></li>
+                <li><a class="side__link" href="../4-operations/"><span>4. Implement a business rule</span></a></li>
               
             
               
-                <li><a class="side__link" href="../events/"><span>5. Events between apps</span></a></li>
+                <li><a class="side__link" href="../5-events/"><span>5. Events between apps</span></a></li>
               
             
               
-                <li><a class="side__link" href="../5-rules/"><span>6. Rules</span></a></li>
+                <li><a class="side__link is-active" href="./" aria-current="page"><span>6. Rules</span></a></li>
               
             
               
-                <li><a class="side__link" href="../6-run/"><span>7. Run and test it</span></a></li>
+                <li><a class="side__link" href="../7-run/"><span>7. Run and test it</span></a></li>
               
             
               
-                <li><a class="side__link" href="../7-validation/"><span>8. Validate input</span></a></li>
+                <li><a class="side__link" href="../8-validation/"><span>8. Validate input</span></a></li>
               
             
               
-                <li><a class="side__link is-active" href="./" aria-current="page"><span>9. Projects and apps</span></a></li>
+                <li><a class="side__link" href="../9-projects/"><span>9. Projects and apps</span></a></li>
               
             
             </ul>
@@ -263,175 +263,101 @@
       <article class="prose">
         <header class="page-head">
           <p class="kicker" data-search-exclude><span class="i-tile"><span class="i i--graduation-cap i--m" aria-hidden="true"></span></span><span>Tutorial</span></p>
-          <h1 id="9-projects-and-apps">9. Projects and apps<a class="headerlink" href="#9-projects-and-apps" title="Permanent link">&para;</a></h1>
+          <h1 id="6-rules">6. Rules<a class="headerlink" href="#6-rules" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>4 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 27, 2026 11:16:06 UTC">November 27, 2026</span></span>
+            <span>3 min read</span>
           </p>
           
         </header>
         
-<p>An app is a package with its own models, migrations and routes, registered in
-<code>hinoki.toml</code>. This chapter adds a <code>billing</code> app to the <code>notes</code> project from the
-<a href="../../quick-start/">Quick start</a>.</p>
-<h2 id="create-the-app">Create the app<a class="headerlink" href="#create-the-app" title="Permanent link">&para;</a></h2>
-<p>From the project root:</p>
-<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>app<span class="w"> </span>create
-</code></pre></div>
-<table>
-<thead>
-<tr>
-<th>Prompt</th>
-<th>Default</th>
-<th>Answer</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>App name</td>
-<td></td>
-<td><code>billing</code></td>
-</tr>
-<tr>
-<td>Depends on</td>
-<td></td>
-<td>(none)</td>
-</tr>
-</tbody>
-</table>
-<p>The command writes the package and registers it:</p>
-<div class="language-text highlight"><pre><span></span><code>notes/apps/billing/
-├── api.py         endpoints of the app
-├── routes.py      the app’s route list, initially empty
-├── models.py      tables of the app
-└── migrations/    migration history
-</code></pre></div>
-<div class="language-toml highlight"><pre><span></span><code><span class="k">[[apps]]</span>
-<span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"billing"</span>
-<span class="n">models</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"notes.apps.billing.models"</span>
-<span class="n">migrations</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"notes.apps.billing.migrations"</span>
-<span class="n">requires</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[]</span>
-</code></pre></div>
-<p>Hinoki reads apps only from <code>hinoki.toml</code>; it never scans installed packages.
-If billing later references a model of another app, list that app in
-<code>requires</code>: migrations then run in dependency order.</p>
-<h2 id="add-a-model">Add a model<a class="headerlink" href="#add-a-model" title="Permanent link">&para;</a></h2>
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/models.py</span>
-<span class="sd">"""Models owned by this app."""</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">uuid4</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">db</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">pk</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">utc_now</span>
-
-
-<span class="nd">@db</span><span class="o">.</span><span class="n">ordered_by</span><span class="p">(</span><span class="s2">"-created_at"</span><span class="p">)</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
-    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
-    <span class="n">reference</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="n">paid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">utc_now</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</code></pre></div>
-<p>The table name is derived: <code>billing_invoices</code>, the app followed by the plural
-model name. <code>@db.table("billing_invoices")</code> pins it, so renaming the class
-keeps the physical name; the model rules below ask for it.</p>
-<h2 id="plan-and-apply-the-migration">Plan and apply the migration<a class="headerlink" href="#plan-and-apply-the-migration" title="Permanent link">&para;</a></h2>
-<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>billing
-uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>migrations<span class="w"> </span>apply
-</code></pre></div>
-<div class="language-text highlight"><pre><span></span><code>database: sqlite:///…/notes/.hinoki/local.sqlite3 (from local SQLite default)
-create table billing_invoices
-wrote notes/apps/billing/migrations/0001-create-table-billing-invoices.sql
-database: sqlite:///…/notes/.hinoki/local.sqlite3 (from local SQLite default)
-entries: nothing to apply
-billing: 0001-create-table-billing-invoices
-</code></pre></div>
-<p><code>plan</code> compares the models with the recorded migration state and writes the
-next migration; the number and the slug come from the change. Review the
-<code>.sql</code> file before you apply it. With more than one app, <code>plan</code> needs the app
-name; <code>apply</code> runs every app in dependency order.</p>
-<div class="admonition note">
-<p class="admonition-title">Where the data goes</p>
-<p><code>apply</code> uses the application's <code>database</code> setting, so the variable that
-configures the server, such as <code>NOTES_DATABASE__URL</code>, also configures the
-migrations; <code>plan</code>, <code>status</code> and <code>apply</code> print the database they chose. With no
-database configured, <code>apply</code> creates <code>.hinoki/local.sqlite3</code> beside
-<code>hinoki.toml</code>. <code>HINOKI_DATABASE_URL</code> overrides the setting for one run.
-If the application cannot be loaded, the commands stop (exit 2) instead of guessing.
-Migrations never run when the application starts.</p>
-</div>
-<h2 id="check-the-project">Check the project<a class="headerlink" href="#check-the-project" title="Permanent link">&para;</a></h2>
-<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>check
-uv<span class="w"> </span>run<span class="w"> </span>pytest
-</code></pre></div>
-<div class="language-text highlight"><pre><span></span><code>8 rule(s): 0 violated, 0 unverifiable, 0 waived
-</code></pre></div>
-<p><code>notes/rules.py</code> keeps two model rules commented out:
-<code>rules.Models.require_explicit_table</code> and <code>rules.Models.require_foreign_key_index</code>.
-<code>hinoki check</code> imports the models of every <code>[[apps]]</code> entry, so a project with
-no model at all would report them as <code>unverifiable</code>, which fails the check.
-Now that billing has <code>Invoice</code>, turn them on:</p>
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/rules.py (excerpt)</span>
+<p>Rules turn the project's promises into checks. A failure names the rule, the
+file and the line.</p>
+<p>The Tracker keeps its promises in <code>tracker/rules.py</code>, as two <code>RuleSet</code> values:
+<code>policy</code> says what an action, a schema and a model must declare, and <code>layers</code>
+says which module may import which.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># tracker/rules.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">rules</span>
 
-<span class="n">project_rules</span> <span class="o">=</span> <span class="n">rules</span><span class="o">.</span><span class="n">RuleSet</span><span class="p">(</span>
-    <span class="c1"># …the rules the scaffold wrote…</span>
-    <span class="n">rules</span><span class="o">.</span><span class="n">Models</span><span class="o">.</span><span class="n">require_explicit_table</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="s2">"notes.*"</span><span class="p">),</span>
-    <span class="n">rules</span><span class="o">.</span><span class="n">Models</span><span class="o">.</span><span class="n">require_foreign_key_index</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="s2">"notes.*"</span><span class="p">),</span>
+<span class="n">PKG</span> <span class="o">=</span> <span class="s2">"tracker"</span>
+<span class="n">TASKS</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.apps.tasks"</span>
+
+<span class="n">policy</span> <span class="o">=</span> <span class="n">rules</span><span class="o">.</span><span class="n">RuleSet</span><span class="p">(</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Actions</span><span class="o">.</span><span class="n">require_access</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.*"</span><span class="p">,</span> <span class="n">except_</span><span class="o">=</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.routes.health"</span><span class="p">]),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Actions</span><span class="o">.</span><span class="n">require_permissions</span><span class="p">(</span>
+        <span class="n">match</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.*"</span><span class="p">,</span> <span class="n">except_</span><span class="o">=</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.routes.health"</span><span class="p">]</span>
+    <span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Actions</span><span class="o">.</span><span class="n">forbid_model_responses</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.*"</span><span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Actions</span><span class="o">.</span><span class="n">require_return_type</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.*"</span><span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Actions</span><span class="o">.</span><span class="n">require_pagination</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.*"</span><span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Transactions</span><span class="o">.</span><span class="n">require_atomic</span><span class="p">(),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Schemas</span><span class="o">.</span><span class="n">forbid_exposure</span><span class="p">(</span><span class="s2">"token_hash"</span><span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Schemas</span><span class="o">.</span><span class="n">require_string_limits</span><span class="p">(),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Models</span><span class="o">.</span><span class="n">require_explicit_table</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.*"</span><span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Models</span><span class="o">.</span><span class="n">require_foreign_key_index</span><span class="p">(</span><span class="n">match</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.*"</span><span class="p">),</span>
+<span class="p">)</span>
+
+<span class="n">layers</span> <span class="o">=</span> <span class="n">rules</span><span class="o">.</span><span class="n">RuleSet</span><span class="p">(</span>
+    <span class="c1"># api -&gt; operations -&gt; models, and tasks never imports its listener.</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Imports</span><span class="o">.</span><span class="n">forbid</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">TASKS</span><span class="si">}</span><span class="s2">.models"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">TASKS</span><span class="si">}</span><span class="s2">.operations"</span><span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Imports</span><span class="o">.</span><span class="n">forbid</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">TASKS</span><span class="si">}</span><span class="s2">.models"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">TASKS</span><span class="si">}</span><span class="s2">.api"</span><span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Imports</span><span class="o">.</span><span class="n">forbid</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">TASKS</span><span class="si">}</span><span class="s2">.operations"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">TASKS</span><span class="si">}</span><span class="s2">.api"</span><span class="p">),</span>
+    <span class="n">rules</span><span class="o">.</span><span class="n">Imports</span><span class="o">.</span><span class="n">forbid</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">TASKS</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">PKG</span><span class="si">}</span><span class="s2">.apps.activity"</span><span class="p">),</span>
 <span class="p">)</span>
 </code></pre></div>
-<p>The check then reports the derived table name:</p>
-<div class="language-text highlight"><pre><span></span><code>notes/apps/billing/models.py:11: HNK-DB-001 [violated] Invoice uses the derived table name 'billing_invoices'
-  fix: name the table with @db.table(...) or table=... on the model
-10 rule(s): 1 violated, 0 unverifiable, 0 waived
+<p><code>hinoki.toml</code> lists both under <code>rules</code> in <code>[project]</code>, and the application
+merges them in that order, so a worker refuses to start while one is violated.
+<code>main.py</code> passes no <code>rules=</code> argument (<a href="../7-run/">chapter 6</a>).</p>
+<h2 id="run-the-check">Run the check<a class="headerlink" href="#run-the-check" title="Permanent link">&para;</a></h2>
+<p>From <code>examples/tracker</code>:</p>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>check
 </code></pre></div>
-<p>Add <code>@db.table("billing_invoices")</code> above the class (the first line of its
-decorators) and the check passes. Pinning the derived name changes no table:
-<code>migrations plan billing</code> then reports <code>no changes</code>.</p>
-<p>Endpoints for billing go in <code>notes/apps/billing/api.py</code>, and
-<code>notes/apps/billing/routes.py</code> exports them. You decide where they are served by
-mounting them in <code>notes/routes.py</code> with <code>Mount("/billing", billing_routes)</code>, so
-paths inside the app never repeat the prefix, and <code>notes/main.py</code> loads
-<code>notes/routes.py</code> from <code>hinoki.toml</code> automatically:</p>
-<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/main.py (as hinoki new wrote it)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hinoki</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">notes.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProjectSettings</span>
-
-<span class="n">app</span> <span class="o">=</span> <span class="n">Hinoki</span><span class="p">(</span>
-    <span class="n">settings</span><span class="o">=</span><span class="n">ProjectSettings</span><span class="p">,</span>  <span class="c1"># NOTES_* variables and .env</span>
-    <span class="n">title</span><span class="o">=</span><span class="s2">"Notes"</span><span class="p">,</span>
-    <span class="n">openapi_url</span><span class="o">=</span><span class="s2">"/openapi.json"</span><span class="p">,</span>
-    <span class="n">docs_url</span><span class="o">=</span><span class="s2">"/docs"</span><span class="p">,</span>
-<span class="p">)</span>  <span class="c1"># routes, rules and middleware come from hinoki.toml</span>
+<div class="language-text highlight"><pre><span></span><code>14 rule(s): 0 violated, 0 unverifiable, 0 waived
 </code></pre></div>
-<p>Passing <code>include=</code> explicitly overrides <code>[project] routes</code> when you need it (for
-example in tests or conditional mounts). The same manifest can also list
-project-wide <code>middleware</code>, an <code>events</code> module per app and more than one rule
-set (<code>rules</code>), as the Tracker's <code>hinoki.toml</code> does.</p>
-<p>The project's rules (listed in <code>hinoki.toml</code>) require every action to name an
-<code>Access</code> policy with permissions; build one as in <a href="../4-endpoints/">chapter 3</a>.</p>
+<p>The check reads the rules from the manifest, imports the models of every app
+and scans the <code>tracker</code> package for the import rules.</p>
+<h2 id="break-a-rule">Break a rule<a class="headerlink" href="#break-a-rule" title="Permanent link">&para;</a></h2>
+<p>Take <code>complete</code> out of its transaction by changing <code>atomic=True</code> to
+<code>atomic=False</code> in its decorator in <code>tracker/apps/tasks/api.py</code>, then run the
+check again:</p>
+<div class="language-text highlight"><pre><span></span><code>tracker/apps/tasks/api.py:39: HNK-TXN-001 [violated] POST /tasks/{item_id}/complete (Tasks.complete) does not declare atomic=True
+  fix: add atomic=True to the action (or declare it on a RouteGroup(..., atomic=True) group)
+14 rule(s): 1 violated, 0 unverifiable, 0 waived
+</code></pre></div>
+<p>The command exits with status 1. Put <code>atomic=True</code> back to restore the check.</p>
+<p>The import rules fail the same way. Add <code>from tracker.apps.activity import models</code>
+as the last line of <code>tracker/apps/tasks/operations.py</code> and the check reports it:</p>
+<div class="language-text highlight"><pre><span></span><code>tracker/apps/tasks/operations.py:46: HNK-IMP-001 [violated] tracker.apps.tasks.operations imports tracker.apps.activity, which is forbidden for tracker.apps.tasks
+  fix: move the code to an allowed layer, or depend on it through the layer in between
+</code></pre></div>
+<p>(the check also lists the same line for <code>tracker.apps.activity.models</code>, which
+brings the total to <code>2 violated</code>). Remove the import to restore it.</p>
+<h2 id="waivers">Waivers<a class="headerlink" href="#waivers" title="Permanent link">&para;</a></h2>
+<p>An accepted exception is a <strong>waiver</strong> in <code>hinoki-rules.toml</code>, with a reason, an
+owner and a bounded target. <code>hinoki check</code> and application startup apply the
+same waivers. The project owner writes waivers; tools and agents read them but
+never edit them to make a check pass. The Tracker needs none; the
+<a href="https://github.com/caspel26/hinoki/blob/main/examples/blog/hinoki-rules.toml">Blog example</a>
+carries one.</p>
 <h2 id="recap">Recap<a class="headerlink" href="#recap" title="Permanent link">&para;</a></h2>
 <ul>
-<li><code>hinoki app create</code> writes an app and registers it in <code>hinoki.toml</code>.</li>
-<li>Table names, migration numbers and slugs are derived; you review the SQL.</li>
-<li>The project's <code>routes.py</code> mounts each exposed app explicitly; code inside the app never repeats the prefix.</li>
+<li>Rules are Python values in the project, checked by <code>hinoki check</code> and at startup.</li>
+<li>Each failure has a stable id, a location and a fix.</li>
+<li>Exceptions are explicit, owned waivers.</li>
 </ul>
+<p>Next: <a href="../7-run/">7. Run and test it</a>.</p>
         
         <aside class="related" aria-label="Related pages">
           <p class="related__label">Related</p>
-          <ul><li><a href="../../migrations/">Migrations</a></li><li><a href="../../cli/">Command line</a></li><li><a href="../../modules/">Application modules</a></li></ul>
+          <ul><li><a href="../../rules/">Rules</a></li><li><a href="../../patterns/">Structure an application</a></li></ul>
         </aside>
         
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
-        <a class="pager__link pager__link--prev" href="../7-validation/"><small>Previous</small><span>8. Validate input</span></a>
-        <a class="pager__link pager__link--next" href="../../guides/"><small>Next</small><span>Overview</span></a>
+        <a class="pager__link pager__link--prev" href="../5-events/"><small>Previous</small><span>5. Events between apps</span></a>
+        <a class="pager__link pager__link--next" href="../7-run/"><small>Next</small><span>7. Run and test it</span></a>
       </nav>
     </main>
 
@@ -443,14 +369,14 @@ set (<code>rules</code>), as the Tracker's <code>hinoki.toml</code> does.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#create-the-app">Create the app</a></li><li><a href="#add-a-model">Add a model</a></li><li><a href="#plan-and-apply-the-migration">Plan and apply the migration</a></li><li><a href="#check-the-project">Check the project</a></li><li><a href="#recap">Recap</a></li></ul>
+            <ul><li><a href="#run-the-check">Run the check</a></li><li><a href="#break-a-rule">Break a rule</a></li><li><a href="#waivers">Waivers</a></li><li><a href="#recap">Recap</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
-          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/8-projects.md">Edit on GitHub</a></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 27, 2026 11:16:06 UTC">November 27, 2026</span></dd></div>
+          <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tutorial/6-rules.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
     </aside>

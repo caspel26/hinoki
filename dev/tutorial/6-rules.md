@@ -40,7 +40,7 @@ layers = rules.RuleSet(
 
 `hinoki.toml` lists both under `rules` in `[project]`, and the application
 merges them in that order, so a worker refuses to start while one is violated.
-`main.py` passes no `rules=` argument ([chapter 6](https://hinoki.caspel.dev/dev/tutorial/6-run.md)).
+`main.py` passes no `rules=` argument ([chapter 6](https://hinoki.caspel.dev/dev/tutorial/7-run.md)).
 
 ## Run the check
 
@@ -97,4 +97,4 @@ carries one.
 - Each failure has a stable id, a location and a fix.
 - Exceptions are explicit, owned waivers.
 
-Next: [7. Run and test it](https://hinoki.caspel.dev/dev/tutorial/6-run.md).
+Next: [7. Run and test it](https://hinoki.caspel.dev/dev/tutorial/7-run.md).
