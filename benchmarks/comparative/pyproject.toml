@@ -10,7 +10,7 @@ dependencies = [
     "sqlalchemy[asyncio]==2.1.8",
     "asyncpg==0.32.0",
     "django-ninja==1.8.0",
-    "django==6.1.3",
+    "django==6.1.4",
     "django-bolt==0.13.0",
     "psycopg[binary,pool]==3.3.9",
     "litestar[jwt]==2.25.0",
