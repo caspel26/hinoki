@@ -329,4 +329,3 @@ async def me(caller: Caller[None]) -> WhoAmI:
 
 `tokens.issue({"sub": "u1", "scopes": ["notes:write"]}, ttl=900)` signs with the
 first key that can sign and sets `iat`, `exp`, and `iss`/`aud` when configured.
-

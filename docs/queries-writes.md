@@ -265,4 +265,3 @@ PostgreSQL and SQLite compile to `ON CONFLICT (...) DO UPDATE` (or `DO NOTHING`
 with `update_fields=()`), while MySQL and MariaDB compile to
 `ON DUPLICATE KEY UPDATE` (or `INSERT IGNORE`). `abulk_upsert` / `bulk_upsert`
 write validated rows in bounded batches inside a single transaction.
-

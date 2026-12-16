@@ -148,4 +148,3 @@ The zone is set per key, and the backend decides what it accepts:
   `FieldError` when the key is created.
 - The column must be a `datetime`. Timestamps are stored in UTC, so the buckets
   are computed from the stored UTC instant.
-
