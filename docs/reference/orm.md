@@ -115,3 +115,11 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 ::: hinoki.orm.Change
 
 ::: hinoki.orm.StatusTrack
+
+::: hinoki.orm.CascadeTooLarge
+
+::: hinoki.orm.ProtectedError
+
+::: hinoki.orm.TruncDay
+
+::: hinoki.orm.TruncHour

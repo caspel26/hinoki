@@ -23,6 +23,7 @@ def use_database(database: Database) -> Iterator[Database]:
 
 
 def current_database() -> Database:
+    """Return the database active for the current task, or raise ``RuntimeError``."""
     database = database_var.get()
     if database is None:
         raise RuntimeError(
