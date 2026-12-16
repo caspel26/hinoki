@@ -1607,6 +1607,8 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Model options](https://hinoki.caspel.dev/dev/model-options.md): indexes, composite uniqueness, default order, update timestamps and names, as decorators.
 - [Relations](https://hinoki.caspel.dev/dev/relations.md): foreign keys, one-to-one, many-to-many association models and explicit loading.
 - [Query and write rows](https://hinoki.caspel.dev/dev/queries.md): filters, pagination, reusable queries, creates, updates and bulk writes.
+- [Write rows](https://hinoki.caspel.dev/dev/queries-writes.md): locks, `F` expressions, creates, updates, bulk writes and upserts.
+- [Aggregations and group by](https://hinoki.caspel.dev/dev/queries-aggregations.md): typed aggregates and `group_by`.
 - [Lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md): react to a model's own writes and inspect its changed columns.
 - [Events](https://hinoki.caspel.dev/dev/events.md): typed events with explicit handlers that run inside the transaction or after the commit.
 - [Background jobs](https://hinoki.caspel.dev/dev/jobs.md): `Schema`-typed jobs with transactional outbox enqueueing, `SKIP LOCKED` database claiming, exponential backoff retries, dead-letter state and `hinoki worker`.
@@ -1628,8 +1630,11 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Store uploaded files](https://hinoki.caspel.dev/dev/storage.md): bounded memory or local-disk storage with opaque keys and streamed downloads.
 - [Store files in S3](https://hinoki.caspel.dev/dev/storage-s3.md): the S3-compatible backend (AWS S3, MinIO) with typed settings, bounded ranged streaming and presigned URLs.
 - [Generate CRUD routes](https://hinoki.caspel.dev/dev/crud.md): list, retrieve and write actions from a model, with access and ownership rules.
+- [CRUD row scope](https://hinoki.caspel.dev/dev/crud-scope.md): mandatory row scope for generated CRUD.
+- [CRUD error answers](https://hinoki.caspel.dev/dev/crud-errors.md): choose the error answers of generated CRUD.
 - [CRUD mixins](https://hinoki.caspel.dev/dev/crud-mixins.md): built-in `OwnedMixin`, `TenantMixin`, `SoftDeleteMixin` and `AuditMixin`, how to write an application mixin, and how overrides and conflicts are shown by `hinoki doctor`.
 - [Errors](https://hinoki.caspel.dev/dev/errors.md): malformed requests, authentication failures and declared application errors.
+- [Validation, binding and database errors](https://hinoki.caspel.dev/dev/errors-validation.md): answers for input that fails binding or validation, and for constraint failures on handwritten routes.
 - [Stream a response](https://hinoki.caspel.dev/dev/streaming.md): `Stream`, `EventStream` and `File` answers sent while they are produced, on Kiso and Granian.
 - [Serve static files](https://hinoki.caspel.dev/dev/static-files.md): `http.Static` serves a directory from a list built at startup, with `ETag`, `304`, versioned URLs and a native lane on Kiso; the single-page-app recipe.
 - [Build HTML pages from blocks](https://hinoki.caspel.dev/dev/ui-pages.md): `ui.Page` and `ui.PageRenderer` render read-only pages from the admin's blocks, with a theme, a strict content-security-policy and JSON errors.
@@ -1641,7 +1646,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md): request counters and histograms on a dedicated listener, on Kiso only.
 - [Middleware](https://hinoki.caspel.dev/dev/middleware.md): typed `Middleware` around an action or the whole app, identical on Kiso and Granian.
 - [Pagination](https://hinoki.caspel.dev/dev/pagination.md): page-number pagination with `PageNumberPagination` and keyset cursors with `CursorPagination`.
-- [Choose the error answers of a CRUD resource](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers): `errors=CrudErrors(...)` sets the status and code of the duplicate, validation, not-found and foreign-key answers.
+- [Choose the error answers of a CRUD resource](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers): `errors=CrudErrors(...)` sets the status and code of the duplicate, validation, not-found and foreign-key answers.
 - [Filter, order and search a CRUD list](https://hinoki.caspel.dev/dev/crud.md#filter-order-and-search-the-list): `FilterSet` with `Eq`, `In`, `Range`, `Search` and an ordering allow-list.
 - [Parsers and renderers](https://hinoki.caspel.dev/dev/codecs.md): other body formats in and out.
 - [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations, with tag descriptions and per-action or per-group `deprecated`.
@@ -1653,6 +1658,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 ## Security and checks
 
 - [Authentication and access](https://hinoki.caspel.dev/dev/authentication.md): providers resolve a `Caller`; `Access` policies check permissions.
+- [Verify JSON Web Tokens](https://hinoki.caspel.dev/dev/authentication-jwt.md): `JWTAuth` keys, JWKS endpoints, per-token key choice, claims-only tokens on the native lane and token tests.
 - [Load your application's user](https://hinoki.caspel.dev/dev/user-resolution.md): `Access(user=...)` and `lookup_user(...)` turn a verified `Caller` into your own user object once per request.
 - [Application sessions](https://hinoki.caspel.dev/dev/sessions.md): server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.
 - [Cookies, redirects and HTML pages](https://hinoki.caspel.dev/dev/cookies.md): set and delete cookies on a `Response`, read `request.cookies`, `Redirect` with open-redirect checks and `HTML`.
@@ -1664,6 +1670,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Application modules](https://hinoki.caspel.dev/dev/modules.md): resources that live as long as a worker, such as a database pool.
 - [Redis](https://hinoki.caspel.dev/dev/redis.md): a per-worker bounded pool (`RedisModule`) with Redis-backed sessions (`RedisSessionStore`) and shared rate limits (`RedisRateLimit`), and an explicit fail-closed or fail-open behavior when Redis is unavailable.
 - [Cache values](https://hinoki.caspel.dev/dev/cache.md): bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.
+- [Typed cache records](https://hinoki.caspel.dev/dev/cache-records.md): `HashRecord` and `ValueRecord` for `Schema` values with a namespace and a TTL.
 - [HTTP clients](https://hinoki.caspel.dev/dev/http-clients.md): several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.
 - [W3C tracing](https://hinoki.caspel.dev/dev/tracing.md): end-to-end `traceparent` and `tracestate` validation and propagation across Kiso, ORM queries and `HTTPClient`, with bounded async span export.
 - [Transactions](https://hinoki.caspel.dev/dev/transactions.md): `atomic=True` on actions, `db.atomic` in application code.
@@ -3146,7 +3153,7 @@ These methods return a new `QuerySet` without touching the database.
 | --- | --- |
 | `.filter(**conditions)` | Add one or more `AND` conditions (`field=value` or `field__op=value`). |
 | `.exclude(**conditions)` | Keep the rows `.filter(**conditions)` would not return. See [Exclude rows](https://hinoki.caspel.dev/dev/queries.md#exclude-rows). |
-| `.for_update(*, nowait=False, skip_locked=False)` | Lock the returned rows until the transaction ends. See [Lock rows](https://hinoki.caspel.dev/dev/queries.md#lock-rows). |
+| `.for_update(*, nowait=False, skip_locked=False)` | Lock the returned rows until the transaction ends. See [Lock rows](https://hinoki.caspel.dev/dev/queries-writes.md#lock-rows). |
 | `.order_by(*names)` | Sort ascending (`"issued_at"`) or descending (`"-issued_at"`). Overrides `@db.ordered_by`. |
 | `.limit(count)` | Cap the number of returned rows. |
 | `.offset(count)` | Skip the first `count` rows. |
@@ -3376,6 +3383,42 @@ each = await Invoice.exclude(paid=True).exclude(reference="INV-7")  # NOT a AND 
   `FieldError`.
 * A negated condition compiles to `(...) IS NOT TRUE`, which a plain index range
   does not serve, as with `<>`.
+
+## Boolean filters with `Q`
+
+Combine conditions with `&` (AND), `|` (OR) and `~` (NOT) using `Q` from
+`hinoki.orm`:
+
+<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
+```python
+from hinoki.orm import Q
+
+items = await Item.filter((Q(category="books") & Q(qty__gte=10)) | Q(featured=True))
+non_sale = await Item.filter(~Q(note="sale"))
+```
+
+Negation compiles to `(...) IS NOT TRUE`, matching `NULL` rows as well. Forward
+foreign-key lookups (`author__name`) work inside `Q`; many-to-many lookups are
+refused so outer rows never multiply. Nesting is bounded to 16 levels.
+
+## Writes and aggregations
+
+Locks, `F` expressions, creates, updates, bulk writes and upserts are on [Write rows](https://hinoki.caspel.dev/dev/queries-writes.md). `group_by` and typed aggregates are on [Aggregations and group by](https://hinoki.caspel.dev/dev/queries-aggregations.md).
+
+## See also
+
+- [Relations](https://hinoki.caspel.dev/dev/relations.md): `select_related` and `prefetch_related`
+- [Generate CRUD routes](https://hinoki.caspel.dev/dev/crud.md): `FilterSet` client query parameters
+- [Model options](https://hinoki.caspel.dev/dev/model-options.md): `@db.soft_delete()`, `@db.ordered_by()`, `@db.timestamps()`
+- [Lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md)
+- [Transactions](https://hinoki.caspel.dev/dev/transactions.md)
+- [Typing](https://hinoki.caspel.dev/dev/typing.md): what type checkers see for keyword-based methods
+
+# Write rows
+
+Source: https://hinoki.caspel.dev/dev/queries-writes.md
+
+Locks, `F` expressions, creates, updates, bulk writes and upserts. Examples use the Billing models from [Define models](https://hinoki.caspel.dev/dev/models.md); [Query and write rows](https://hinoki.caspel.dev/dev/queries.md) covers reads.
 
 ## Lock rows
 
@@ -3614,23 +3657,6 @@ them. `@db.timestamps()` and validation still run. PostgreSQL and SQLite count
 matched rows; MySQL and MariaDB count rows whose values changed. A model cannot
 declare a field named `returning`.
 
-## Boolean filters with `Q`
-
-Combine conditions with `&` (AND), `|` (OR) and `~` (NOT) using `Q` from
-`hinoki.orm`:
-
-<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
-```python
-from hinoki.orm import Q
-
-items = await Item.filter((Q(category="books") & Q(qty__gte=10)) | Q(featured=True))
-non_sale = await Item.filter(~Q(note="sale"))
-```
-
-Negation compiles to `(...) IS NOT TRUE`, matching `NULL` rows as well. Forward
-foreign-key lookups (`author__name`) work inside `Q`; many-to-many lookups are
-refused so outer rows never multiply. Nesting is bounded to 16 levels.
-
 ## Upserts (`aupsert`, `abulk_upsert`)
 
 `Model.aupsert(...)` (and sync `upsert(...)`) inserts a row or updates it on
@@ -3650,6 +3676,12 @@ PostgreSQL and SQLite compile to `ON CONFLICT (...) DO UPDATE` (or `DO NOTHING`
 with `update_fields=()`), while MySQL and MariaDB compile to
 `ON DUPLICATE KEY UPDATE` (or `INSERT IGNORE`). `abulk_upsert` / `bulk_upsert`
 write validated rows in bounded batches inside a single transaction.
+
+# Aggregations and group by
+
+Source: https://hinoki.caspel.dev/dev/queries-aggregations.md
+
+Typed aggregations and `group_by`. Examples use the Billing models from [Define models](https://hinoki.caspel.dev/dev/models.md); [Query and write rows](https://hinoki.caspel.dev/dev/queries.md) covers reads.
 
 ## Typed aggregations and `group_by`
 
@@ -3712,7 +3744,7 @@ per_hour = await (
 
 - `TruncDay` returns a `date` under `<column>__day`; `TruncHour` returns an
   aware `datetime` under `<column>__hour`. Only buckets that have rows appear.
-  [Group by local day or hour](https://hinoki.caspel.dev/dev/queries.md#group-by-local-day-or-hour) covers `tz`.
+  [Group by local day or hour](https://hinoki.caspel.dev/dev/queries-aggregations.md#group-by-local-day-or-hour) covers `tz`.
 - A related key keeps the rows that have no related row, grouped under `None`.
   A soft-deleted related row counts as absent. Reverse and many-to-many
   relations, and paths through two relations, raise `FieldError`.
@@ -3790,15 +3822,6 @@ The zone is set per key, and the backend decides what it accepts:
   `FieldError` when the key is created.
 - The column must be a `datetime`. Timestamps are stored in UTC, so the buckets
   are computed from the stored UTC instant.
-
-## See also
-
-- [Relations](https://hinoki.caspel.dev/dev/relations.md): `select_related` and `prefetch_related`
-- [Generate CRUD routes](https://hinoki.caspel.dev/dev/crud.md): `FilterSet` client query parameters
-- [Model options](https://hinoki.caspel.dev/dev/model-options.md): `@db.soft_delete()`, `@db.ordered_by()`, `@db.timestamps()`
-- [Lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md)
-- [Transactions](https://hinoki.caspel.dev/dev/transactions.md)
-- [Typing](https://hinoki.caspel.dev/dev/typing.md): what type checkers see for keyword-based methods
 
 # Lifecycle hooks
 
@@ -6607,7 +6630,7 @@ routes: list[Includable] = [
 ]
 ```
 
-The result is `/billing/v1/invoices` and `/billing/v2/invoices`. Mounts nest, and their prefixes join from the outside in. A prefix starts with `/` and does not end with one, and a mount holds at least one item; a route declared as `"/"` inside a `Mount`, `RouteGroup` or `API` joins to the bare prefix (so a mounted index ending in a trailing slash, such as `/admin/`, cannot be written through a mounted `"/"` route — declare the full path directly if you need a trailing slash). Mounting leaves access, errors and transactions as declared; pass `implicit_head=False` (or `True`) on `Mount(prefix, *items, implicit_head=...)` to scope implicit `HEAD` for the `GET` actions inside that mount (default `None` inherits from enclosing mounts or `Hinoki`, and the innermost non-`None` mount wins; see [turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)). `excluded_security_headers=("x-frame-options",)` scopes the [security headers](https://hinoki.caspel.dev/dev/web-security.md#security-header-exclusions) the answers of its actions leave out in the same way. `input_errors=errors.InputErrors(...)` chooses the [validation answer](https://hinoki.caspel.dev/dev/errors.md#answer-validation-failures-with-your-own-error) of the actions inside the mount that do not choose one themselves.
+The result is `/billing/v1/invoices` and `/billing/v2/invoices`. Mounts nest, and their prefixes join from the outside in. A prefix starts with `/` and does not end with one, and a mount holds at least one item; a route declared as `"/"` inside a `Mount`, `RouteGroup` or `API` joins to the bare prefix (so a mounted index ending in a trailing slash, such as `/admin/`, cannot be written through a mounted `"/"` route — declare the full path directly if you need a trailing slash). Mounting leaves access, errors and transactions as declared; pass `implicit_head=False` (or `True`) on `Mount(prefix, *items, implicit_head=...)` to scope implicit `HEAD` for the `GET` actions inside that mount (default `None` inherits from enclosing mounts or `Hinoki`, and the innermost non-`None` mount wins; see [turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head)). `excluded_security_headers=("x-frame-options",)` scopes the [security headers](https://hinoki.caspel.dev/dev/web-security.md#security-header-exclusions) the answers of its actions leave out in the same way. `input_errors=errors.InputErrors(...)` chooses the [validation answer](https://hinoki.caspel.dev/dev/errors-validation.md#answer-validation-failures-with-your-own-error) of the actions inside the mount that do not choose one themselves.
 
 ## What `include` accepts
 
@@ -6803,7 +6826,7 @@ async def invoice_label(request: Request, invoice_id: UUID) -> InvoiceLabel:
     return InvoiceLabel(id=invoice_id, locale=locale)
 ```
 
-Request path, query and body values are validated before the handler runs; a `Schema` body uses `Schema.validate()` and reports nested field errors with its parameter prefix. To look a row up first and judge the body afterwards, see [answer after your own lookup](https://hinoki.caspel.dev/dev/errors.md#answer-after-your-own-lookup). Discriminated request variants belong in a wrapper `Schema` field (`Annotated[Cat | Dog, Field(discriminator="kind")]`); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in `Query[...]`, [`Form[...]`](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies), [`XML[...]`](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies) and [lax query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters).
+Request path, query and body values are validated before the handler runs; a `Schema` body uses `Schema.validate()` and reports nested field errors with its parameter prefix. To look a row up first and judge the body afterwards, see [answer after your own lookup](https://hinoki.caspel.dev/dev/errors-validation.md#answer-after-your-own-lookup). Discriminated request variants belong in a wrapper `Schema` field (`Annotated[Cat | Dog, Field(discriminator="kind")]`); bare union body parameters are not supported. Hinoki does not coerce input values into different types, except in `Query[...]`, [`Form[...]`](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies), [`XML[...]`](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies) and [lax query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters).
 
 Return a `Schema` built from the row: `InvoiceOut.from_model(row)` or `InvoiceOut.from_models(rows)` ([model schemas](https://hinoki.caspel.dev/dev/model-schemas.md)). A returned `dict` or `Model` where a `Schema` is declared is a `500 internal_error` ([the response check](https://hinoki.caspel.dev/dev/endpoints.md#the-response-is-checked-against-the-annotation)). Use a wrapper `Schema` for a discriminated response union too; bare union return annotations are rejected by OpenAPI generation.
 
@@ -7787,7 +7810,7 @@ class Invoices(API):
         return Invoice.filter(account_id=caller.user.account_id)
 ```
 
-Apply visibility filters (such as `archived=False`) in `get_queryset` or `filter_queryset`, and enforce mandatory tenant or account boundaries with [`RowScope`](https://hinoki.caspel.dev/dev/crud.md#mandatory-row-scope) via `scope=`; `owner=` is an independent write safeguard, not read authorization. Relations are never loaded implicitly: load them in `to_schema`, and in `written_queryset` for the answer to a write, independently of filters that might hide the changed row from later list requests. Writes are constrained by the mandatory `scope=`, the query of `get_queryset`, the primary key and the owner column inside the mutation statement. `change` and `remove` must write through that `scoped_queryset` (call `super()` to keep the default mutation).
+Apply visibility filters (such as `archived=False`) in `get_queryset` or `filter_queryset`, and enforce mandatory tenant or account boundaries with [`RowScope`](https://hinoki.caspel.dev/dev/crud-scope.md#mandatory-row-scope) via `scope=`; `owner=` is an independent write safeguard, not read authorization. Relations are never loaded implicitly: load them in `to_schema`, and in `written_queryset` for the answer to a write, independently of filters that might hide the changed row from later list requests. Writes are constrained by the mandatory `scope=`, the query of `get_queryset`, the primary key and the owner column inside the mutation statement. `change` and `remove` must write through that `scoped_queryset` (call `super()` to keep the default mutation).
 
 With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `scope=` nor a `get_queryset` override bounds the reads. The warning is attributed to the resource declaration. Set `scope=`, override `get_queryset`, or omit the read actions. For intentionally public reads, a standard-library warning filter matching `<Model>: owner=<column> constrains writes only` preserves native-lane eligibility.
 
@@ -7869,14 +7892,148 @@ A child resource (a membership, a comment) needs no new declaration: a mixin's
 `owner_column` takes a forward relation path (`owner_column = "team__tenant_id"`),
 so reads and deletes go through the parent, and a create or update whose parent is
 outside the scope answers `422 unknown_reference` and writes nothing (see
-[scoping through forward relations](https://hinoki.caspel.dev/dev/crud.md#scoping-through-forward-relations)).
+[scoping through forward relations](https://hinoki.caspel.dev/dev/crud-scope.md#scoping-through-forward-relations)).
+
+## Row scope
+
+Every generated action needs a row scope. See [CRUD row scope](https://hinoki.caspel.dev/dev/crud-scope.md).
+
+## Reuse
+
+CRUD configuration is plain Python values. Share one `Access` or `CrudAccess`, or bind your defaults once:
+
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+```python
+# notes/apps/billing/resources.py
+from functools import partial
+
+from hinoki import crud
+
+from notes.security import billing_staff
+
+staff_crud = partial(crud, access=billing_staff)
+```
+
+`staff_crud(Invoice, path="/invoices", read=InvoiceOut)` works as a value and as a class decorator. A `@crud` class accepts no base other than `API`, so mixins do not apply.
+
+## Many-to-many fields
+
+A model with `many_to_many(...)` ([relations](https://hinoki.caspel.dev/dev/relations.md#many-to-many)) exposes an ids field named `<field>_ids` by default: `tags` gives `tags_ids`. `ids_name=` overrides the default. The examples below declare `tags: ClassVar[ManyToMany[Tag]] = many_to_many(Tag, ids_name="tag_ids")`, so their schemas say `tag_ids`; without `ids_name` they would say `tags_ids`. The field is a bounded set of the target's keys. Declare it in the schemas and give the targets a scope with `links=`; `all_rows(Tag)` is the explicit way to allow every row:
+
+<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
+```python
+class PostOut(Schema):
+    id: UUID
+    title: str
+    tag_ids: Annotated[set[UUID], Field(max_length=20)]
+
+
+class PostPatch(Schema):
+    title: str | Unset = UNSET
+    tag_ids: Annotated[set[UUID], Field(max_length=20)] | Unset = UNSET
+
+
+@crud(
+    Post,
+    path="/posts",
+    read=PostOut,
+    update=PostPatch,
+    access=writer,
+    links={"tags": lambda user: Tag.filter(owner=user)},
+)
+class Posts(API): ...
+```
+
+* `links=` is required for every relation whose ids field appears in a schema; pass a `RowScope`, `own_rows(Target, column)`, `all_rows(Target)`, or a callable taking `Caller.user` (`None` on public routes). The class form can override `link_queryset(relation, principal)` instead.
+* A write replaces the whole set; an omitted field keeps it and `[]` clears it. Only the links inside the scope are replaced, so links to targets the caller cannot see are neither shown nor removed.
+* An id that does not exist and an id outside the scope give the same `422` (type `unknown_reference`) without echoing the id; more ids than the field's `max_length` is a `422` too. The owner row is checked against `get_queryset` and the owner policy first, and the row and its links are written in one transaction.
+* A read schema includes the ids through a prefetch bounded by the field's limit: one joined target-and-bridge query per owner chunk and relation. Each statement reads that chunk under the database's transaction isolation, and shared targets appear once per link in its rows. Rust builds eligible models; Python orchestrates the prefetch and handles custom row builders. See [many-to-many prefetch](https://hinoki.caspel.dev/dev/relations.md#many-to-many).
+* The `max_length` of every ids field in a create or update schema is required.
+* `own_rows(Tag, "owner")` scopes the targets to those whose text `owner` column equals the caller's id (`Caller.id`); `all_rows(Tag)` allows every row. The owner value is checked again inside the write's transaction, after the owner row is locked.
+
+### Native lane
+
+A route with `scope=` or an ids field runs on the [native lane](https://hinoki.caspel.dev/dev/kiso.md#generated-crud) when the scopes are `RowScope.by_claim(...)` or `RowScope.by_caller(...)` on text columns with `ClaimsJWTAuth`, and every relation it exposes is scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)`, or `RowScope.by_claim(...)` (`identity_key=caller_id` when the resource also sets `owner=`), the target's key is an `int`, `UUID` or `str`, the read field is a non-nullable `set` whose only constraint is `max_length` (at least the relation's `max_items`), with plain items (no item constraints, enums or literals), the create field is required with a `max_length` and the update field is `... | Unset = UNSET`. Rust checks every required `RowScope` before querying (`403` on missing or non-string claim), reads the ids of a page with one `SELECT` on the bridge (a row with more links than `max_items` is a `500`: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server `scope=`/`owner=`, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (`403`, `404`, `422` `unknown_reference`, `max_length`) match the Python lane. A key Rust cannot read (a string longer than the key's `max_length`, for example) is answered by the Python lane. `RowScope.by(...)`, a scope callable, an `Access(user=...)` resolver (reason `user_resolver`), a `link_queryset` override, a model or lifecycle hook, or a `Linked`/`Unlinked` handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.
+
+## Security and validation
+
+Set `owner="author_id"` to assign that column from the authenticated caller on create and constrain update and delete. `identity_key` extracts the owner value from `Caller.user`; its default reads `.id`. `assign` maps additional server-owned columns to functions of the caller's user object. Use `from_user("publication_id")` (from `hinoki`) to declare an attribute (or dotted attribute path such as `from_user("org.id")`) read from `Caller.user`; any callable such as `operator.attrgetter` also works:
+
+<!-- doctest: skip reason="fragment: Post is defined outside this block" -->
+```python
+from hinoki import crud
+from hinoki.resources import from_user
+
+posts = crud(
+    Post,
+    path="/posts",
+    read=PostOut,
+    create=PostCreate,
+    access=editor,
+    owner="author_id",
+    assign={"publication_id": from_user("publication_id")},
+)
+```
+
+When the policy declares a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md), `Caller.user` is what it returns, so `from_user(...)` and the default `identity_key` read the resolved user even with `ClaimsJWTAuth`.
+
+Client schemas cannot accept server-assigned fields. Generated writes require an access policy even when `owner` is configured.
+
+With `ClaimsJWTAuth` there is no user object, so use `identity_key=caller_id` (from `hinoki.resources`): the owner value is then the caller's `Caller.id` (the token `sub`). A foreign update or delete answers `403` and a missing row `404`. This is the only owner declaration that can run natively; see [authentication](https://hinoki.caspel.dev/dev/authentication-jwt.md#claims-only-tokens-on-the-native-lane).
+
+At declaration Hinoki rejects abstract models, unknown schema fields, unsafe nullable fields, missing required create values, update schemas that can overwrite omitted fields, primary-key updates, unknown assigned columns and incompatible derived schemas. `only=` and `exclude=` schemas remain subject to the same checks.
+
+A stored row that the `read=` schema refuses (for example a `max_length` that the data exceeds) is a server fault: the action answers `500`, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers `422`. A create that breaks a unique constraint answers `409 unique_conflict` unless the resource's own [`errors=`](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers) or an error handler you register says otherwise; the resource wins on its own routes, then `app.error_handler(...)`, then the default.
+
+## Error answers
+
+See [CRUD error answers](https://hinoki.caspel.dev/dev/crud-errors.md).
+
+## Model hooks and Kiso
+
+Generated create and PATCH update write through the model, so its [lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md) run: create calls `acreate`, and update saves the item with the scoped query's conditions in its UPDATE, so a row that left the caller's scope since it was read is refused (`403`/`404`). A model that defines any of `before_save`, `before_create`, `after_create` or `after_save` is not eligible for the native create and update routes; they use the Python lane, while its list, retrieve and delete routes stay native. Deleting does not run hooks. A handler registered for the model's `Created`, `Updated` or `Deleted` [event](https://hinoki.caspel.dev/dev/events.md#model-events) likewise moves only the matching action (`create`, `update`, `delete`) to the Python lane, where the event is emitted; update then saves the instance with the scoped UPDATE, as it does for hooks.
+
+On Kiso, eligible generated routes execute in Rust when their schemas and model are supported and the resource has no access policy (other than an unmodified `ClaimsJWTAuth`), owner or assignment rule (other than `identity_key=caller_id`) or custom hook. Ineligible and stale plans use the Python lane. See [Kiso: generated CRUD](https://hinoki.caspel.dev/dev/kiso.md#generated-crud); no switch is required.
+
+## Inspect the generated routes
+
+```sh
+hinoki routes --path /billing/invoices
+```
+
+```text
+GET     /billing/invoices            StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.list
+POST    /billing/invoices            StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.create
+DELETE  /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.delete
+GET     /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.retrieve
+PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.update
+```
+
+Generated routes appear in the OpenAPI document with their schemas, access policies, status codes and pagination. See the [CRUD API reference](https://hinoki.caspel.dev/dev/reference/crud.md). Prefer a handwritten action when a workflow has its own state transitions, errors or side effects beyond one model mutation.
+
+## Customizing generated paths, schemas, filters and responses
+
+* `detail=DetailSchema` gives `retrieve` its own output schema while `read=` stays on `list`, `create` and `update`.
+* `item_name="id"` renames the `{item_id}` path parameter on `retrieve`, `update` and `delete`.
+* `update_method="PUT"` serves the generated `update` on `PUT` instead of the default `PATCH`; the body stays a partial update, so choose it only to keep an existing wire contract.
+* `operation_ids={"list": "list_items", ...}` sets explicit OpenAPI `operationId` values per action.
+* On `FilterSet`, set `extra = "ignore"` to ignore undeclared query keys instead of returning `422`, and use `Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]` to expose query parameter names that differ from the model column.
+* `errors=CrudErrors(...)` chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see [Choose the error answers](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers).
+* Combine `Pagination(..., envelope=...)` (including the built-in `ItemsPage` envelope for `{"items": [...], "count": N}`), `to_schema` (for item shaping) and [`Hinoki(..., error_formatter=...)`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) (for generated `400`/`404`/`409`/`422` answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain `PageNumberPagination` uses the native CRUD lane (`wire_list_rows`), whereas setting `envelope=`, `cap_page_size=True`, `stable=False`, a custom `max_number=`, `repeated="last"`, `integral_decimal=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
+* `stable_order=False` (or `pagination=PageNumberPagination(stable=False)` / `LimitOffsetPagination(stable=False)`) stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while `@db.ordered_by`, `get_queryset` and client `order` still apply. When the order is not unique, rows may repeat or be skipped across pages. `CursorPagination` needs an order and refuses `stable_order=False` with `RegistrationError`. The list also stays off the native CRUD lane (reason `unordered`).
+
+# CRUD row scope
+
+Source: https://hinoki.caspel.dev/dev/crud-scope.md
+
+Mandatory row scope for generated CRUD. See [CRUD](https://hinoki.caspel.dev/dev/crud.md) for the rest of the generated API.
 
 ## Mandatory row scope
 
 Use `RowScope` (`from hinoki.resources import RowScope`) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:
 
 * `RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))`: reads an attribute from `Caller.user` (or calls a function `key(user)`).
-* `RowScope.by_claim(Invoice, "tenant_id", "tenant_id")`: reads a verified JWT claim from `Caller.claims` (compatible with [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane)).
+* `RowScope.by_claim(Invoice, "tenant_id", "tenant_id")`: reads a verified JWT claim from `Caller.claims` (compatible with [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication-jwt.md#claims-only-tokens-on-the-native-lane)).
 * `RowScope.by_caller(Invoice, "account_id")`: matches a text column against `Caller.id`.
 
 <!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
@@ -8062,92 +8219,11 @@ class Invoices(API):
 
 When `omit=("update",)` (or any other subset) drops a generated action, the remaining generated actions keep their behavior and native-lane eligibility. A method named like an action that `crud(...)` still generates (`list`, `retrieve`, `create`, `update`, `delete`) raises `RegistrationError` when the class is declared. A handwritten route at the same method and path as a still-generated one fails when the class is included.
 
-## Reuse
+# CRUD error answers
 
-CRUD configuration is plain Python values. Share one `Access` or `CrudAccess`, or bind your defaults once:
+Source: https://hinoki.caspel.dev/dev/crud-errors.md
 
-<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
-```python
-# notes/apps/billing/resources.py
-from functools import partial
-
-from hinoki import crud
-
-from notes.security import billing_staff
-
-staff_crud = partial(crud, access=billing_staff)
-```
-
-`staff_crud(Invoice, path="/invoices", read=InvoiceOut)` works as a value and as a class decorator. A `@crud` class accepts no base other than `API`, so mixins do not apply.
-
-## Many-to-many fields
-
-A model with `many_to_many(...)` ([relations](https://hinoki.caspel.dev/dev/relations.md#many-to-many)) exposes an ids field named `<field>_ids` by default: `tags` gives `tags_ids`. `ids_name=` overrides the default. The examples below declare `tags: ClassVar[ManyToMany[Tag]] = many_to_many(Tag, ids_name="tag_ids")`, so their schemas say `tag_ids`; without `ids_name` they would say `tags_ids`. The field is a bounded set of the target's keys. Declare it in the schemas and give the targets a scope with `links=`; `all_rows(Tag)` is the explicit way to allow every row:
-
-<!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
-```python
-class PostOut(Schema):
-    id: UUID
-    title: str
-    tag_ids: Annotated[set[UUID], Field(max_length=20)]
-
-
-class PostPatch(Schema):
-    title: str | Unset = UNSET
-    tag_ids: Annotated[set[UUID], Field(max_length=20)] | Unset = UNSET
-
-
-@crud(
-    Post,
-    path="/posts",
-    read=PostOut,
-    update=PostPatch,
-    access=writer,
-    links={"tags": lambda user: Tag.filter(owner=user)},
-)
-class Posts(API): ...
-```
-
-* `links=` is required for every relation whose ids field appears in a schema; pass a `RowScope`, `own_rows(Target, column)`, `all_rows(Target)`, or a callable taking `Caller.user` (`None` on public routes). The class form can override `link_queryset(relation, principal)` instead.
-* A write replaces the whole set; an omitted field keeps it and `[]` clears it. Only the links inside the scope are replaced, so links to targets the caller cannot see are neither shown nor removed.
-* An id that does not exist and an id outside the scope give the same `422` (type `unknown_reference`) without echoing the id; more ids than the field's `max_length` is a `422` too. The owner row is checked against `get_queryset` and the owner policy first, and the row and its links are written in one transaction.
-* A read schema includes the ids through a prefetch bounded by the field's limit: one joined target-and-bridge query per owner chunk and relation. Each statement reads that chunk under the database's transaction isolation, and shared targets appear once per link in its rows. Rust builds eligible models; Python orchestrates the prefetch and handles custom row builders. See [many-to-many prefetch](https://hinoki.caspel.dev/dev/relations.md#many-to-many).
-* The `max_length` of every ids field in a create or update schema is required.
-* `own_rows(Tag, "owner")` scopes the targets to those whose text `owner` column equals the caller's id (`Caller.id`); `all_rows(Tag)` allows every row. The owner value is checked again inside the write's transaction, after the owner row is locked.
-
-### Native lane
-
-A route with `scope=` or an ids field runs on the [native lane](https://hinoki.caspel.dev/dev/kiso.md#generated-crud) when the scopes are `RowScope.by_claim(...)` or `RowScope.by_caller(...)` on text columns with `ClaimsJWTAuth`, and every relation it exposes is scoped with `all_rows(...)`, `own_rows(...)`, `RowScope.by_caller(...)`, or `RowScope.by_claim(...)` (`identity_key=caller_id` when the resource also sets `owner=`), the target's key is an `int`, `UUID` or `str`, the read field is a non-nullable `set` whose only constraint is `max_length` (at least the relation's `max_items`), with plain items (no item constraints, enums or literals), the create field is required with a `max_length` and the update field is `... | Unset = UNSET`. Rust checks every required `RowScope` before querying (`403` on missing or non-string claim), reads the ids of a page with one `SELECT` on the bridge (a row with more links than `max_items` is a `500`: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server `scope=`/`owner=`, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (`403`, `404`, `422` `unknown_reference`, `max_length`) match the Python lane. A key Rust cannot read (a string longer than the key's `max_length`, for example) is answered by the Python lane. `RowScope.by(...)`, a scope callable, an `Access(user=...)` resolver (reason `user_resolver`), a `link_queryset` override, a model or lifecycle hook, or a `Linked`/`Unlinked` handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.
-
-## Security and validation
-
-Set `owner="author_id"` to assign that column from the authenticated caller on create and constrain update and delete. `identity_key` extracts the owner value from `Caller.user`; its default reads `.id`. `assign` maps additional server-owned columns to functions of the caller's user object. Use `from_user("publication_id")` (from `hinoki`) to declare an attribute (or dotted attribute path such as `from_user("org.id")`) read from `Caller.user`; any callable such as `operator.attrgetter` also works:
-
-<!-- doctest: skip reason="fragment: Post is defined outside this block" -->
-```python
-from hinoki import crud
-from hinoki.resources import from_user
-
-posts = crud(
-    Post,
-    path="/posts",
-    read=PostOut,
-    create=PostCreate,
-    access=editor,
-    owner="author_id",
-    assign={"publication_id": from_user("publication_id")},
-)
-```
-
-When the policy declares a [user resolver](https://hinoki.caspel.dev/dev/user-resolution.md), `Caller.user` is what it returns, so `from_user(...)` and the default `identity_key` read the resolved user even with `ClaimsJWTAuth`.
-
-Client schemas cannot accept server-assigned fields. Generated writes require an access policy even when `owner` is configured.
-
-With `ClaimsJWTAuth` there is no user object, so use `identity_key=caller_id` (from `hinoki.resources`): the owner value is then the caller's `Caller.id` (the token `sub`). A foreign update or delete answers `403` and a missing row `404`. This is the only owner declaration that can run natively; see [authentication](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane).
-
-At declaration Hinoki rejects abstract models, unknown schema fields, unsafe nullable fields, missing required create values, update schemas that can overwrite omitted fields, primary-key updates, unknown assigned columns and incompatible derived schemas. `only=` and `exclude=` schemas remain subject to the same checks.
-
-A stored row that the `read=` schema refuses (for example a `max_length` that the data exceeds) is a server fault: the action answers `500`, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers `422`. A create that breaks a unique constraint answers `409 unique_conflict` unless the resource's own [`errors=`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) or an error handler you register says otherwise; the resource wins on its own routes, then `app.error_handler(...)`, then the default.
+Choose the error answers of generated CRUD. See [CRUD](https://hinoki.caspel.dev/dev/crud.md) for the rest of the generated API.
 
 ## Choose the error answers
 
@@ -8290,39 +8366,6 @@ class Archives(API):
 ```
 
 The default keeps the eager `422`. A semantic limit that shares a constraint family with a structural one (`max_length=10000` in the schema and 255 in the domain) stays in the hook: `defer=` takes a constraint type, not a threshold. `input_errors=` together with `errors=CrudErrors(validation=...)` is a `RegistrationError`, because both would answer invalid input. A resource with `input_errors=` runs `create` and `update` on the Python lane (reason `input_errors`).
-
-## Model hooks and Kiso
-
-Generated create and PATCH update write through the model, so its [lifecycle hooks](https://hinoki.caspel.dev/dev/model-hooks.md) run: create calls `acreate`, and update saves the item with the scoped query's conditions in its UPDATE, so a row that left the caller's scope since it was read is refused (`403`/`404`). A model that defines any of `before_save`, `before_create`, `after_create` or `after_save` is not eligible for the native create and update routes; they use the Python lane, while its list, retrieve and delete routes stay native. Deleting does not run hooks. A handler registered for the model's `Created`, `Updated` or `Deleted` [event](https://hinoki.caspel.dev/dev/events.md#model-events) likewise moves only the matching action (`create`, `update`, `delete`) to the Python lane, where the event is emitted; update then saves the instance with the scoped UPDATE, as it does for hooks.
-
-On Kiso, eligible generated routes execute in Rust when their schemas and model are supported and the resource has no access policy (other than an unmodified `ClaimsJWTAuth`), owner or assignment rule (other than `identity_key=caller_id`) or custom hook. Ineligible and stale plans use the Python lane. See [Kiso: generated CRUD](https://hinoki.caspel.dev/dev/kiso.md#generated-crud); no switch is required.
-
-## Inspect the generated routes
-
-```sh
-hinoki routes --path /billing/invoices
-```
-
-```text
-GET     /billing/invoices            StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.list
-POST    /billing/invoices            StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.create
-DELETE  /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.delete
-GET     /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.retrieve
-PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.billing.routes.InvoiceCrud.update
-```
-
-Generated routes appear in the OpenAPI document with their schemas, access policies, status codes and pagination. See the [CRUD API reference](https://hinoki.caspel.dev/dev/reference/crud.md). Prefer a handwritten action when a workflow has its own state transitions, errors or side effects beyond one model mutation.
-
-## Customizing generated paths, schemas, filters and responses
-
-* `detail=DetailSchema` gives `retrieve` its own output schema while `read=` stays on `list`, `create` and `update`.
-* `item_name="id"` renames the `{item_id}` path parameter on `retrieve`, `update` and `delete`.
-* `update_method="PUT"` serves the generated `update` on `PUT` instead of the default `PATCH`; the body stays a partial update, so choose it only to keep an existing wire contract.
-* `operation_ids={"list": "list_items", ...}` sets explicit OpenAPI `operationId` values per action.
-* On `FilterSet`, set `extra = "ignore"` to ignore undeclared query keys instead of returning `422`, and use `Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]` to expose query parameter names that differ from the model column.
-* `errors=CrudErrors(...)` chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see [Choose the error answers](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers).
-* Combine `Pagination(..., envelope=...)` (including the built-in `ItemsPage` envelope for `{"items": [...], "count": N}`), `to_schema` (for item shaping) and [`Hinoki(..., error_formatter=...)`](https://hinoki.caspel.dev/dev/errors.md#customize-the-error-response-shape) (for generated `400`/`404`/`409`/`422` answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain `PageNumberPagination` uses the native CRUD lane (`wire_list_rows`), whereas setting `envelope=`, `cap_page_size=True`, `stable=False`, a custom `max_number=`, `repeated="last"`, `integral_decimal=True`, or `LimitOffsetPagination` opts the list route into the Python lane (`python_list_rows`).
-* `stable_order=False` (or `pagination=PageNumberPagination(stable=False)` / `LimitOffsetPagination(stable=False)`) stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while `@db.ordered_by`, `get_queryset` and client `order` still apply. When the order is not unique, rows may repeat or be skipped across pages. `CursorPagination` needs an order and refuses `stable_order=False` with `RegistrationError`. The list also stays off the native CRUD lane (reason `unordered`).
 
 # CRUD mixins
 
@@ -8793,7 +8836,7 @@ def card_declined(error: CardDeclined) -> errors.APIError:
 * `app.errors.handle(Kind)` is the same call without the `app` checks.
 * The decorator needs the module-level `app` ([Register routes](https://hinoki.caspel.dev/dev/routes.md#the-application-module)); `app.error_handler(Kind)(handler)` registers a function defined elsewhere.
 
-Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either, or register `@app.error_handler(ForeignKeyViolation)` (imported from `hinoki.db`) to translate foreign-key constraint failures (such as `409`) instead of returning `500 internal_error`. To change these answers for one generated CRUD resource only, give `crud(...)` an [`errors=CrudErrors(...)`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers); the resource's mapping wins over `app.error_handler(...)` on its own routes.
+Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either, or register `@app.error_handler(ForeignKeyViolation)` (imported from `hinoki.db`) to translate foreign-key constraint failures (such as `409`) instead of returning `500 internal_error`. To change these answers for one generated CRUD resource only, give `crud(...)` an [`errors=CrudErrors(...)`](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers); the resource's mapping wins over `app.error_handler(...)` on its own routes.
 
 ## Customize the error response shape
 
@@ -8956,7 +8999,7 @@ def format_error(event: ErrorEvent) -> Response | None:
     return Response(event.status, json.dumps(body), content_type="application/json")
 ```
 
-Branch on `event.problems`, which is filled for every validation answer, not on the status: a generated CRUD resource that remaps validation with [`errors=CrudErrors(validation=...)`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) answers another status and still fills `problems`, with `event.exc` the original `ValidationError`.
+Branch on `event.problems`, which is filled for every validation answer, not on the status: a generated CRUD resource that remaps validation with [`errors=CrudErrors(validation=...)`](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers) answers another status and still fills `problems`, with `event.exc` the original `ValidationError`.
 
 A body `{"count": "x"}` for `count: int` becomes `{"type": "int_parsing", "loc": ["body", "payload", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}`. The mapping covers `required`, type mismatches, `ge`/`le`/`gt`/`lt`, `min_length`/`max_length`, `one_of`, `pattern`, `extra_forbidden` and `datetime`. Anything else, and a union failure, becomes a generic `value_error` with Hinoki's own message. Messages are pydantic's English templates; the detailed text of the UUID parser is not reproduced, and a length bound on a mapping reads as a list's.
 
@@ -9001,6 +9044,22 @@ The consistency rule and the documentation see only the classes an action declar
 
 `code_field=None` is for a body that carries no code, such as `{"detail": "text"}`: an action's declared errors then refer to the `Error` component and list no `enum`. [The `django-ninja` profile](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md#the-profile) sets it.
 
+## Validation, binding and database errors
+
+Input that fails binding or schema validation, and database constraint failures on handwritten routes, have their own page: [validation, binding and database errors](https://hinoki.caspel.dev/dev/errors-validation.md).
+
+## Check the contract
+
+Use `ASGIClient(..., strict_errors=True)` in tests to fail if a handler returns an error that it did not declare (an error answered by an `app.error_handler` counts too). `hinoki check` can also enforce rules about access, transaction, response and schema declarations; see [rules](https://hinoki.caspel.dev/dev/rules.md).
+
+Earlier revisions exported these names from `hinoki` itself and kept the HTTP errors in `hinoki.httperrors`; both are gone. Use `errors.<Name>`; `from hinoki import NotFound` raises `ImportError`.
+
+# Validation, binding and database errors
+
+Source: https://hinoki.caspel.dev/dev/errors-validation.md
+
+How Hinoki answers input that fails binding or validation, and database constraint failures on handwritten routes. [Errors](https://hinoki.caspel.dev/dev/errors.md) covers the built-in answers, your own errors and the error body shape.
+
 ## Validation and binding errors
 
 Input that does not match a path, query, header or body annotation fails before the handler runs. Schema validation is strict and reports field paths with `422`. Unsupported content types receive `415`; an empty JSON body receives `400` with `code: "missing_body"`, while non-empty malformed supported content receives a parser error (`code: "invalid_json"` for JSON). Hinoki follows RFC 9110 here: `400` indicates missing or syntactically malformed request content, whereas `422` indicates syntactically valid content that fails `Schema` validation (porting profiles such as `hinoki.porting.fastapi` rewrite both `missing_body` and `invalid_json` to `422`). A body larger than `execution.max_body_bytes`, or a multipart part larger than its parser's `max_part_bytes`, receives `413 payload_too_large`. Query strings over `execution.max_query_bytes` receive `414 uri_too_long`; combined headers over `execution.max_header_bytes` receive `431 headers_too_large`. A `Host` outside the `allowed_hosts` setting receives `400 disallowed_host`, and a CORS preflight from an origin outside `cors.origins` receives `403 cors_origin_denied` ([hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md#debug-allowed-hosts-and-cors)). These are framework-level failures and do not need to be listed in the action's `errors=`.
@@ -9035,7 +9094,7 @@ orders = RouteGroup(
 - A request with problems in several sources answers the class of the first one in the order path, query, body, with every problem in `details`.
 - The class is an `APIError` subclass with a `4XX` status and no `details_schema`; anything else raises `TypeError`. A `ValidationError` the action raises itself is not remapped.
 - The OpenAPI document lists each class under its status with the problems as `details`, and drops the default `422` when every source is mapped. `ASGIClient(..., strict_errors=True)` accepts these codes.
-- A generated CRUD action takes `input_errors=` from its `Mount` or the application; its own [`CrudErrors(validation=...)`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) wins for the body of a write. On [Kiso](https://hinoki.caspel.dev/dev/kiso.md) a hand-written action keeps its lane; a generated CRUD plan with `input_errors=` or `forbidden_query=` runs in Python (reason `input_errors` or `forbidden_query`).
+- A generated CRUD action takes `input_errors=` from its `Mount` or the application; its own [`CrudErrors(validation=...)`](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers) wins for the body of a write. On [Kiso](https://hinoki.caspel.dev/dev/kiso.md) a hand-written action keeps its lane; a generated CRUD plan with `input_errors=` or `forbidden_query=` runs in Python (reason `input_errors` or `forbidden_query`).
 
 ### Decide the answer from all the problems
 
@@ -9233,7 +9292,7 @@ async def create_invoice(payload: InvoiceIn) -> dict[str, str]:
 
 * `errors.DbErrors` accepts `unique`, `foreign_key`, `check`, `not_null` and `protected`. Each option takes a `4XX` `APIError` subclass (with `commit=False`), a `4XX` HTTP status integer (which uses the built-in `UniqueConflict`, `ForeignKeyConflict`, `CheckConflict`, `NotNullConflict` or `ProtectedConflict` code at that status), or `None` to leave that failure unmapped. `unique` defaults to `errors.UniqueConflict` (`409`).
 * When an `atomic=True` action raises a database error, Hinoki rolls the transaction back before translating the exception into the HTTP error. Key values, constraint names and SQL statements are never included in the response body.
-* Mapped classes are listed in OpenAPI and accepted by `ASGIClient(..., strict_errors=True)`. On generated `crud(...)` routes, [`CrudErrors`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) takes precedence over `db_errors=`.
+* Mapped classes are listed in OpenAPI and accepted by `ASGIClient(..., strict_errors=True)`. On generated `crud(...)` routes, [`CrudErrors`](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers) takes precedence over `db_errors=`.
 
 ### Choose the duplicate error for one write
 
@@ -9259,12 +9318,6 @@ When `security.redirect_https` is enabled, a plain HTTP request receives `308` w
 `ModelValidationError` is raised before an ORM insert or update when a Model field constraint or custom validator refuses a value. In an HTTP request it uses the same `422 validation_error` response shape as Schema validation, including field paths, codes and messages. The admin displays the field messages in its form. Keep Schema validation at the request boundary; Model checks also cover non-HTTP writes. See [Model field constraints and validators](https://hinoki.caspel.dev/dev/models.md#model-field-constraints-and-validators).
 
 Every HTTP request receives a request ID in the configured `server.request_id_header` header (`x-request-id` by default). Hinoki generates the ID unless `server.trust_request_id=True` and the request comes from a configured trusted proxy with a valid inbound ID. Built-in error bodies also include `request_id`. A `GET` action may [leave the header out](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out) (the ID stays in the body and the log). Use the ID to connect a client report with the server log entry. Unhandled exceptions are logged with the ID and returned as `500 internal_error` without exposing exception text. The `debug` setting adds the exception type, message and traceback to that answer for development.
-
-## Check the contract
-
-Use `ASGIClient(..., strict_errors=True)` in tests to fail if a handler returns an error that it did not declare (an error answered by an `app.error_handler` counts too). `hinoki check` can also enforce rules about access, transaction, response and schema declarations; see [rules](https://hinoki.caspel.dev/dev/rules.md).
-
-Earlier revisions exported these names from `hinoki` itself and kept the HTTP errors in `hinoki.httperrors`; both are gone. Use `errors.<Name>`; `from hinoki import NotFound` raises `ImportError`.
 
 # Stream a response
 
@@ -12928,7 +12981,7 @@ Readers of a 3.1 document that look only at the standard method fields do not se
 * The first line of the handler docstring becomes `summary`; the remaining lines become `description`.
 * Path, query and pagination parameters come from the bound handler signature. A list with [`filters=`](https://hinoki.caspel.dev/dev/crud.md#filter-order-and-search-the-list) documents one typed query parameter per filter: `boolean`, `integer`, `number` or `string` schemas (with `format` for dates, instants, UUIDs and decimals, and an `enum` for a `Literal`), `name.from` and `name.to` for a `Range`, `name.null` for a nullable field, a comma-separated array (`style: form`, `explode: false`, `maxItems`) for `In`, `search` with its length limit, and `ordering` as an array whose `enum` is each declared key and its `-` form. The same parameters appear in 3.1 and 3.2 documents. Body fields and successful response fields come from `Schema` annotations. Parser and renderer media types supply the content types.
 * Typed `UploadedFile` parameters generate a `multipart/form-data` request body with binary file properties. Repeated files use an array of binary items; optional single-file bindings are not required in the body or property list. A `Form[Schema]` body next to files is documented as one object holding the schema's fields and the file properties, with the schema's `additionalProperties` and both lists of required names. Text keys read dynamically through `request.POST` are not inferred or listed.
-* A declared `errors=(...)` adds response entries for those `APIError` classes; an error with a `details_schema` also documents its `details` ([typed error details](https://hinoki.caspel.dev/dev/errors.md#typed-error-details)). Request binding and schema validation errors are documented as `422` where the action has request inputs; with [`input_errors=`](https://hinoki.caspel.dev/dev/errors.md#answer-validation-failures-with-your-own-error) the chosen classes, and the ones an answer function [`declares=`](https://hinoki.caspel.dev/dev/errors.md#decide-the-answer-from-all-the-problems), are documented under their statuses instead, and the `422` stays only for a source left on the default.
+* A declared `errors=(...)` adds response entries for those `APIError` classes; an error with a `details_schema` also documents its `details` ([typed error details](https://hinoki.caspel.dev/dev/errors.md#typed-error-details)). Request binding and schema validation errors are documented as `422` where the action has request inputs; with [`input_errors=`](https://hinoki.caspel.dev/dev/errors-validation.md#answer-validation-failures-with-your-own-error) the chosen classes, and the ones an answer function [`declares=`](https://hinoki.caspel.dev/dev/errors-validation.md#decide-the-answer-from-all-the-problems), are documented under their statuses instead, and the `422` stays only for a source left on the default.
 * The statuses of [`responses=`](https://hinoki.caspel.dev/dev/endpoints.md#answer-several-statuses) are documented with their bodies, headers and descriptions.
 * `access=...` adds a security requirement when its authentication provider supplies an OpenAPI scheme. Authentication responses are included in the operation.
 * Admin HTML routes marked `hide_from_docs` are omitted.
@@ -13896,6 +13949,110 @@ shows a complete login with constant-time behaviour for unknown users.
 
 ## Verify JSON Web Tokens
 
+`JWTAuth` verifies signed tokens, with keys from your settings or a JWKS endpoint, and `ClaimsJWTAuth` runs on the native lane. See [verify JSON Web Tokens](https://hinoki.caspel.dev/dev/authentication-jwt.md).
+
+## The policies of the billing examples {#billing-policies}
+
+The endpoint, CRUD and transaction guides import `billing_staff` and
+`billing_admin` from one module. Declare the policies once and import them
+wherever an action or `RouteGroup` names them:
+
+```python
+# notes/security.py
+from collections.abc import Sequence
+from typing import ClassVar
+
+from hinoki import Access
+from hinoki.auth import Permission
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
+
+
+class BillingPermission(Permission):
+    MANAGE = "billing:manage"
+    ADMIN = "billing:admin"
+
+
+class StaffTokens(ClaimsJWTAuth):
+    keys: ClassVar[Sequence[JWTKey]] = (
+        JWTKey("2026-11", "HS256", b"0123456789abcdef0123456789abcdef"),
+    )  # read the key from a Secret in a real application
+
+
+tokens = StaffTokens()
+billing_staff = Access(auth=tokens, permissions=[BillingPermission.MANAGE])
+billing_admin = Access(auth=tokens, permissions=[BillingPermission.ADMIN])
+```
+
+A token from `tokens.issue({"sub": "u1", "scopes": ["billing:manage"]}, ttl=900)`
+passes `billing_staff`; without a token the answer is `401`, and with a token
+that lacks the permission it is `403`.
+
+Generated CRUD routes protected by an unmodified `ClaimsJWTAuth` can run on the native lane. Rust only admits requests: a single `Authorization: Bearer <token>` header whose token verifies (signature, expiry, issuer, audience, `sub`) and carries every required permission goes straight to the native action. Every other request, including a missing, malformed, expired, forged or under-privileged one, is handed to the Python pipeline, which answers exactly as it does without the native lane (`401` with the challenge, or `403`). With `owner` and `identity_key = caller_id`, create, update and delete are native too: Rust sets the owner column from `sub`, and update/delete are constrained to rows that `sub` owns. Foreign or missing rows, and MySQL/MariaDB, are answered by the Python pipeline. A subclass that overrides a method, a modified instance, or any other auth class keeps the route on Python. The route's key, issuer, audience, leeway and permission snapshot is rechecked about once per second; reassigning them disarms the native plan until the worker restarts, so a rotation reaches native routes after that interval, not per verification. `hinoki routes --lanes` shows which lane each route uses.
+
+Rust verifies the token on these routes too: a handler route protected by an unmodified `ClaimsJWTAuth` (not generated CRUD) is authenticated by Rust, which admits the caller or answers `401` or `403` itself with the same body and `WWW-Authenticate` challenge as Python, in the same order relative to path/query errors, the rate limit and body validation. Rust defers to Python for anything it cannot decide identically: several `Authorization` headers, a value that is not a plain `Bearer <token>`, or a request Rust already found malformed. A rate limit still runs afterwards in Python, with the admitted caller. Error handlers registered with `app.errors` do not apply to these answers, on either path, because they translate other exceptions. The provider and policy are checked about once per second as for CRUD routes.
+
+## Custom multi-credential providers
+
+When an application accepts several credential types in priority order (for example a `Bearer` session token, an external OIDC JWT, and a cookie), subclass `BaseAuth` (`from hinoki.auth import BaseAuth, Credentials`):
+
+* `credentials.headers` has lowercased header names; `credentials.cookies` is the parsed `Cookie` header (first value of a repeated name, quotes removed), see [cookies](https://hinoki.caspel.dev/dev/cookies.md#read-the-requests-cookies). `core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")` still reads one cookie.
+* Set `uses_cookie = True` when reading a cookie. Unsafe HTTP methods then require same-origin `Origin` or `Sec-Fetch-Site` evidence. Set `uses_session = True` only when the provider also reads `Credentials.session`, which additionally requires the session CSRF token.
+* Set `challenge = None` to omit `WWW-Authenticate` on `401`.
+* `database_var` is active during `authenticate`, so ORM queries work directly. For HTTP clients of your own, manage the client in a worker-owned `Module.lifespan` ([modules](https://hinoki.caspel.dev/dev/modules.md)) and read it via a module-bound handle or `ContextVar`.
+* Custom `BaseAuth` providers run in Python on both Granian and Kiso (Rust zero-Python auth is limited to unmodified `ClaimsJWTAuth`).
+
+### Combine providers with `AnyOf`
+
+`AnyOf` composes providers for one action without writing the loop yourself:
+
+<!-- doctest: skip reason="fragment: HeaderToken is defined outside this block" -->
+```python
+from hinoki import Access
+from hinoki.auth import AnyOf
+
+user_auth = AnyOf(HeaderToken(), AccessToken(), CookieSession(), challenge="Bearer")
+user_access = Access(auth=user_auth, permissions=["posts:read"])
+```
+
+A list (or tuple) of providers as `auth` is shorthand for `AnyOf` with its default options. Write `AnyOf` when you need `challenge` or `on_invalid`, or want to name the combination and reuse it:
+
+<!-- doctest: skip reason="fragment: Access is defined outside this block" -->
+```python
+user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
+```
+
+* Providers run in order; the first to return a `Caller` wins and the permissions of `Access` are then checked as usual (`403` if missing).
+* A provider that returns `None` (no credential of its kind) passes the request on. One that raises `Unauthorized` (a credential that is present and wrong) stops the chain with `401`, so a bad header is never rescued by a valid cookie. `on_invalid="continue"` tries the next provider instead; if none accepts, the first rejection is answered.
+* With no credential at all the answer is one `401` with one `WWW-Authenticate` header: `challenge` if given, else the first challenge a member declares, else none.
+* It takes 1 to 8 providers (`TypeError` for none or a non-provider, `ValueError` for more than 8). A member with `uses_cookie = True` keeps the same-origin check on unsafe methods for every request that carries a cookie, even one authenticated by a header (the safe side).
+* `AuthRejected` reports `missing` once when every provider returned `None`, and `invalid` when one rejected.
+* OpenAPI lists one security requirement per member that has a scheme, which means "any of these". Members without a scheme (a cookie provider, for example) add none; if none has a scheme the operation lists no security requirement.
+* An `AnyOf` runs in Python on both Granian and Kiso.
+
+## Errors and edge cases
+
+- Return `None` for an unknown credential; let unexpected exceptions propagate, they are server errors, not `401`.
+- `JWTAuth` leeway must be 0–120 seconds; another value fails when the provider is built.
+- A provider whose JWKS cannot be read and has no usable keys answers `503` `auth_unavailable`; see [keys from a JWKS endpoint](https://hinoki.caspel.dev/dev/authentication-jwt.md#keys-from-a-jwks-endpoint).
+- Providers hold no per-request state: one instance serves every request and worker thread.
+- A resolver in `Access(user=...)` runs after the permission check and returns the user object (never a `Caller`); `None` answers `403 unknown_user`, and an exception is a server error.
+- Hinoki does not create users, sessions or permission rules: those remain your application's data and policy.
+- A refusal by an access policy emits an `AuthRejected` [event](https://hinoki.caspel.dev/dev/events.md#authentication-and-rate-limit-events) (`missing`, `invalid`, `forbidden` or `unknown_user`, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.
+
+## See also
+
+- [Rules](https://hinoki.caspel.dev/dev/rules.md): make "every private action has a policy" a checked promise.
+- [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md): the browser-facing side of security.
+- [Authentication reference](https://hinoki.caspel.dev/dev/reference/auth.md)
+
+# Verify JSON Web Tokens
+
+Source: https://hinoki.caspel.dev/dev/authentication-jwt.md
+
+Keys, JWKS endpoints, claims-only tokens and token tests. [Authentication and access](https://hinoki.caspel.dev/dev/authentication.md) covers providers, policies and password hashing.
+
+## Verify JSON Web Tokens
+
 Subclass `JWTAuth[User]`, list the keys and implement `resolve_claims`, which
 turns verified claims into a `Caller` (or `None`). When `resolve_claims` accepts
 a second parameter (`resolve_claims(self, claims, credentials=None)`), it also
@@ -14214,100 +14371,6 @@ async def me(caller: Caller[None]) -> WhoAmI:
 `tokens.issue({"sub": "u1", "scopes": ["notes:write"]}, ttl=900)` signs with the
 first key that can sign and sets `iat`, `exp`, and `iss`/`aud` when configured.
 
-### The policies of the billing examples {#billing-policies}
-
-The endpoint, CRUD and transaction guides import `billing_staff` and
-`billing_admin` from one module. Declare the policies once and import them
-wherever an action or `RouteGroup` names them:
-
-```python
-# notes/security.py
-from collections.abc import Sequence
-from typing import ClassVar
-
-from hinoki import Access
-from hinoki.auth import Permission
-from hinoki.crypto import ClaimsJWTAuth, JWTKey
-
-
-class BillingPermission(Permission):
-    MANAGE = "billing:manage"
-    ADMIN = "billing:admin"
-
-
-class StaffTokens(ClaimsJWTAuth):
-    keys: ClassVar[Sequence[JWTKey]] = (
-        JWTKey("2026-11", "HS256", b"0123456789abcdef0123456789abcdef"),
-    )  # read the key from a Secret in a real application
-
-
-tokens = StaffTokens()
-billing_staff = Access(auth=tokens, permissions=[BillingPermission.MANAGE])
-billing_admin = Access(auth=tokens, permissions=[BillingPermission.ADMIN])
-```
-
-A token from `tokens.issue({"sub": "u1", "scopes": ["billing:manage"]}, ttl=900)`
-passes `billing_staff`; without a token the answer is `401`, and with a token
-that lacks the permission it is `403`.
-
-Generated CRUD routes protected by an unmodified `ClaimsJWTAuth` can run on the native lane. Rust only admits requests: a single `Authorization: Bearer <token>` header whose token verifies (signature, expiry, issuer, audience, `sub`) and carries every required permission goes straight to the native action. Every other request, including a missing, malformed, expired, forged or under-privileged one, is handed to the Python pipeline, which answers exactly as it does without the native lane (`401` with the challenge, or `403`). With `owner` and `identity_key = caller_id`, create, update and delete are native too: Rust sets the owner column from `sub`, and update/delete are constrained to rows that `sub` owns. Foreign or missing rows, and MySQL/MariaDB, are answered by the Python pipeline. A subclass that overrides a method, a modified instance, or any other auth class keeps the route on Python. The route's key, issuer, audience, leeway and permission snapshot is rechecked about once per second; reassigning them disarms the native plan until the worker restarts, so a rotation reaches native routes after that interval, not per verification. `hinoki routes --lanes` shows which lane each route uses.
-
-Rust verifies the token on these routes too: a handler route protected by an unmodified `ClaimsJWTAuth` (not generated CRUD) is authenticated by Rust, which admits the caller or answers `401` or `403` itself with the same body and `WWW-Authenticate` challenge as Python, in the same order relative to path/query errors, the rate limit and body validation. Rust defers to Python for anything it cannot decide identically: several `Authorization` headers, a value that is not a plain `Bearer <token>`, or a request Rust already found malformed. A rate limit still runs afterwards in Python, with the admitted caller. Error handlers registered with `app.errors` do not apply to these answers, on either path, because they translate other exceptions. The provider and policy are checked about once per second as for CRUD routes.
-
-## Custom multi-credential providers
-
-When an application accepts several credential types in priority order (for example a `Bearer` session token, an external OIDC JWT, and a cookie), subclass `BaseAuth` (`from hinoki.auth import BaseAuth, Credentials`):
-
-* `credentials.headers` has lowercased header names; `credentials.cookies` is the parsed `Cookie` header (first value of a repeated name, quotes removed), see [cookies](https://hinoki.caspel.dev/dev/cookies.md#read-the-requests-cookies). `core.extract_cookie(credentials.headers.get("cookie", ""), "cookie_name")` still reads one cookie.
-* Set `uses_cookie = True` when reading a cookie. Unsafe HTTP methods then require same-origin `Origin` or `Sec-Fetch-Site` evidence. Set `uses_session = True` only when the provider also reads `Credentials.session`, which additionally requires the session CSRF token.
-* Set `challenge = None` to omit `WWW-Authenticate` on `401`.
-* `database_var` is active during `authenticate`, so ORM queries work directly. For HTTP clients of your own, manage the client in a worker-owned `Module.lifespan` ([modules](https://hinoki.caspel.dev/dev/modules.md)) and read it via a module-bound handle or `ContextVar`.
-* Custom `BaseAuth` providers run in Python on both Granian and Kiso (Rust zero-Python auth is limited to unmodified `ClaimsJWTAuth`).
-
-### Combine providers with `AnyOf`
-
-`AnyOf` composes providers for one action without writing the loop yourself:
-
-<!-- doctest: skip reason="fragment: HeaderToken is defined outside this block" -->
-```python
-from hinoki import Access
-from hinoki.auth import AnyOf
-
-user_auth = AnyOf(HeaderToken(), AccessToken(), CookieSession(), challenge="Bearer")
-user_access = Access(auth=user_auth, permissions=["posts:read"])
-```
-
-A list (or tuple) of providers as `auth` is shorthand for `AnyOf` with its default options. Write `AnyOf` when you need `challenge` or `on_invalid`, or want to name the combination and reuse it:
-
-<!-- doctest: skip reason="fragment: Access is defined outside this block" -->
-```python
-user_access = Access(auth=[HeaderToken(), AccessToken(), CookieSession()])
-```
-
-* Providers run in order; the first to return a `Caller` wins and the permissions of `Access` are then checked as usual (`403` if missing).
-* A provider that returns `None` (no credential of its kind) passes the request on. One that raises `Unauthorized` (a credential that is present and wrong) stops the chain with `401`, so a bad header is never rescued by a valid cookie. `on_invalid="continue"` tries the next provider instead; if none accepts, the first rejection is answered.
-* With no credential at all the answer is one `401` with one `WWW-Authenticate` header: `challenge` if given, else the first challenge a member declares, else none.
-* It takes 1 to 8 providers (`TypeError` for none or a non-provider, `ValueError` for more than 8). A member with `uses_cookie = True` keeps the same-origin check on unsafe methods for every request that carries a cookie, even one authenticated by a header (the safe side).
-* `AuthRejected` reports `missing` once when every provider returned `None`, and `invalid` when one rejected.
-* OpenAPI lists one security requirement per member that has a scheme, which means "any of these". Members without a scheme (a cookie provider, for example) add none; if none has a scheme the operation lists no security requirement.
-* An `AnyOf` runs in Python on both Granian and Kiso.
-
-## Errors and edge cases
-
-- Return `None` for an unknown credential; let unexpected exceptions propagate, they are server errors, not `401`.
-- `JWTAuth` leeway must be 0–120 seconds; another value fails when the provider is built.
-- A provider whose JWKS cannot be read and has no usable keys answers `503` `auth_unavailable`; see [keys from a JWKS endpoint](https://hinoki.caspel.dev/dev/authentication.md#keys-from-a-jwks-endpoint).
-- Providers hold no per-request state: one instance serves every request and worker thread.
-- A resolver in `Access(user=...)` runs after the permission check and returns the user object (never a `Caller`); `None` answers `403 unknown_user`, and an exception is a server error.
-- Hinoki does not create users, sessions or permission rules: those remain your application's data and policy.
-- A refusal by an access policy emits an `AuthRejected` [event](https://hinoki.caspel.dev/dev/events.md#authentication-and-rate-limit-events) (`missing`, `invalid`, `forbidden` or `unknown_user`, the route template and the method; never credentials or the requested path) when the application has a handler for it. The handler cannot change the answer. On Kiso, a route that Rust would authenticate is authenticated by Python while such a handler is registered, so the event can fire.
-
-## See also
-
-- [Rules](https://hinoki.caspel.dev/dev/rules.md): make "every private action has a policy" a checked promise.
-- [Hosts, CORS and HTTPS](https://hinoki.caspel.dev/dev/web-security.md): the browser-facing side of security.
-- [Authentication reference](https://hinoki.caspel.dev/dev/reference/auth.md)
-
 # Load your application's user
 
 Source: https://hinoki.caspel.dev/dev/user-resolution.md
@@ -14490,7 +14553,7 @@ class Invoices(API):
         return Invoice.filter(archived=False)
 ```
 
-For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user("id"))` is the same scope under one name; see [rows owned by the caller](https://hinoki.caspel.dev/dev/crud.md#rows-owned-by-the-caller).
+For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user("id"))` is the same scope under one name; see [rows owned by the caller](https://hinoki.caspel.dev/dev/crud-scope.md#rows-owned-by-the-caller).
 
 ## Resolve the user after parameter binding
 
@@ -14540,7 +14603,7 @@ async def test_unknown_subject_is_refused(app, token_for) -> None:
 ```
 
 See also [Authentication and access](https://hinoki.caspel.dev/dev/authentication.md), [Generate CRUD
-routes](https://hinoki.caspel.dev/dev/crud.md#mandatory-row-scope) and the
+routes](https://hinoki.caspel.dev/dev/crud-scope.md#mandatory-row-scope) and the
 [authentication reference](https://hinoki.caspel.dev/dev/reference/auth.md).
 
 # Application sessions
@@ -16282,6 +16345,81 @@ The other backends raise `NotImplementedError`. Hinoki does not subscribe to cha
 
 ## Typed records (`HashRecord` and `ValueRecord`)
 
+`HashRecord` and `ValueRecord` store `Schema` values under a namespace and a TTL. They have their own page: [typed cache records](https://hinoki.caspel.dev/dev/cache-records.md).
+
+## Failures
+
+Cache failures are visible by default. `CacheUnavailable` is 503,
+`CacheCommandError` is 500, `InvalidCacheKey` is 400, `CacheConflict` is 409,
+`CacheValueTooLarge` is 413 and `CacheDecodeError` is 500. Invalid TTLs,
+out-of-range `max_value_bytes` overrides and non-JSON values raise `ValueError`
+or `TypeError` before the backend is called. A route that wants a best-effort
+fallback should catch `CacheError` explicitly.
+
+- `CacheUnavailable` carries a typed `cause` attribute (`"io"`, `"timeout"`,
+  `"tls"`, `"auth"`, `"loading"`, `"protocol"`, `"contention"`, `"backend"`, or
+  `"unconfigured"`, for example `current_cache()` outside a cache context or an
+  unbound `DatabaseCache`) and a `reply_code: str | None` attribute. Redis
+  `LOADING`, `BUSY`, `MASTERDOWN`, `TRYAGAIN` and `CLUSTERDOWN` replies map to
+  `cause="loading"` with `reply_code` set to that `CacheReplyCode`; `AUTH`/`SELECT`
+  handshake errors and `WRONGPASS`/`NOAUTH` replies map to `cause="auth"` with
+  `reply_code` set to the normalized reply code. Failures without a Redis error
+  reply (transport, timeout, TLS, protocol, contention, backend or unconfigured)
+  set `reply_code=None`.
+- `CacheCommandError` (500, `code="cache_command_error"`) is raised when Redis
+  rejects a command with another error reply (such as `NOPERM`, `WRONGTYPE`,
+  `READONLY`, `OOM` or `ERR`). It is a `CacheError` but not a
+  `CacheUnavailable`, and exposes both `kind` and `reply_code` normalized to
+  `^[A-Z][A-Z0-9_]{0,31}$` (otherwise `CacheReplyCode.ERR`). Well-known codes
+  are members of the `CacheReplyCode` `StrEnum`. Neither `cause`, `kind` nor
+  `reply_code` is placed in public `details`, and error messages, `repr`/`str`
+  and logs never include keys, payloads, reply text or credentials. `aping()`
+  returns `False` on both `CacheUnavailable` and `CacheCommandError` (for
+  example when an ACL user lacks `PING`). On Redis 6, `EVAL` (`aupdate_bytes`)
+  reports inner `WRONGTYPE` or `NOPERM` errors as `kind="ERR"`; Redis 7+
+  surfaces the inner error kind directly.
+
+```python
+from hinoki.cache import (
+    Cache,
+    CacheCommandError,
+    CacheReplyCode,
+    CacheUnavailable,
+)
+
+
+async def read_or_fallback(cache: Cache, key: str) -> bytes | None:
+    try:
+        return await cache.aget_bytes(key)
+    except CacheUnavailable as err:
+        if err.reply_code in {CacheReplyCode.LOADING, CacheReplyCode.BUSY}:
+            return None
+        raise
+    except CacheCommandError as err:
+        if err.reply_code == CacheReplyCode.WRONGTYPE:
+            return None
+        raise
+```
+
+Cache injection does not add a `Request` parameter and is excluded from the
+OpenAPI document and MCP input schema. A route that uses a cache still follows
+the normal Python handler boundary when its cache calls are ordinary Python
+awaitables; the Rust memory backend only moves byte storage, expiry and
+eviction into Rust. The cache does not implement HTTP response caching, ORM
+query caching, distributed invalidation, or security-sensitive rate limiting.
+
+`HashRecord.update` validates the merged record before writing supplied fields. Concurrent updates to different fields are combined, but cross-field validators are not a transactional constraint across concurrent callers.
+
+Redis hash updates use `EVAL` with `EXISTS` and `HSET`; the Redis user needs permission for these commands. The update preserves the existing expiration and returns false if the key no longer exists.
+
+# Typed cache records
+
+Source: https://hinoki.caspel.dev/dev/cache-records.md
+
+`HashRecord` and `ValueRecord` store `Schema` values in a cache with a namespace and a TTL. [Cache values](https://hinoki.caspel.dev/dev/cache.md) covers the cache itself, its backends and failure behavior.
+
+## Typed records (`HashRecord` and `ValueRecord`)
+
 `HashRecord` is a `Schema` subclass with `namespace` and `ttl` class attributes
 for storing typed records as hashes across Memory, Database, and Redis:
 
@@ -16403,71 +16541,6 @@ between workers and services; the handlers do not change.
 `CacheModule` binds the active cache into the request context automatically; in
 tests or scripts, bind one with `with use_cache(cache):`. Schema decode errors
 never include stored field values in exception messages.
-
-## Failures
-
-Cache failures are visible by default. `CacheUnavailable` is 503,
-`CacheCommandError` is 500, `InvalidCacheKey` is 400, `CacheConflict` is 409,
-`CacheValueTooLarge` is 413 and `CacheDecodeError` is 500. Invalid TTLs,
-out-of-range `max_value_bytes` overrides and non-JSON values raise `ValueError`
-or `TypeError` before the backend is called. A route that wants a best-effort
-fallback should catch `CacheError` explicitly.
-
-- `CacheUnavailable` carries a typed `cause` attribute (`"io"`, `"timeout"`,
-  `"tls"`, `"auth"`, `"loading"`, `"protocol"`, `"contention"`, `"backend"`, or
-  `"unconfigured"`, for example `current_cache()` outside a cache context or an
-  unbound `DatabaseCache`) and a `reply_code: str | None` attribute. Redis
-  `LOADING`, `BUSY`, `MASTERDOWN`, `TRYAGAIN` and `CLUSTERDOWN` replies map to
-  `cause="loading"` with `reply_code` set to that `CacheReplyCode`; `AUTH`/`SELECT`
-  handshake errors and `WRONGPASS`/`NOAUTH` replies map to `cause="auth"` with
-  `reply_code` set to the normalized reply code. Failures without a Redis error
-  reply (transport, timeout, TLS, protocol, contention, backend or unconfigured)
-  set `reply_code=None`.
-- `CacheCommandError` (500, `code="cache_command_error"`) is raised when Redis
-  rejects a command with another error reply (such as `NOPERM`, `WRONGTYPE`,
-  `READONLY`, `OOM` or `ERR`). It is a `CacheError` but not a
-  `CacheUnavailable`, and exposes both `kind` and `reply_code` normalized to
-  `^[A-Z][A-Z0-9_]{0,31}$` (otherwise `CacheReplyCode.ERR`). Well-known codes
-  are members of the `CacheReplyCode` `StrEnum`. Neither `cause`, `kind` nor
-  `reply_code` is placed in public `details`, and error messages, `repr`/`str`
-  and logs never include keys, payloads, reply text or credentials. `aping()`
-  returns `False` on both `CacheUnavailable` and `CacheCommandError` (for
-  example when an ACL user lacks `PING`). On Redis 6, `EVAL` (`aupdate_bytes`)
-  reports inner `WRONGTYPE` or `NOPERM` errors as `kind="ERR"`; Redis 7+
-  surfaces the inner error kind directly.
-
-```python
-from hinoki.cache import (
-    Cache,
-    CacheCommandError,
-    CacheReplyCode,
-    CacheUnavailable,
-)
-
-
-async def read_or_fallback(cache: Cache, key: str) -> bytes | None:
-    try:
-        return await cache.aget_bytes(key)
-    except CacheUnavailable as err:
-        if err.reply_code in {CacheReplyCode.LOADING, CacheReplyCode.BUSY}:
-            return None
-        raise
-    except CacheCommandError as err:
-        if err.reply_code == CacheReplyCode.WRONGTYPE:
-            return None
-        raise
-```
-
-Cache injection does not add a `Request` parameter and is excluded from the
-OpenAPI document and MCP input schema. A route that uses a cache still follows
-the normal Python handler boundary when its cache calls are ordinary Python
-awaitables; the Rust memory backend only moves byte storage, expiry and
-eviction into Rust. The cache does not implement HTTP response caching, ORM
-query caching, distributed invalidation, or security-sensitive rate limiting.
-
-`HashRecord.update` validates the merged record before writing supplied fields. Concurrent updates to different fields are combined, but cross-field validators are not a transactional constraint across concurrent callers.
-
-Redis hash updates use `EVAL` with `EXISTS` and `HSET`; the Redis user needs permission for these commands. The update preserves the existing expiration and returns false if the key no longer exists.
 
 # Redis
 
@@ -16691,7 +16764,7 @@ app = Hinoki(
 ```
 
 A client closed by the module stays closed. [JWT keys read from a JWKS
-endpoint](https://hinoki.caspel.dev/dev/authentication.md#keys-from-a-jwks-endpoint) are fetched with such a client.
+endpoint](https://hinoki.caspel.dev/dev/authentication-jwt.md#keys-from-a-jwks-endpoint) are fetched with such a client.
 
 ## Receiving a client as a parameter
 
@@ -17143,8 +17216,8 @@ async with db.atomic():
 
 PostgreSQL aborts the transaction when `for_update(nowait=True)` cannot take a
 lock, as after any failed statement: take it in a nested `db.atomic()` to carry
-on. See [lock rows](https://hinoki.caspel.dev/dev/queries.md#lock-rows) and
-[`F` expressions](https://hinoki.caspel.dev/dev/queries.md#update-with-f-expressions).
+on. See [lock rows](https://hinoki.caspel.dev/dev/queries-writes.md#lock-rows) and
+[`F` expressions](https://hinoki.caspel.dev/dev/queries-writes.md#update-with-f-expressions).
 
 ## Keep writes and still answer an error
 
@@ -17938,7 +18011,7 @@ A public [`http.Static`](https://hinoki.caspel.dev/dev/static-files.md) mount is
 
 The lifespan, handwritten handlers and their database calls still use Python. The OpenAPI document and the documentation pages and assets are built once at startup by the same Python code and answered by the Rust classifier for `GET` and `HEAD` (other methods continue to route lookup), with the same status, headers, request ID, CORS and security headers; they cross into Python only when a request target is not plain ASCII. Host allow-list checks, CORS preflight answers and HTTPS redirects run in the Rust classifier before docs and route lookup, with the same response order and headers as the Python pipeline. For matched routes that continue through the Python pipeline, Kiso also percent-decodes the captured path values and passes them to Python; an invalid UTF-8 escape is carried as an error marker and reported at the same point where the pipeline previously decoded it. Python still applies `str`, `int`, UUID, bool and custom converters, and owns authentication, hooks, body/query binding, handlers, error translation and response assembly.
 
-For an eligible public `GET`, `DELETE`, `POST`, `PUT`, `PATCH` or `QUERY` function, Kiso skips Python route matching and request binding. It accepts parameters from the path and query string annotated `str`, `int`, `float`, `bool` or `UUID` with the built-in converter, and query parameters whose default is `None` or has exactly that type (`q: str | None = None` included). A route with a [`Field(...)` on a query parameter](https://hinoki.caspel.dev/dev/endpoints.md#optional-and-constrained-query-parameters), even a documentation-only one, uses the Python pipeline. Rust decodes provided values, converts them with the same rules as the Python converters (an invalid value gives the same `422`), validates the full query, negotiates `Accept`, and prepares the handler arguments. An absent optional query uses its declared default, including when a wrapper observes the keyword arguments; an empty value is still an explicitly supplied empty string. Missing required or repeated query parameters use the same validation response as the Python pipeline. Error translation and `Response` creation remain in Python; JSON encoding uses Hinoki's Rust encoder, and Rust finalizes the response headers and suppresses the body for `HEAD`. Those final headers include the CORS headers for the request's `Origin`, on successful and error answers alike, exactly as the Python pipeline adds them; an answer that sets its own `Access-Control-Allow-Origin` keeps its CORS headers. An async handler runs in its ordinary asyncio task, unless it qualifies for [the native handler lane](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane); a sync handler uses the bounded executor. If a sync handler returns an awaitable, Hinoki awaits it on the same request task after the executor call completes. An integer longer than 18 digits is left to the Python pipeline, which applies Python's own integer limits. A body method is eligible with exactly one `Schema` body parameter and only built-in parsers (`JSONParser`, `FormParser`, `TextParser`, `BytesParser`, exact types without overrides; a custom parser or a `JSONParser.prepare` override uses the Python pipeline). The route's parser is chosen from the `Content-Type` after the body is read, so an unlisted type is the same `415`. Its body is read from the native connection only when the handler's turn comes, after content negotiation, with the same limits, and is then decoded and validated by the Rust decoder and validator. The failures keep the order and the answers of the Python pipeline: a declared length above the limit or a body read failure first, then a malformed query string, then the content type (`415`) and malformed JSON (`400`), then one `422` listing every path, query and body problem in declaration order. A refusal before the body is read closes the connection, as on the Python pipeline. The automatic path does not accept several body parameters, file or `Request` parameters, custom parsers, multipart uploads, defaults on path parameters, custom response headers or custom renderers. The built-in `JSONRenderer`, `HTMLRenderer`, `TextRenderer` and `XMLRenderer`, alone or several on one route, are eligible: Rust negotiates `Accept` (including `406`) and Python renders with the chosen one, exactly as on the Python pipeline. A subclass of a built-in renderer or one with extra attributes is custom. A route with an `access` policy stays eligible, with at most one `Caller` principal parameter: Python authenticates the request before anything else, so the order of the answers (`400`, `invalid_query`, `401`/`403`) matches the Python pipeline, and the body is still read only after authentication succeeds. When that access policy uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane), Rust also answers the refusals itself (`401` with the challenge, or `403`) without crossing into Python, and hands the admitted caller to the handler. A route with a `rate_limit` policy is eligible too: Python asks the policy, with the same client address as the Python pipeline (the forwarded client when the TCP peer is a trusted proxy, otherwise the peer) and the authenticated caller, right after authentication and before negotiation, the body and validation, so a refused client gets the same `429` or `503` without the server reading its body. A route with `atomic=True` stays eligible: the handler runs inside the same transaction as on the Python pipeline, the commit follows the encoding of the answer, and any error or timeout rolls back before it is translated. Host restrictions, CORS and HTTPS redirects are checked natively and do not make an otherwise eligible route fall back. Every other route uses the full Python request pipeline for binding, validation, error translation and response assembly. The request body is read natively only when that pipeline asks for it, after authentication, so an unauthenticated client cannot make the server buffer a body. Handlers themselves remain Python code; this is not an application written in Rust, and no performance figure is claimed here. A `Query[Schema]` parameter of a `GET` or `DELETE` is eligible too (Python converts and validates the query string, reporting errors in the pipeline order; it does not combine with a body). A `Form[Schema]` or `XML[Schema]` body is eligible too: the text is converted and validated as described in [Form bodies](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies) and [XML bodies](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies).
+For an eligible public `GET`, `DELETE`, `POST`, `PUT`, `PATCH` or `QUERY` function, Kiso skips Python route matching and request binding. It accepts parameters from the path and query string annotated `str`, `int`, `float`, `bool` or `UUID` with the built-in converter, and query parameters whose default is `None` or has exactly that type (`q: str | None = None` included). A route with a [`Field(...)` on a query parameter](https://hinoki.caspel.dev/dev/endpoints.md#optional-and-constrained-query-parameters), even a documentation-only one, uses the Python pipeline. Rust decodes provided values, converts them with the same rules as the Python converters (an invalid value gives the same `422`), validates the full query, negotiates `Accept`, and prepares the handler arguments. An absent optional query uses its declared default, including when a wrapper observes the keyword arguments; an empty value is still an explicitly supplied empty string. Missing required or repeated query parameters use the same validation response as the Python pipeline. Error translation and `Response` creation remain in Python; JSON encoding uses Hinoki's Rust encoder, and Rust finalizes the response headers and suppresses the body for `HEAD`. Those final headers include the CORS headers for the request's `Origin`, on successful and error answers alike, exactly as the Python pipeline adds them; an answer that sets its own `Access-Control-Allow-Origin` keeps its CORS headers. An async handler runs in its ordinary asyncio task, unless it qualifies for [the native handler lane](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane); a sync handler uses the bounded executor. If a sync handler returns an awaitable, Hinoki awaits it on the same request task after the executor call completes. An integer longer than 18 digits is left to the Python pipeline, which applies Python's own integer limits. A body method is eligible with exactly one `Schema` body parameter and only built-in parsers (`JSONParser`, `FormParser`, `TextParser`, `BytesParser`, exact types without overrides; a custom parser or a `JSONParser.prepare` override uses the Python pipeline). The route's parser is chosen from the `Content-Type` after the body is read, so an unlisted type is the same `415`. Its body is read from the native connection only when the handler's turn comes, after content negotiation, with the same limits, and is then decoded and validated by the Rust decoder and validator. The failures keep the order and the answers of the Python pipeline: a declared length above the limit or a body read failure first, then a malformed query string, then the content type (`415`) and malformed JSON (`400`), then one `422` listing every path, query and body problem in declaration order. A refusal before the body is read closes the connection, as on the Python pipeline. The automatic path does not accept several body parameters, file or `Request` parameters, custom parsers, multipart uploads, defaults on path parameters, custom response headers or custom renderers. The built-in `JSONRenderer`, `HTMLRenderer`, `TextRenderer` and `XMLRenderer`, alone or several on one route, are eligible: Rust negotiates `Accept` (including `406`) and Python renders with the chosen one, exactly as on the Python pipeline. A subclass of a built-in renderer or one with extra attributes is custom. A route with an `access` policy stays eligible, with at most one `Caller` principal parameter: Python authenticates the request before anything else, so the order of the answers (`400`, `invalid_query`, `401`/`403`) matches the Python pipeline, and the body is still read only after authentication succeeds. When that access policy uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication-jwt.md#claims-only-tokens-on-the-native-lane), Rust also answers the refusals itself (`401` with the challenge, or `403`) without crossing into Python, and hands the admitted caller to the handler. A route with a `rate_limit` policy is eligible too: Python asks the policy, with the same client address as the Python pipeline (the forwarded client when the TCP peer is a trusted proxy, otherwise the peer) and the authenticated caller, right after authentication and before negotiation, the body and validation, so a refused client gets the same `429` or `503` without the server reading its body. A route with `atomic=True` stays eligible: the handler runs inside the same transaction as on the Python pipeline, the commit follows the encoding of the answer, and any error or timeout rolls back before it is translated. Host restrictions, CORS and HTTPS redirects are checked natively and do not make an otherwise eligible route fall back. Every other route uses the full Python request pipeline for binding, validation, error translation and response assembly. The request body is read natively only when that pipeline asks for it, after authentication, so an unauthenticated client cannot make the server buffer a body. Handlers themselves remain Python code; this is not an application written in Rust, and no performance figure is claimed here. A `Query[Schema]` parameter of a `GET` or `DELETE` is eligible too (Python converts and validates the query string, reporting errors in the pipeline order; it does not combine with a body). A `Form[Schema]` or `XML[Schema]` body is eligible too: the text is converted and validated as described in [Form bodies](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies) and [XML bodies](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies).
 
 ## The native handler lane
 
@@ -17990,7 +18063,7 @@ not, why ([Inspect an application](https://hinoki.caspel.dev/dev/inspect.md#rout
 
 ## Generated CRUD
 
-Generated CRUD plans can also execute eligible `create` (`POST`), `update` (`PATCH`) and `delete` actions (public or guarded by `ClaimsJWTAuth`) in Rust. These routes use the native path only when their model and schemas are supported and they have no assignment rule or custom CRUD hook (an `owner` is allowed only with `identity_key = caller_id`, and a `scope` with `RowScope.by_caller` or `RowScope.by_claim` on a text non-key column outside the update schema, on any supported database), and their access policy, if any, uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane). A missing, empty or non-string required claim on a scoped route answers `403 Forbidden` before opening a transaction or querying. Rust reads and validates the bounded request body, runs the database transaction, fetches the written row where the response requires it, and encodes the response before commit. Writes continue to completion if the client disconnects. A unique-constraint violation returns `409 Conflict` by default; a registered application error handler takes precedence. Routes that are ineligible or become stale use the ordinary Python CRUD pipeline. A model with a handler for `Created`, `Updated` or `Deleted` ([model events](https://hinoki.caspel.dev/dev/events.md#model-events)) is ineligible for the matching action only, reason `model_event_handlers`. A resource that maps `validation` in [`crud(errors=CrudErrors(...))`](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) is ineligible for `create` and `update`, reason `crud_validation_errors`, because Rust renders its `422` from a fixed template; a route that takes [`input_errors=`](https://hinoki.caspel.dev/dev/errors.md#answer-validation-failures-with-your-own-error) or [`forbidden_query=`](https://hinoki.caspel.dev/dev/endpoints.md#refuse-specific-query-keys) is ineligible for the same reason (reason `input_errors` or `forbidden_query`); mapping `duplicate`, `not_found` or `reference` keeps the native lane, and the failure Rust hands back is translated in Python. Plans are selected automatically at worker startup and checked once per second; a changed plan is disarmed until the worker restarts. This path adds no public setting.
+Generated CRUD plans can also execute eligible `create` (`POST`), `update` (`PATCH`) and `delete` actions (public or guarded by `ClaimsJWTAuth`) in Rust. These routes use the native path only when their model and schemas are supported and they have no assignment rule or custom CRUD hook (an `owner` is allowed only with `identity_key = caller_id`, and a `scope` with `RowScope.by_caller` or `RowScope.by_claim` on a text non-key column outside the update schema, on any supported database), and their access policy, if any, uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication-jwt.md#claims-only-tokens-on-the-native-lane). A missing, empty or non-string required claim on a scoped route answers `403 Forbidden` before opening a transaction or querying. Rust reads and validates the bounded request body, runs the database transaction, fetches the written row where the response requires it, and encodes the response before commit. Writes continue to completion if the client disconnects. A unique-constraint violation returns `409 Conflict` by default; a registered application error handler takes precedence. Routes that are ineligible or become stale use the ordinary Python CRUD pipeline. A model with a handler for `Created`, `Updated` or `Deleted` ([model events](https://hinoki.caspel.dev/dev/events.md#model-events)) is ineligible for the matching action only, reason `model_event_handlers`. A resource that maps `validation` in [`crud(errors=CrudErrors(...))`](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers) is ineligible for `create` and `update`, reason `crud_validation_errors`, because Rust renders its `422` from a fixed template; a route that takes [`input_errors=`](https://hinoki.caspel.dev/dev/errors-validation.md#answer-validation-failures-with-your-own-error) or [`forbidden_query=`](https://hinoki.caspel.dev/dev/endpoints.md#refuse-specific-query-keys) is ineligible for the same reason (reason `input_errors` or `forbidden_query`); mapping `duplicate`, `not_found` or `reference` keeps the native lane, and the failure Rust hands back is translated in Python. Plans are selected automatically at worker startup and checked once per second; a changed plan is disarmed until the worker restarts. This path adds no public setting.
 
 These model features are supported on the native CRUD lane:
 
@@ -18026,7 +18099,7 @@ Routes with a [many-to-many ids field](https://hinoki.caspel.dev/dev/crud.md#man
 
 ## Streamed responses
 
-An action that refuses [query keys](https://hinoki.caspel.dev/dev/endpoints.md#refuse-specific-query-keys) (`lane_reason` `forbidden_query`), one that reads [loose query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters) (`lane_reason` `lax_query_parameter`) or whose annotation names [`http.Answer`](https://hinoki.caspel.dev/dev/endpoints.md#answer-several-statuses) (`lane_reason` `typed_answers`) is served by the Python pipeline. An action with a [`Deferred[...]` body](https://hinoki.caspel.dev/dev/errors.md#answer-after-your-own-lookup) is served by it too (`lane_reason` `deferred_body`). An action that returns `Stream`, `EventStream` or `File` is never served by the native handler lane (`lane_reason` `streamed_response`): its handler and its iterator run in Python, and each piece crosses to Rust as a Python `bytes`. After that the server frames the body (`transfer-encoding: chunked` on HTTP/1.1), keeps a bounded queue of 8 pieces so a slow client slows the iterator down, checks a declared `content-length`, applies `execution.stream_idle_timeout` to a `Stream`, sends a keep-alive comment to an event stream every `execution.sse_keepalive` seconds, and ends an event stream normally on shutdown. A `File` is opened and sent by the server, and its bytes never enter Python.
+An action that refuses [query keys](https://hinoki.caspel.dev/dev/endpoints.md#refuse-specific-query-keys) (`lane_reason` `forbidden_query`), one that reads [loose query parameters](https://hinoki.caspel.dev/dev/endpoints.md#read-loose-query-parameters) (`lane_reason` `lax_query_parameter`) or whose annotation names [`http.Answer`](https://hinoki.caspel.dev/dev/endpoints.md#answer-several-statuses) (`lane_reason` `typed_answers`) is served by the Python pipeline. An action with a [`Deferred[...]` body](https://hinoki.caspel.dev/dev/errors-validation.md#answer-after-your-own-lookup) is served by it too (`lane_reason` `deferred_body`). An action that returns `Stream`, `EventStream` or `File` is never served by the native handler lane (`lane_reason` `streamed_response`): its handler and its iterator run in Python, and each piece crosses to Rust as a Python `bytes`. After that the server frames the body (`transfer-encoding: chunked` on HTTP/1.1), keeps a bounded queue of 8 pieces so a slow client slows the iterator down, checks a declared `content-length`, applies `execution.stream_idle_timeout` to a `Stream`, sends a keep-alive comment to an event stream every `execution.sse_keepalive` seconds, and ends an event stream normally on shutdown. A `File` is opened and sent by the server, and its bytes never enter Python.
 
 A client that leaves is noticed when the server next writes to it, so a stream that keeps producing is closed at once, while a silent one is closed at its next keep-alive or idle timeout. A body that fails after the head is cut instead of ending as complete, and the access log keeps the status of the head. See [stream a response](https://hinoki.caspel.dev/dev/streaming.md).
 
@@ -19714,7 +19787,7 @@ Fields inherited from an abstract model are part of the checked constructor. Fie
 
 Without the plugin, use the constructor plus `asave()` for field-level checking on insertion. Runtime validation of model fields and database constraints applies either way. A dictionary unpacks into `acreate`, `create`, `aupdate` and `update` whatever its value type (`dict[str, str]`, `dict[str, object]`), and a `returning=` argument that is not a `bool` is not reported as an error.
 
-The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](https://hinoki.caspel.dev/dev/queries.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. `QuerySet.aupdate` and `QuerySet.update` accept any `Mapping[str, Any]` (including `dict[str, str]` and `dict[str, object]`). Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
+The return types of the write methods are checked: `aupdate` returns the model, `aupdate_where` and `QuerySet.aupdate` a list of it, and with a literal `returning=False` each returns `int` ([writes that do not read the row back](https://hinoki.caspel.dev/dev/queries-writes.md#writes-that-do-not-read-the-row-back)). A `returning` value that is a plain `bool` gives the union of both. `acreate` and `insert` return the model either way. `QuerySet.aupdate` and `QuerySet.update` accept any `Mapping[str, Any]` (including `dict[str, str]` and `dict[str, object]`). Because a dictionary could hold `returning`, unpacking a `dict[str, str]` or `dict[str, object]` into `aupdate` or `update` gives the model or `int`, and so does a `returning=` that is not a `bool`; unpacking a `dict[str, Any]` (or `**kwargs: Any`) gives `Any`. Pass `returning=True` explicitly to get the model type.
 
 For generic helpers over models that access a shared primary key such as `id`, bind the type variable to an abstract base such as `Keyed` ([generic helpers](https://hinoki.caspel.dev/dev/typing.md#generic-helpers)).
 
@@ -20688,14 +20761,14 @@ The server draws the chart as SVG, without scripts. Pointing at a column shows
 its values, and **Show data** under the chart opens the same numbers as a table.
 With two or more series a legend names the colours.
 
-[Typed aggregations](https://hinoki.caspel.dev/dev/queries.md#typed-aggregations-and-group_by) covers
+[Typed aggregations](https://hinoki.caspel.dev/dev/queries-aggregations.md#typed-aggregations-and-group_by) covers
 `TruncDay` and `Count`. A query like this one reads every row: filter it to what
 the caller may see.
 
 ### Local-day stats and charts
 
 To bucket by the days and hours of one zone, pass `tz=` to `TruncDay` or
-`TruncHour`. [Group by local day or hour](https://hinoki.caspel.dev/dev/queries.md#group-by-local-day-or-hour)
+`TruncHour`. [Group by local day or hour](https://hinoki.caspel.dev/dev/queries-aggregations.md#group-by-local-day-or-hour)
 lists the buckets across DST changes and the backends that support a zone.
 The card below is a sparkline of the last 14 local days in Rome, and the page
 plots the last 24 local hours. Both read the rows of one scope function, so
@@ -22096,7 +22169,7 @@ async def list_invoices(page: PageParams) -> Page[InvoiceOut]:
 On [Kiso](https://hinoki.caspel.dev/dev/kiso.md), eligible routes skip Python routing and request binding, and plain `async def` handlers whose `await`s are stock ORM calls can run on the native handler lane without an asyncio task.
 
 * Use built-in parsers and renderers (`JSONParser`, `JSONRenderer`, etc.) and plain `async def` handlers without wrapper decorators when you want native dispatch.
-* For stateless bearer tokens, `ClaimsJWTAuth` verifies tokens and answers `401`/`403` refusals in Rust without entering Python ([claims-only tokens](https://hinoki.caspel.dev/dev/authentication.md#claims-only-tokens-on-the-native-lane)).
+* For stateless bearer tokens, `ClaimsJWTAuth` verifies tokens and answers `401`/`403` refusals in Rust without entering Python ([claims-only tokens](https://hinoki.caspel.dev/dev/authentication-jwt.md#claims-only-tokens-on-the-native-lane)).
 * Inspect every route's lane and why any route falls back to Python with:
 
 ```sh
@@ -22252,7 +22325,7 @@ A name with the `a` prefix awaits the database (`aget`, `acreate`, `acount`); th
 | Action handlers | `async def` | `def` | Sync runs on the executor |
 | CRUD hooks (`get_queryset`, `written_queryset`, `to_schema`, `store`, `change`, `remove`) | `async def` | `def` | Same executor as handlers |
 | Auth providers (`authenticate`, `resolve`, `resolve_token`, JWT `resolve_claims`) | `async def` | `def` | Sync hooks run on the executor |
-| Model writes and lookups | `acreate`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `aupdate`, `aupdate_where`, `adelete`, `asave`, `aupdate_from`, `abulk_create`, `abulk_update`, `abulk_delete` | The same names without `a` | Sync calls work in a sync handler, hook or command served by Hinoki and in [`app.blocking()`](https://hinoki.caspel.dev/dev/sync-async.md#scripts-and-other-synchronous-code); both take `returning=False` ([queries](https://hinoki.caspel.dev/dev/queries.md#writes-that-do-not-read-the-row-back)) |
+| Model writes and lookups | `acreate`, `aget`, `aget_or_none`, `aget_as`, `aget_or_none_as`, `aupdate`, `aupdate_where`, `adelete`, `asave`, `aupdate_from`, `abulk_create`, `abulk_update`, `abulk_delete` | The same names without `a` | Sync calls work in a sync handler, hook or command served by Hinoki and in [`app.blocking()`](https://hinoki.caspel.dev/dev/sync-async.md#scripts-and-other-synchronous-code); both take `returning=False` ([queries](https://hinoki.caspel.dev/dev/queries-writes.md#writes-that-do-not-read-the-row-back)) |
 | Model lifecycle hooks (`before_save`, `before_create`, `after_create`, `after_save`) | `async def` | `def` | Sync runs on [hook threads](https://hinoki.caspel.dev/dev/model-hooks.md#where-hooks-run), where blocking calls join the write's transaction |
 | QuerySet reads | `await qs`, `afirst`, `aget`, `aget_as`, `aget_or_none_as`, `acount`, `aexists`, `aproject`, `apaginate`, `apaginate_as` | `list`, `first`, `get`, `get_as`, `get_or_none_as`, `count`, `exists`, `project`, `paginate`, `paginate_as` | |
 | QuerySet writes | `aupdate`, `adelete` | `update`, `delete` | |
@@ -22403,7 +22476,7 @@ The order matters: validation, access and transactions fail in different ways an
 1. **Accept.** Kiso accepts the connection, answers what needs no application code and hands the rest to the request pipeline ([Kiso](https://hinoki.caspel.dev/dev/kiso.md)). With `--server granian`, Granian calls the ASGI application, which reaches the same pipeline.
 2. **Route.** Hinoki matches the method and path.
 3. **Authenticate and authorize.** For an action with an access policy, the provider resolves a `Caller` and the policy checks permissions, then its `user=` resolver, if any, loads the application user ([details](https://hinoki.caspel.dev/dev/user-resolution.md)). A `rate_limit=` policy runs next. The body has not been read yet, so an unauthenticated or rate-limited client cannot make the server buffer it.
-4. **Bind.** Hinoki negotiates the response type from `Accept` (`406` when nothing fits), reads the body of `POST`, `PUT`, `PATCH` and `QUERY` requests, then binds and validates path, query, header and body values. A body annotated [`http.Deferred[...]`](https://hinoki.caspel.dev/dev/errors.md#answer-after-your-own-lookup) is checked later, when the action asks for it.
+4. **Bind.** Hinoki negotiates the response type from `Accept` (`406` when nothing fits), reads the body of `POST`, `PUT`, `PATCH` and `QUERY` requests, then binds and validates path, query, header and body values. A body annotated [`http.Deferred[...]`](https://hinoki.caspel.dev/dev/errors-validation.md#answer-after-your-own-lookup) is checked later, when the action asks for it.
 5. **Open the transaction** for an `atomic=True` action.
 6. **Run the handler**, then check its value against the return annotation (a mismatch is `500 internal_error`, inside the transaction, unless the action sets `validate_response=False`) and render it. A returned `Response` is neither checked nor rendered.
 7. **Commit** after the response is prepared. An exception or cancellation rolls back before the HTTP error is produced.
@@ -22695,10 +22768,10 @@ The left column of every table names a Django or django-ninja concept as the por
 | a `GET` operation, which answers `HEAD` with `405` | `Hinoki(implicit_head=False)`, `Mount(..., implicit_head=...)`, `Admin(..., implicit_head=...)`, or `head=False` on the actions that write; `GET` actions declared with `atomic=True` or `atomic=db.NoTransaction(...)` default to `head=False`, while other `GET` actions answer `HEAD` by default | [turn off `HEAD`](https://hinoki.caspel.dev/dev/endpoints.md#turn-off-head) |
 | the application's own user object behind a token (`request.user`, `request.auth` turned into a user) | `Access(user=lookup_user(Model, "column"))` or your own resolver: one lookup per request, read as `Caller[User]` | [load your application's user](https://hinoki.caspel.dev/dev/user-resolution.md) |
 | options that several operations share, such as `auth=` and `tags=` | the same options once on an `API` class (keywords next to `path=`) or a `RouteGroup`; an action's own `access=` replaces the default, while its `tags=` and `errors=` are added to it | [class defaults](https://hinoki.caspel.dev/dev/class-endpoints.md#class-defaults-and-overrides), [group defaults](https://hinoki.caspel.dev/dev/function-endpoints.md#group-defaults-and-overrides) |
-| `Model.objects.filter(owner=request.user)` repeated in every list, detail, update and delete | `scope=owned_by(Model, "column")` on `crud(...)`: a foreign row answers `404`, like a missing one; on an integer column pass `key=from_user("id")` (the plain form raises `RegistrationError`) | [rows owned by the caller](https://hinoki.caspel.dev/dev/crud.md#rows-owned-by-the-caller) |
+| `Model.objects.filter(owner=request.user)` repeated in every list, detail, update and delete | `scope=owned_by(Model, "column")` on `crud(...)`: a foreign row answers `404`, like a missing one; on an integer column pass `key=from_user("id")` (the plain form raises `RegistrationError`) | [rows owned by the caller](https://hinoki.caspel.dev/dev/crud-scope.md#rows-owned-by-the-caller) |
 | a probe route that must not carry the headers a middleware adds to every response | `security_headers=False` and `request_id=False` on a `GET` action; an unmatched `404` and a `405` keep the application's headers | [route header opt-out](https://hinoki.caspel.dev/dev/web-security.md#route-header-opt-out) |
 | `SECURE_PROXY_SSL_HEADER`, `USE_X_FORWARDED_HOST`, a proxy in front of the app | `server.trusted_proxies`, `trust_forwarded_host` and `forwarded_headers = "forwarded"` for the RFC 7239 `Forwarded` header | [the `Forwarded` header](https://hinoki.caspel.dev/dev/web-security.md#the-forwarded-header), [`X-Forwarded-*` and the forwarded host](https://hinoki.caspel.dev/dev/web-security.md#reverse-proxies-and-request-ids) |
-| mapping `IntegrityError` and validation failures of a generated endpoint to your own answers | `crud(..., errors=CrudErrors(duplicate=, validation=, not_found=, reference=))` | [choose the error answers](https://hinoki.caspel.dev/dev/crud.md#choose-the-error-answers) |
+| mapping `IntegrityError` and validation failures of a generated endpoint to your own answers | `crud(..., errors=CrudErrors(duplicate=, validation=, not_found=, reference=))` | [choose the error answers](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers) |
 | `inspectdb`, `managed = False`, `migrate --fake` for a database Django did not create | `hinoki db introspect`, `hinoki check --live` with the opt-in rule `HNK-DB-004`, `hinoki migrations adopt` | [adopt an existing database](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database), [live defaults](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-live-defaults) |
 | `HttpError`, `Http404`, exception handlers | `APIError` subclasses, `errors.define`, `errors=(...)`, `app.error_handler`, `error_formatter` | [errors](https://hinoki.caspel.dev/dev/errors.md) |
 | `ATOMIC_REQUESTS`, `transaction.atomic`, `on_commit` | `atomic=True`, `db.atomic`, `after_commit`, `APIError(commit=True)` | [transactions](https://hinoki.caspel.dev/dev/transactions.md) |
@@ -23219,7 +23292,7 @@ $ curl -H 'X-Forwarded-For: 203.0.113.9' localhost:18765/whoami-ip
 ### What Hinoki does not do for this port
 
 - **It never uses a database default for a column it models.** Every modelled column is written on every insert, so a default or generated value the database holds for it is ignored (a generated one is refused). A column Hinoki does not model keeps its database default: the `delete` column of `legacy_note` stayed `0` on a row created through the resource. `db introspect` renders the defaults it recognises as application defaults and leaves the rest as comments, and `HNK-DB-004` (opt-in) reports the remaining ones.
-- **A key the database numbers must come from the application or the client.** Hinoki sends `LegacyNote.id` on every insert and the database cannot number it for you. A `crud(create=...)` whose create schema leaves `id` out is refused: `hinoki check` stops with `LegacyNote: no way to set required columns ['id']`. With `id: int` in the create schema the resource registers, and on SQLite `POST {"id": 10, "title": "new"}` answered `201` (an `INTEGER PRIMARY KEY` accepts the value; [rules](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-live-defaults)). A key the client chooses has the costs [CRUD](https://hinoki.caspel.dev/dev/crud.md#rows-owned-by-the-caller) lists, and a counter of your own can collide with the numbers the old API still hands out while both write. The resource in step 3 has no `create`. A PostgreSQL column that the database generates `ALWAYS` was not run here.
+- **A key the database numbers must come from the application or the client.** Hinoki sends `LegacyNote.id` on every insert and the database cannot number it for you. A `crud(create=...)` whose create schema leaves `id` out is refused: `hinoki check` stops with `LegacyNote: no way to set required columns ['id']`. With `id: int` in the create schema the resource registers, and on SQLite `POST {"id": 10, "title": "new"}` answered `201` (an `INTEGER PRIMARY KEY` accepts the value; [rules](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-live-defaults)). A key the client chooses has the costs [CRUD](https://hinoki.caspel.dev/dev/crud-scope.md#rows-owned-by-the-caller) lists, and a counter of your own can collide with the numbers the old API still hands out while both write. The resource in step 3 has no `create`. A PostgreSQL column that the database generates `ALWAYS` was not run here.
 - **A column named like a model attribute is not modelled.** `delete` is omitted and has no alias; the database keeps whatever it holds, and `check --live` and `adopt` only print a note. A column whose type has no Hinoki equivalent is a comment too.
 - **The baseline is for databases that already have the tables**, and `adopt` refuses MySQL and MariaDB ([migrations](https://hinoki.caspel.dev/dev/migrations.md#adopt-an-existing-database)).
 - **Hinoki does not create users.** The resolver only reads the row your model names; provisioning is your code ([user resolution](https://hinoki.caspel.dev/dev/user-resolution.md)). Reading Django's sessions is not documented either ([what has no equivalent](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md#what-has-no-equivalent)).
@@ -23238,7 +23311,7 @@ Each item was checked against `docs/` and `python/hinoki` when this page was wri
 - **Sessions.** Only `MemorySessionStore` and `DatabaseSessionStore` (a `hinoki_sessions` table) exist; there is no signed-cookie, cache or file backend. Reading existing Django session data is not documented, so plan for users to sign in again (not verified).
 - **Implicit signals.** `post_save` on any sender and third-party receivers have no counterpart: events and hooks are declared per model and handler.
 - **Header and cookie parameter binding**, and their OpenAPI entries.
-- **Django ORM features without a documented counterpart.** The filter lookups are exactly `exact`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `isnull` and `contains` ([filter operators](https://hinoki.caspel.dev/dev/queries.md#filter-operators)). [`exclude`](https://hinoki.caspel.dev/dev/queries.md#exclude-rows) exists (many-to-many keys are refused), `select_for_update` is [`for_update`](https://hinoki.caspel.dev/dev/queries.md#lock-rows), and [`F` expressions](https://hinoki.caspel.dev/dev/queries.md#update-with-f-expressions) only add or subtract an amount in an update. A search of `docs/` and `python/hinoki/orm` finds no `Q` objects or OR conditions, `annotate`, `aggregate` (only `acount`), `values` and `values_list` (use `aproject(Schema)`), `distinct`, `get_or_create`, `update_or_create`, `union`, the lookups `iexact`, `startswith`, `endswith`, `range`, `regex`, `year` and `date`, generic foreign keys or content types, or multi-table model inheritance (abstract models and mixins exist: [share fields](https://hinoki.caspel.dev/dev/models.md#share-fields-abstract-models-and-mixins)). Raw SQL is available ([database reference](https://hinoki.caspel.dev/dev/reference/database.md)).
+- **Django ORM features without a documented counterpart.** The filter lookups are exactly `exact`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `isnull` and `contains` ([filter operators](https://hinoki.caspel.dev/dev/queries.md#filter-operators)). [`exclude`](https://hinoki.caspel.dev/dev/queries.md#exclude-rows) exists (many-to-many keys are refused), `select_for_update` is [`for_update`](https://hinoki.caspel.dev/dev/queries-writes.md#lock-rows), and [`F` expressions](https://hinoki.caspel.dev/dev/queries-writes.md#update-with-f-expressions) only add or subtract an amount in an update. A search of `docs/` and `python/hinoki/orm` finds no `Q` objects or OR conditions, `annotate`, `aggregate` (only `acount`), `values` and `values_list` (use `aproject(Schema)`), `distinct`, `get_or_create`, `update_or_create`, `union`, the lookups `iexact`, `startswith`, `endswith`, `range`, `regex`, `year` and `date`, generic foreign keys or content types, or multi-table model inheritance (abstract models and mixins exist: [share fields](https://hinoki.caspel.dev/dev/models.md#share-fields-abstract-models-and-mixins)). Raw SQL is available ([database reference](https://hinoki.caspel.dev/dev/reference/database.md)).
 - **Django's HTML 403, 404, 405 and 500 pages.** Hinoki answers its own JSON body; list each as an accepted divergence in the parity catalogue, or write the page in your own `error_formatter`.
 - **Management commands that depend on Django internals.** `hinoki manage` runs the `Command` classes your application declares; `manage.py` built-ins such as `dumpdata` and `collectstatic` have no direct counterpart.
 
@@ -23292,7 +23365,7 @@ The left column of every table names a FastAPI concept as the port starts from i
 | `Depends(get_db)`, a shared client or pool | a `Module` that opens the resource in its `lifespan`; a handler parameter whose type is a `Resource` receives it | [modules](https://hinoki.caspel.dev/dev/modules.md#inject-a-worker-resource-into-a-handler) |
 | `lifespan=`, `on_event("startup")` | `Module.lifespan`, `Hinoki(on_startup=..., on_shutdown=...)` | [modules](https://hinoki.caspel.dev/dev/modules.md), [sync and async](https://hinoki.caspel.dev/dev/sync-async.md) |
 | `HTTPException(status_code=404, detail="x")`, exception handlers | `APIError` subclasses, `errors.NotFound`, `errors=(...)`, `app.error_handler`, `error_formatter` | [errors](https://hinoki.caspel.dev/dev/errors.md) |
-| `RequestValidationError` handler | `input_errors=` on a route, group or application, and the profile's `error_formatter` | [validation and binding errors](https://hinoki.caspel.dev/dev/errors.md#validation-and-binding-errors) |
+| `RequestValidationError` handler | `input_errors=` on a route, group or application, and the profile's `error_formatter` | [validation and binding errors](https://hinoki.caspel.dev/dev/errors-validation.md#validation-and-binding-errors) |
 | `def` handlers (run in a thread pool) and `async def` handlers | both work: `async def` is native and a plain `def` runs on a bounded thread pool (`execution.sync_workers`, `execution.sync_queue`; a full queue answers `503`) | [sync and async](https://hinoki.caspel.dev/dev/sync-async.md) |
 | `BackgroundTasks` | `hinoki.jobs`: `Schema`-typed jobs enqueued in the transaction and run by `hinoki worker`; there is no in-process fire-and-forget after the response | [background jobs](https://hinoki.caspel.dev/dev/jobs.md) |
 | `Middleware`, `@app.middleware("http")` | typed `Middleware`, application-wide or per action | [middleware](https://hinoki.caspel.dev/dev/middleware.md) |
