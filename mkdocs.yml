@@ -157,6 +157,7 @@ nav:
           - Application modules: modules.md
           - Background jobs: jobs.md
           - Cache values: cache.md
+          - Typed cache records: cache-records.md
           - Redis: redis.md
           - HTTP clients: http-clients.md
           - W3C tracing: tracing.md
