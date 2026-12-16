@@ -8,12 +8,12 @@ the access policies and Blog the rest.
 
 | # | File | What to see |
 | --- | --- | --- |
-| 1 | [`hinoki.toml`](hinoki.toml) | The project registry: the application and the one app, with its models and migrations (lines 1-8) |
+| 1 | [`hinoki.toml`](hinoki.toml) | The project registry: the application and the one app, with its models and migrations (lines 1-9) |
 | 2 | [`notes/apps/notes/models.py`](notes/apps/notes/models.py) | The `Note` table: `@db.table` pins the name, `@db.ordered_by` sets the default order (lines 9-14) |
-| 3 | [`notes/apps/notes/schemas.py`](notes/apps/notes/schemas.py) | The request body `NoteIn` (line 11), the partial `NotePatch` derived from the model (line 16) and the response `NoteOut` (line 21): every request and response is a `Schema` |
+| 3 | [`notes/apps/notes/schemas.py`](notes/apps/notes/schemas.py) | The request body `NoteIn` (line 12), the partial `NotePatch` derived from the model (line 18) and the response `NoteOut` (line 22): every request and response is a `Schema` |
 | 4 | [`notes/apps/notes/routes.py`](notes/apps/notes/routes.py) | One `crud(...)` value generates list, retrieve, create, update and delete (lines 8-18) |
 | 5 | [`notes/settings.py`](notes/settings.py) | Typed settings: the `NOTES_` variables and a database (lines 6-7) |
-| 6 | [`notes/main.py`](notes/main.py) | `create_app` builds the application (line 12); `app` is created once at import and opens nothing (line 23) |
+| 6 | [`notes/main.py`](notes/main.py) | `create_app` builds the application (line 11); `app` is created once at import and opens nothing (line 21) |
 | 7 | [`notes_tests/notesapitest.py`](notes_tests/notesapitest.py) | Four tests through the whole stack, with the fixture in [`notes_tests/conftest.py`](notes_tests/conftest.py): a migrated SQLite file per test |
 
 `notes/apps/notes/migrations/` holds the checked-in SQL for the table; review it

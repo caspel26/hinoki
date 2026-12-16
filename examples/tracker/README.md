@@ -12,17 +12,17 @@ admin: Blog adds those.
 | # | File | What to see |
 | --- | --- | --- |
 | 1 | [`hinoki.toml`](hinoki.toml) | App registration and project-wide wiring: `[project]` lists the application, the project route map, the middleware and the rule sets (lines 1-5); each `[[apps]]` registers its models and migrations, `requires` fixes the order (lines 11, 17 and 24) and `events` registers the handlers of `activity` (line 23). [`tracker/routes.py`](tracker/routes.py) mounts the three apps explicitly with `Mount(...)` |
-| 2 | [`tracker/apps/members/security.py`](tracker/apps/members/security.py) | `MemberTokens` resolves a bearer token to a `Member` by the SHA-256 digest of the token, which is all the table stores (line 19); the reusable `member_only` access policy (line 29) |
+| 2 | [`tracker/apps/members/security.py`](tracker/apps/members/security.py) | `MemberTokens` resolves a bearer token to a `Member` by the SHA-256 digest of the token, which is all the table stores (line 20); the reusable `member_only` access policy (line 30) |
 | 3 | [`tracker/apps/tasks/models.py`](tracker/apps/tasks/models.py) | `Task` belongs to a `Member` through a foreign key (lines 12-24) |
-| 4 | [`tracker/apps/tasks/schemas.py`](tracker/apps/tasks/schemas.py) | The request body `TaskIn` (line 10) and the response `TaskOut` derived from the model without the owner (line 18) |
+| 4 | [`tracker/apps/tasks/schemas.py`](tracker/apps/tasks/schemas.py) | The request body `TaskIn` (line 11) and the response `TaskOut` derived from the model without the owner (line 18) |
 | 5 | [`tracker/apps/tasks/filters.py`](tracker/apps/tasks/filters.py) | The `FilterSet` of the list: `Eq`, `In`, `Range`, a `.null` filter, `Search` and `ordering` (lines 8-14) |
 | 6 | [`tracker/apps/tasks/operations.py`](tracker/apps/tasks/operations.py) | The business rules as plain async functions with no HTTP types: `complete_task` (line 25) and `delete_task` (line 39). The owner is part of each statement; `complete_task` announces `Updated[Task]` itself (line 33) |
 | 7 | [`tracker/apps/tasks/api.py`](tracker/apps/tasks/api.py) | `@crud` generates the list, retrieve, create and delete with the `access`, `owner` and `filters` options (lines 17-26); `get_queryset` scopes every action to the caller (line 30); `remove` calls the operation (line 33); `complete` is handwritten with `atomic=True` (lines 39-49) |
 | 8 | [`tracker/apps/activity/events.py`](tracker/apps/activity/events.py) | `activity` listens to `Created[Task]` and `Updated[Task]` (lines 17 and 22) and writes in the same transaction; `tasks` never imports it |
 | 9 | [`tracker/middleware.py`](tracker/middleware.py) | `ApiVersion` adds a header to every answer of a matched route (line 6) |
-| 10 | [`tracker/rules.py`](tracker/rules.py) | Two `RuleSet` objects: `policy` (what an action must declare, line 14) and `layers` (who may import whom, line 27) |
-| 11 | [`tracker/main.py`](tracker/main.py) | `Hinoki(...)` with no `include`, `events`, `middleware` or `rules`: all come from the manifest (line 14) |
-| 12 | [`tracker/commands.py`](tracker/commands.py) | A management command, `hinoki manage seed` (line 23) |
+| 10 | [`tracker/rules.py`](tracker/rules.py) | Two `RuleSet` objects: `policy` (what an action must declare, line 13) and `layers` (who may import whom, line 28) |
+| 11 | [`tracker/main.py`](tracker/main.py) | `Hinoki(...)` with no `include`, `events`, `middleware` or `rules`: all come from the manifest (line 16) |
+| 12 | [`tracker/commands.py`](tracker/commands.py) | A management command, `hinoki manage seed` (line 25) |
 | 13 | [`tracker_tests/`](tracker_tests/) | HTTP, filters, activity and project tests; the fixture in [`conftest.py`](tracker_tests/conftest.py) migrates each app into a SQLite file per test |
 
 Each app has its own `migrations/`; review the SQL before applying it.
