@@ -82,7 +82,7 @@ from hinoki.renderers import (
     negotiate,
     not_acceptable_message,
 )
-from hinoki.routing import Found, MethodNotAllowed, Route
+from hinoki.routing import Found, Route
 from hinoki.runtime.answers import answer_headers, answer_status, other_body
 from hinoki.runtime.binding import (
     BODY_METHODS,
@@ -168,6 +168,7 @@ log = logging.getLogger("hinoki.runtime")
 MatchedRoute = tuple[int, dict[str, str] | None]
 MAX_HEADER_SHAPES = 256
 """Distinct response header shapes kept; more are computed per request."""
+_JSON_CONTENT_TYPE = (b"content-type", b"application/json")
 
 
 class NativeBody(NamedTuple):
@@ -441,31 +442,28 @@ class Pipeline:
         settings = app.settings if isinstance(app.settings, AppSettings) else None
         self.security = settings.security if settings else SecuritySettings()
         self.cookie_format = app.response_settings.cookie_format
-        self.trusted_proxies = tuple(
-            ipaddress.ip_network(value, strict=False)
-            for value in (settings.server.trusted_proxies if settings else ())
-        )
-        self.proxy_policy = _proxy_policy(settings, self.trusted_proxies)
-        # Set only while a proxy may name the host, so requests ask nothing else.
-        self.host_proxies = (
-            self.proxy_policy if self.proxy_policy.trusts_forwarded_host() else None
-        )
-        self.request_id_header = (
-            settings.server.request_id_header.lower() if settings else "x-request-id"
-        )
-        self.trust_request_id = settings.server.trust_request_id if settings else False
-        # Fixed for the worker's life: computed once, not for every request.
-        self.request_id_name = self.request_id_header.encode("ascii")
-        self.header_shapes: dict[
-            object, tuple[tuple[tuple[bytes, bytes], ...], bool]
-        ] = {}
-        self.request_ids = itertools.count()
-        self.request_id_prefix = secrets.token_hex(8)
+        self._init_proxy_and_ids(settings)
         self._set_header_policy()
+        self.has_early_checks = (
+            self.hosts is not None
+            or self.cors is not None
+            or self.has_route_cors
+            or self.security.redirect_https
+            or self.startup_url is not None
+            or self.document is not None
+            or bool(self.docs)
+        )
         self.executor = SyncExecutor(app.runtime.sync_workers, app.runtime.sync_queue)
         self._base_context: tuple[int, contextvars.Context] | None = None
         self._cached_services: (
-            tuple[int, Database | None, Mailer | None, Cache | None] | None
+            tuple[
+                int,
+                Database | None,
+                Mailer | None,
+                Cache | None,
+                TracingModule | None,
+            ]
+            | None
         ) = None
         self.streams = Streams(app.runtime.max_streams)
         needs_database = any(b.route.atomic for b in self.bindings)
@@ -502,6 +500,29 @@ class Pipeline:
             on_shutdown=(*app.on_shutdown, self._release_rate_limits),
             events=app.events,
         )
+
+    def _init_proxy_and_ids(self, settings: AppSettings | None) -> None:
+        self.trusted_proxies = tuple(
+            ipaddress.ip_network(value, strict=False)
+            for value in (settings.server.trusted_proxies if settings else ())
+        )
+        self.has_trusted_proxies = bool(self.trusted_proxies)
+        self.proxy_policy = _proxy_policy(settings, self.trusted_proxies)
+        # Set only while a proxy may name the host, so requests ask nothing else.
+        self.host_proxies = (
+            self.proxy_policy if self.proxy_policy.trusts_forwarded_host() else None
+        )
+        self.request_id_header = (
+            settings.server.request_id_header.lower() if settings else "x-request-id"
+        )
+        self.trust_request_id = settings.server.trust_request_id if settings else False
+        # Fixed for the worker's life: computed once, not for every request.
+        self.request_id_name = self.request_id_header.encode("ascii")
+        self.header_shapes: dict[
+            object, tuple[tuple[tuple[bytes, bytes], ...], bool]
+        ] = {}
+        self.request_ids = itertools.count()
+        self.request_id_prefix = secrets.token_hex(8)
 
     def _add_llms(self, app: Hinoki) -> None:
         """Render the llms.txt page once, at startup, from the OpenAPI document the
@@ -591,16 +612,22 @@ class Pipeline:
         vetted: bool = False,
         finish: bool = False,
     ) -> Response:
-        scope, trusted = effective_scope(scope, self.proxy_policy)
-        rid = rid or self._request_id(scope, trusted)
-        trace_headers = _extract_trace_headers(scope.get("headers", ()))
+        if self.has_trusted_proxies:
+            scope, trusted = effective_scope(scope, self.proxy_policy)
+        else:
+            trusted = False
+        if rid is None:
+            rid = (
+                self._request_id(scope, trusted)
+                if trusted and self.trust_request_id
+                else self._new_request_id()
+            )
         work = self._respond(scope, source, rid, route, vetted=vetted)
         return await self._in_request_context(
             rid,
             work,
             finish_scope=scope if finish else None,
-            trace_headers=trace_headers,
-            trace_meta=(scope.get("method", ""), scope.get("path", "")),
+            trace_scope=scope,
         )
 
     async def handle_native(
@@ -888,16 +915,133 @@ class Pipeline:
             exception.sqlstate = sqlstate
         return exception
 
-    def _services(self) -> tuple[Database | None, Mailer | None, Cache | None]:
+    def _services(
+        self,
+    ) -> tuple[Database | None, Mailer | None, Cache | None, TracingModule | None]:
         version = self.ctx._version
         cached = self._cached_services
         if cached is not None and cached[0] == version:
-            return cached[1], cached[2], cached[3]
+            return cached[1], cached[2], cached[3], cached[4]
         db = self.ctx.find(Database)
         mailer = self.ctx.find(Mailer)
         cache = self.ctx.find(Cache)
-        self._cached_services = (version, db, mailer, cache)
-        return db, mailer, cache
+        tracing = self.ctx.find(TracingModule)
+        self._cached_services = (version, db, mailer, cache, tracing)
+        return db, mailer, cache, tracing
+
+    def _enter_trace(
+        self,
+        tracing: TracingModule | None,
+        recorder: Callable[[Span], None] | None,
+        nested: bool,
+        trace_headers: tuple[str | None, str | None] | None,
+        trace_meta: tuple[str, str] | None,
+        trace_scope: Scope | None,
+    ) -> tuple[
+        TraceContext | None,
+        contextvars.Token[TraceContext | None] | None,
+        contextvars.Token[Any] | None,
+        int,
+        tuple[str, str] | None,
+    ]:
+        recorder_token = (
+            context.span_recorder.set(tracing.record) if tracing is not None else None
+        )
+        if recorder is None:
+            trace_token = context.trace_context.set(None) if nested else None
+            return None, trace_token, recorder_token, 0, trace_meta
+        if trace_headers is None and trace_scope is not None:
+            trace_headers = _extract_trace_headers(trace_scope.get("headers", ()))
+        if trace_meta is None and trace_scope is not None:
+            trace_meta = (trace_scope.get("method", ""), trace_scope.get("path", ""))
+        active_trace = _resolve_request_trace(trace_headers)
+        trace_token = context.trace_context.set(active_trace)
+        return (
+            active_trace,
+            trace_token,
+            recorder_token,
+            time.monotonic_ns(),
+            trace_meta,
+        )
+
+    def _set_route_vars(
+        self, nested: bool
+    ) -> tuple[
+        contextvars.Token[Any] | None,
+        contextvars.Token[Any] | None,
+        contextvars.Token[Any] | None,
+        contextvars.Token[Any] | None,
+    ]:
+        return (
+            context.route_headers.set(()) if self.has_route_headers or nested else None,
+            context.rate_limit_headers.set(())
+            if self.has_rate_limits or nested
+            else None,
+            context.route_cors.set(None) if self.has_route_cors or nested else None,
+            context.route_answer.set(None) if self.has_answers or nested else None,
+        )
+
+    def _compute_default_json_shape(
+        self, https: bool
+    ) -> tuple[tuple[bytes, bytes], ...]:
+        headers, _ = core.response_headers(
+            [_JSON_CONTENT_TYPE],
+            self.policy[https],
+            (),
+            self.request_id_name,
+            b"",
+            ALLOW_ORIGIN,
+        )
+        return tuple(headers[:-1])
+
+    def _enter_request_vars(
+        self,
+        rid: str,
+        nested: bool,
+        metadata: tuple[str, str, str | None, str] | None,
+        db: Database | None,
+        mailer: Mailer | None,
+        cache: Cache | None,
+    ) -> tuple[
+        contextvars.Token[str | None],
+        contextvars.Token[Any] | None,
+        tuple[
+            contextvars.Token[Any] | None,
+            contextvars.Token[Any] | None,
+            contextvars.Token[Any] | None,
+            contextvars.Token[Any] | None,
+        ]
+        | None,
+        contextvars.Token[Any],
+        contextvars.Token[Any],
+        contextvars.Token[Database | None] | None,
+        contextvars.Token[Mailer | None] | None,
+        contextvars.Token[Cache | None] | None,
+    ]:
+        token = request_id.set(rid)
+        meta_token = (
+            context.request_meta.set(metadata or ("", "", None, ""))
+            if metadata is not None or self.app.errors.formatter is not None
+            else None
+        )
+        route_tokens = (
+            self._set_route_vars(nested) if self.has_any_route_vars or nested else None
+        )
+        runner_token = context.sync_runner.set(self.executor.run)
+        events_token = events_var.set(self.events)
+        db_token = database_var.set(db) if db is not None or nested else None
+        mailer_token = mailer_var.set(mailer) if mailer is not None or nested else None
+        cache_token = cache_var.set(cache) if cache is not None or nested else None
+        return (
+            token,
+            meta_token,
+            route_tokens,
+            runner_token,
+            events_token,
+            db_token,
+            mailer_token,
+            cache_token,
+        )
 
     async def _in_request_context[T](
         self,
@@ -908,27 +1052,25 @@ class Pipeline:
         metadata: tuple[str, str, str | None, str] | None = None,
         trace_headers: tuple[str | None, str | None] | None = None,
         trace_meta: tuple[str, str] | None = None,
+        trace_scope: Scope | None = None,
     ) -> T:
-        db, mailer, cache = self._services()
-        tracing = self.ctx.find(TracingModule)
+        db, mailer, cache, tracing = self._services()
         nested = finish_scope is not None and request_id.get() is not None
-        active_trace = _resolve_request_trace(trace_headers)
-        recorder_token = (
-            context.span_recorder.set(tracing.record) if tracing is not None else None
+        recorder = (
+            tracing.record if tracing is not None else context.span_recorder.get()
         )
-        start_ns = time.monotonic_ns() if context.span_recorder.get() is not None else 0
-        token = request_id.set(rid)
-        trace_token = context.trace_context.set(active_trace)
-        meta_token = context.request_meta.set(metadata or ("", "", None, ""))
-        headers_token = context.route_headers.set(())
-        rate_token = context.rate_limit_headers.set(())
-        cors_token = context.route_cors.set(None)
-        answer_token = context.route_answer.set(None) if self.has_answers else None
-        runner_token = context.sync_runner.set(self.executor.run)
-        db_token = database_var.set(db)
-        events_token = events_var.set(self.events)
-        mailer_token = mailer_var.set(mailer)
-        cache_token = cache_var.set(cache)
+        if recorder is not None or nested:
+            active_trace, trace_token, recorder_token, start_ns, trace_meta = (
+                self._enter_trace(
+                    tracing, recorder, nested, trace_headers, trace_meta, trace_scope
+                )
+            )
+        else:
+            active_trace = None
+            trace_token = None
+            recorder_token = None
+            start_ns = 0
+        req_tokens = self._enter_request_vars(rid, nested, metadata, db, mailer, cache)
         status_code = 500
         try:
             result = await response
@@ -940,29 +1082,11 @@ class Pipeline:
                 )
             return result
         finally:
-            if start_ns:
+            if start_ns and active_trace is not None:
                 _record_server_span(
                     active_trace, start_ns, rid, status_code, trace_meta
                 )
-            cache_var.reset(cache_token)
-            mailer_var.reset(mailer_token)
-            events_var.reset(events_token)
-            database_var.reset(db_token)
-            context.sync_runner.reset(runner_token)
-            # Kiso's transport consumes the headers when it sends a response.
-            # ASGI has already finalized them and only needs resetting when
-            # nested inside another request (such as /mcp sub-dispatch).
-            if nested:
-                context.route_cors.reset(cors_token)
-                if answer_token is not None:
-                    context.route_answer.reset(answer_token)
-                context.rate_limit_headers.reset(rate_token)
-                context.route_headers.reset(headers_token)
-            context.request_meta.reset(meta_token)
-            context.trace_context.reset(trace_token)
-            if recorder_token is not None:
-                context.span_recorder.reset(recorder_token)
-            request_id.reset(token)
+            _reset_context_tokens(req_tokens, nested, trace_token, recorder_token)
 
     async def _respond_native(
         self,
@@ -1081,7 +1205,7 @@ class Pipeline:
         )
 
     def _set_static_context(self) -> None:
-        db, mailer, cache = self._services()
+        db, mailer, cache, _ = self._services()
         context.route_headers.set(())
         context.rate_limit_headers.set(())
         context.route_cors.set(None)
@@ -1197,7 +1321,7 @@ class Pipeline:
         beyond the bound (headers that carry per-request values) is not kept.
         ``keeps_policy`` and ``excluded`` are the route's opt-out and ``Mount``
         exclusion."""
-        route_headers = context.route_headers.get()
+        route_headers = context.route_headers.get() if self.has_route_headers else ()
         # The headers the policy leaves out are part of the key: a shape kept
         # for one answer must not serve one with another policy.
         key: object
@@ -1230,6 +1354,10 @@ class Pipeline:
 
     def _set_header_policy(self) -> None:
         """The security header policies of the answers, fixed for the worker."""
+        self.has_route_headers = any(b.owner_headers for b in self.bindings)
+        self.has_rate_limits = any(
+            b.route.rate_limit is not None for b in self.bindings
+        )
         self.scopes = HeaderScopes(self.security)
         self.policy = {
             secure: self.scopes.headers(secure, self.scopes.dropped(True, None, None))
@@ -1250,29 +1378,35 @@ class Pipeline:
             or bool(self.scopes.statuses)
             or self.scopes.host_refusal is not None
         )
+        self.has_any_route_vars = (
+            self.has_route_headers
+            or self.has_rate_limits
+            or self.has_route_cors
+            or self.has_answers
+        )
+        shapes: list[tuple[tuple[bytes, bytes], ...] | None] | None = (
+            [None, None] if not self.scoped and not self.has_route_headers else None
+        )
+        self.default_json_shapes = shapes
 
     def answer_for(self, action: int | None) -> RouteAnswer | None:
         """The header opt-outs of an action, ``None`` when it has none."""
         return None if action is None else self.route_answers[action]
 
-    def with_headers(self, response: Response, scope: Scope, rid: str) -> Response:
-        """Replace the answer's headers with the final ones."""
-        answer = context.route_answer.get() if self.has_answers else None
-        shaped, has_allow_origin = self.shaped_headers(
-            response,
-            scope.get("scheme", "") == "https",
-            answer is None or answer.security_headers,
-            None if answer is None else answer.excluded,
-            host_refusal=bool(answer and answer.host_refusal),
-        )
-        if answer is None or answer.request_id:
-            headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]
-        else:
-            headers = list(shaped)
-        extra = context.rate_limit_headers.get()
-        if extra:
-            headers.extend((name.encode(), value.encode()) for name, value in extra)
-        policy = context.route_cors.get() or self.cors
+    def _append_response_tail(
+        self,
+        headers: list[tuple[bytes, bytes]],
+        response: Response,
+        scope: Scope,
+        has_allow_origin: bool,
+    ) -> None:
+        if self.has_rate_limits:
+            extra = context.rate_limit_headers.get()
+            if extra:
+                headers.extend((name.encode(), value.encode()) for name, value in extra)
+        policy = (
+            context.route_cors.get() if self.has_route_cors else None
+        ) or self.cors
         if policy is not None and not has_allow_origin:
             # An answer that sets its own CORS headers keeps them.
             headers.extend(policy.headers_from_scope(scope.get("headers", ())))
@@ -1283,8 +1417,45 @@ class Pipeline:
                 headers.append((b"content-length", str(length).encode()))
         elif response.status not in BODYLESS:
             headers.append((b"content-length", str(len(response.body)).encode()))
+
+    def _default_json_shape(
+        self, shapes: list[tuple[tuple[bytes, bytes], ...] | None], https: bool
+    ) -> tuple[tuple[bytes, bytes], ...]:
+        idx = 1 if https else 0
+        cached = shapes[idx]
+        if cached is None:
+            cached = self._compute_default_json_shape(https)
+            shapes[idx] = cached
+        return cached
+
+    def with_headers(self, response: Response, scope: Scope, rid: str) -> Response:
+        """Replace the answer's headers with the final ones."""
+        if (
+            self.default_json_shapes is not None
+            and len(response.headers) == 1
+            and response.headers[0] == _JSON_CONTENT_TYPE
+        ):
+            shaped = self._default_json_shape(
+                self.default_json_shapes, scope.get("scheme", "") == "https"
+            )
+            has_allow_origin = False
+            headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]
+        else:
+            answer = context.route_answer.get() if self.has_answers else None
+            shaped, has_allow_origin = self.shaped_headers(
+                response,
+                scope.get("scheme", "") == "https",
+                answer is None or answer.security_headers,
+                None if answer is None else answer.excluded,
+                host_refusal=bool(answer and answer.host_refusal),
+            )
+            if answer is None or answer.request_id:
+                headers = [*shaped, (self.request_id_name, rid.encode("ascii"))]
+            else:
+                headers = list(shaped)
+        self._append_response_tail(headers, response, scope, has_allow_origin)
         # A new object: the answer may belong to a reused exception instance.
-        return Response(response.status, response.body, headers, stream)
+        return Response(response.status, response.body, headers, response.stream)
 
     async def _respond(
         self,
@@ -1396,6 +1567,35 @@ class Pipeline:
             return Conflict()
         return error
 
+    def _set_request_meta(
+        self, scope: Scope, route: str | None
+    ) -> tuple[str, str, str]:
+        raw_query = scope.get("query_string", b"")
+        query_str = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else ""
+        req_method = str(scope.get("method", ""))
+        req_path = str(scope.get("path", ""))
+        context.request_meta.set((req_method, req_path, route, query_str))
+        return req_method, req_path, query_str
+
+    def _run_early_response(
+        self, scope: Scope, headers: dict[str, str]
+    ) -> Response | None:
+        try:
+            return self._early_response(scope, headers)
+        except HTTPError as exc:
+            journal.note_refusal("policy", exc)
+            raise
+
+    def _check_early(
+        self, scope: Scope, headers: dict[str, str], header_total: int
+    ) -> Response | None:
+        self._check_request_sizes(scope, header_total)
+        if self.has_trusted_proxies and forwarded_refused(scope):
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "bad_forwarded")
+        if self.has_early_checks:
+            return self._run_early_response(scope, headers)
+        return None
+
     async def _serve(
         self,
         scope: Scope,
@@ -1410,25 +1610,25 @@ class Pipeline:
         transport already applied."""
         if not self.lifespan.ready:
             raise HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "not_ready", RETRY_LATER)
-        raw_query = scope.get("query_string", b"")
-        query_str = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else ""
-        req_method = str(scope.get("method", ""))
-        req_path = str(scope.get("path", ""))
-        context.request_meta.set((req_method, req_path, None, query_str))
+        track_meta = self.app.errors.formatter is not None
+        meta_parts = self._set_request_meta(scope, None) if track_meta else None
         headers, header_total = core.request_headers(scope.get("headers", []))
+        if (
+            context.trace_context.get() is None
+            and (tp := headers.get("traceparent")) is not None
+        ):
+            context.trace_context.set(
+                TraceContext.from_headers(tp, headers.get("tracestate"))
+            )
         if not (vetted and route is not None):
-            self._check_request_sizes(scope, header_total)
-            if forwarded_refused(scope):
-                raise HTTPError(HTTPStatus.BAD_REQUEST, "bad_forwarded")
-            try:
-                early = await self._early_response(scope, headers)
-            except HTTPError as exc:
-                journal.note_refusal("policy", exc)
-                raise
+            early = self._check_early(scope, headers, header_total)
             if early is not None:
                 return early
         binding, path_params = self._resolve_request(scope, route)
-        context.request_meta.set((req_method, req_path, binding.route.path, query_str))
+        if meta_parts is not None:
+            context.request_meta.set(
+                (meta_parts[0], meta_parts[1], binding.route.path, meta_parts[2])
+            )
         if binding.route.middleware:
             return await self._through_middleware(
                 scope, source, binding, path_params, headers
@@ -1559,7 +1759,7 @@ class Pipeline:
             self._default_error(exc), rid, self.app.errors, self.debug
         )
 
-    async def _early_response(  # noqa: PLR0911 - direct response per early policy
+    def _early_response(  # noqa: PLR0911 - direct response per early policy
         self, scope: Scope, headers: dict[str, str]
     ) -> Response | None:
         """Apply request policies and serve generated documentation early."""
@@ -1621,8 +1821,10 @@ class Pipeline:
                 raise HTTPError(HTTPStatus.BAD_REQUEST, "bad_path_encoding")
             action, path_params = route[0], route[1]
         binding = self.bindings[action]
-        context.route_headers.set(binding.owner_headers)
-        context.route_cors.set(self.route_cors[action])
+        if self.has_route_headers:
+            context.route_headers.set(binding.owner_headers)
+        if self.has_route_cors:
+            context.route_cors.set(self.route_cors[action])
         if self.has_answers:
             context.route_answer.set(self.route_answers[action])
         self.reminders.called(binding.route)
@@ -1637,7 +1839,8 @@ class Pipeline:
         headers: dict[str, str],
     ) -> Response:
         """Authorize, negotiate, read only required bodies, and invoke."""
-        principal, query, session, renderer = await self._admit(scope, binding, headers)
+        admitted = await self._admit(scope, binding, headers)
+        renderer = admitted[3]
         if renderer is None:
             action = binding.route.on_not_acceptable
             if isinstance(action, Redirect) or (
@@ -1649,36 +1852,59 @@ class Pipeline:
             if binding.route.method in BODY_METHODS
             else b""
         )
+        if binding.route.idempotent is None:
+            return await self._run_dispatched(
+                scope, binding, path_params, headers, raw_body, admitted
+            )
 
         async def invoke() -> Response:
-            stage = "binding"
-            try:
-                request, collected = self._bound(
-                    scope, binding, path_params, headers, raw_body, principal, query
-                )
+            return await self._run_dispatched(
+                scope, binding, path_params, headers, raw_body, admitted
+            )
+
+        return await self._run_idempotent(
+            scope, binding, headers, raw_body, admitted[0], invoke
+        )
+
+    async def _run_dispatched(
+        self,
+        scope: Scope,
+        binding: Binding,
+        path_params: dict[str, str],
+        headers: dict[str, str],
+        raw_body: bytes,
+        admitted: tuple[Caller[Any] | None, Any, Session | None, Renderer | None],
+    ) -> Response:
+        principal, query, session, renderer = admitted
+        stage = "binding"
+        journal_open = journal.current.get() is not None
+        try:
+            request, collected = self._bound(
+                scope, binding, path_params, headers, raw_body, principal, query
+            )
+            if journal_open:
                 journal.note_guard("binding", "passed")
+            access = binding.route.access
+            if (
+                principal is not None
+                and access is not None
+                and access.user_timing == "after_binding"
+            ):
                 stage = "user"
                 await self._resolve_post_binding_user(
                     binding, principal, request, collected
                 )
-                stage = "handler"
-                return await self._invoke(
-                    binding, request, renderer, collected, session
-                )
-            except Exception as exc:
+            stage = "handler"
+            return await self._invoke(binding, request, renderer, collected, session)
+        except Exception as exc:
+            if journal_open:
                 journal.note_refusal(stage, exc)
-                # Only binding and the action: the checks in ``_admit`` are never
-                # remapped by a generated CRUD resource's error mapping.
-                mapped = self._crud_error(binding, exc)
-                if mapped is exc:
-                    raise
-                raise mapped from exc
-
-        if binding.route.idempotent is not None:
-            return await self._run_idempotent(
-                scope, binding, headers, raw_body, principal, invoke
-            )
-        return await invoke()
+            # Only binding and the action: the checks in ``_admit`` are never
+            # remapped by a generated CRUD resource's error mapping.
+            mapped = self._crud_error(binding, exc)
+            if mapped is exc:
+                raise
+            raise mapped from exc
 
     async def _run_idempotent(
         self,
@@ -1777,14 +2003,23 @@ class Pipeline:
         """The session, CSRF, authorization, rate limit and content negotiation
         of a request: its principal, parsed query, session and renderer. With a
         journal open, each guard that ran is noted with its verdict."""
-        trail: list[str] | None = [] if journal.current.get() is not None else None
+        route = binding.route
+        journal_open = journal.current.get() is not None
+        if (
+            not binding.needs_session
+            and route.access is None
+            and route.rate_limit is None
+            and not journal_open
+        ):
+            renderer = negotiate(headers.get("accept", ""), route.renderers)
+            if renderer is None and route.on_not_acceptable is None:
+                raise _not_acceptable_error("", route.renderers)
+            return None, None, None, renderer
+        trail: list[str] | None = [] if journal_open else None
         try:
             admitted = await self._admit_stages(scope, binding, headers, trail)
         except Exception as exc:
-            if trail is not None:
-                for stage in trail[:-1]:
-                    journal.note_guard(stage, "passed")
-                journal.note_refusal(trail[-1] if trail else "admission", exc)
+            _record_admit_refusal(trail, exc)
             raise
         for stage in trail or ():
             journal.note_guard(stage, "passed")
@@ -2113,25 +2348,38 @@ class Pipeline:
             return self.bindings[resolved.action].route.path
         return None
 
-    def _route(self, scope: Scope) -> tuple[int, dict[str, str]]:
-        raw_path = scope.get("raw_path")
-        path = scope["path"] if raw_path is None else self.raw_target(raw_path)
-        found = self.app.lookup(scope["method"], path)
-        if found is None:
-            raise HTTPError(HTTPStatus.NOT_FOUND, "not_found")
-        if isinstance(found, MethodNotAllowed):
+    def _route_method_not_allowed(
+        self, method: str, path: str, allowed: list[str], raw_path: bytes | None
+    ) -> tuple[int, dict[str, str]]:
+        found = self.app._lookup_method_not_allowed(method, path, allowed)
+        if isinstance(found, Found):
+            params = found.params if raw_path is None else decode_params(found.params)
+            return found.action, params
+        if self.app.errors.formatter is not None:
             matched_route = self._route_for_405(path, found.allowed)
             if matched_route is not None:
                 req_method, req_path, _, query_str = context.request_meta.get()
                 context.request_meta.set(
                     (req_method, req_path, matched_route, query_str)
                 )
-            allow = ", ".join(found.allowed).encode()
-            raise HTTPError(
-                HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed", [(b"allow", allow)]
-            )
-        params = found.params if raw_path is None else decode_params(found.params)
-        return found.action, params
+        allow = ", ".join(found.allowed).encode()
+        raise HTTPError(
+            HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed", [(b"allow", allow)]
+        )
+
+    def _route(self, scope: Scope) -> tuple[int, dict[str, str]]:
+        raw_path = scope.get("raw_path")
+        path = scope["path"] if raw_path is None else self.raw_target(raw_path)
+        method = scope["method"]
+        raw = self.app._router.find(method, path)
+        if raw is None:
+            raise HTTPError(HTTPStatus.NOT_FOUND, "not_found")
+        head, tail = raw
+        if isinstance(head, int) and isinstance(tail, dict):
+            return head, tail if raw_path is None else decode_params(tail)
+        if isinstance(head, str) and isinstance(tail, list):
+            return self._route_method_not_allowed(method, path, tail, raw_path)
+        raise RuntimeError("unexpected router answer")
 
     @staticmethod
     def raw_target(raw_path: bytes) -> str:
@@ -2299,6 +2547,28 @@ class Pipeline:
         return self._render_result(binding, request, renderer, result, exact)
 
     def _render_result(
+        self,
+        binding: Binding,
+        request: Request | None,
+        renderer: Renderer | None,
+        result: object,
+        exact: bool,
+    ) -> Response:
+        route = binding.route
+        if (
+            binding.default_json
+            and renderer is not None
+            and route.on_not_acceptable is None
+        ):
+            if result is not None and route.status not in BODYLESS:
+                result = shape_result(binding, result, exact, binding.wire_view)
+                body = core.encode_json(result, None, False, None)
+                return Response(route.status, body, [_JSON_CONTENT_TYPE])
+            no_content = route.status == HTTPStatus.OK
+            return Response(HTTPStatus.NO_CONTENT if no_content else route.status)
+        return self._render_negotiated(binding, request, renderer, result, exact)
+
+    def _render_negotiated(
         self,
         binding: Binding,
         request: Request | None,
@@ -2942,6 +3212,81 @@ def project_response(
     if schema is None or not isinstance(value, schema):
         return value
     return narrow_instance(schema, value, view)
+
+
+def _record_admit_refusal(trail: list[str] | None, exc: Exception) -> None:
+    if trail is not None:
+        for stage in trail[:-1]:
+            journal.note_guard(stage, "passed")
+        journal.note_refusal(trail[-1] if trail else "admission", exc)
+
+
+def _reset_context_tokens(
+    req_tokens: tuple[
+        contextvars.Token[str | None],
+        contextvars.Token[Any] | None,
+        tuple[
+            contextvars.Token[Any] | None,
+            contextvars.Token[Any] | None,
+            contextvars.Token[Any] | None,
+            contextvars.Token[Any] | None,
+        ]
+        | None,
+        contextvars.Token[Any],
+        contextvars.Token[Any],
+        contextvars.Token[Database | None] | None,
+        contextvars.Token[Mailer | None] | None,
+        contextvars.Token[Cache | None] | None,
+    ],
+    nested: bool,
+    trace_token: contextvars.Token[TraceContext | None] | None,
+    recorder_token: contextvars.Token[Any] | None,
+) -> None:
+    (
+        token,
+        meta_token,
+        route_tokens,
+        runner_token,
+        events_token,
+        db_token,
+        mailer_token,
+        cache_token,
+    ) = req_tokens
+    if cache_token is not None:
+        cache_var.reset(cache_token)
+    if mailer_token is not None:
+        mailer_var.reset(mailer_token)
+    events_var.reset(events_token)
+    if db_token is not None:
+        database_var.reset(db_token)
+    context.sync_runner.reset(runner_token)
+    if nested and route_tokens is not None:
+        _reset_nested_headers(*route_tokens)
+    if meta_token is not None:
+        context.request_meta.reset(meta_token)
+    if trace_token is not None:
+        context.trace_context.reset(trace_token)
+    elif context.trace_context.get() is not None:
+        context.trace_context.set(None)
+    if recorder_token is not None:
+        context.span_recorder.reset(recorder_token)
+    request_id.reset(token)
+
+
+def _reset_nested_headers(
+    headers_token: contextvars.Token[Any] | None,
+    rate_token: contextvars.Token[Any] | None,
+    cors_token: contextvars.Token[Any] | None,
+    answer_token: contextvars.Token[Any] | None,
+) -> None:
+    if cors_token is not None:
+        context.route_cors.reset(cors_token)
+    if answer_token is not None:
+        context.route_answer.reset(answer_token)
+    if rate_token is not None:
+        context.rate_limit_headers.reset(rate_token)
+    if headers_token is not None:
+        context.route_headers.reset(headers_token)
 
 
 def _extract_trace_headers(

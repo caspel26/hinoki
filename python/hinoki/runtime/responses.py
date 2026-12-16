@@ -112,9 +112,11 @@ class Response:
         head: Headers = [(b"content-type", media_type.encode())]
         if vary:
             head.append((b"vary", b"accept"))
-        head.extend(
-            (name.encode("latin-1"), value.encode("latin-1")) for name, value in extra
-        )
+        if extra:
+            head.extend(
+                (name.encode("latin-1"), value.encode("latin-1"))
+                for name, value in extra
+            )
         return cls(status, body, head)
 
     @classmethod
