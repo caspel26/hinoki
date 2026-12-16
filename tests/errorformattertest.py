@@ -900,3 +900,19 @@ def test_wsgi_adapter_refusals_keep_their_fixed_bodies() -> None:
         adapter.close()
     assert seen == [("400 Bad Request", [("content-type", "application/json")])]
     assert json.loads(body)["error"] == "bad_content_length"
+
+
+async def test_request_meta_skipped_when_no_error_formatter() -> None:
+    seen_inside: list[tuple[str, str, str | None, str]] = []
+
+    @http.get("/no-fmt")
+    async def no_fmt() -> dict[str, bool]:
+        seen_inside.append(context.request_meta.get())
+        return {"ok": True}
+
+    app = Hinoki(include=[no_fmt])
+    async with ASGIClient(app) as client:
+        res = await client.get("/no-fmt", query="x=1")
+        assert res.status == 200
+    assert seen_inside == [("", "", None, "")]
+    assert context.request_meta.get() == ("", "", None, "")

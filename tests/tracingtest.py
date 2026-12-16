@@ -141,3 +141,47 @@ async def test_tracing_module_drops_on_overflow_and_bounds_export_timeout() -> N
             start_span("slow"),
         ):
             pass
+
+
+async def test_lazy_tracing_without_module_propagates_and_isolates() -> None:
+    observed: list[tuple[str | None, str | None]] = []
+
+    @http.get("/lazy", access=Public("test lazy tracing"))
+    async def lazy_ep() -> dict[str, str | None]:
+        trace = current_trace()
+        observed.append(
+            (
+                trace.trace_id if trace is not None else None,
+                trace.parent_span_id if trace is not None else None,
+            )
+        )
+        return {"trace_id": trace.trace_id if trace is not None else None}
+
+    @http.get("/suppressed", access=Public("test suppressed tracing"))
+    async def suppressed_ep() -> dict[str, bool]:
+        with use_trace(None):
+            assert current_trace() is None
+        assert current_trace() is not None
+        return {"ok": True}
+
+    app = Hinoki(include=[lazy_ep, suppressed_ep])
+    async with ASGIClient(app) as client:
+        inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        r1 = await client.get(
+            "/lazy",
+            headers={"traceparent": inbound, "tracestate": "vendor=1"},
+        )
+        assert r1.status == 200
+        assert r1.body["trace_id"] == "4bf92f3577b34da6a3ce929d0e0e4736"
+
+        # Next request on the same task must not inherit the previous trace.
+        r2 = await client.get("/lazy")
+        assert r2.status == 200
+        assert r2.body["trace_id"] != "4bf92f3577b34da6a3ce929d0e0e4736"
+
+        r3 = await client.get("/suppressed")
+        assert r3.status == 200
+
+    assert observed[0] == ("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7")
+    assert observed[1][1] is None
+    assert current_trace() is None

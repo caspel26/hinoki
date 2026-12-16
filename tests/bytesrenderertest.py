@@ -14,8 +14,10 @@ from hinoki.http import Request
 from hinoki.renderers import (
     BytesRenderer,
     JSONRenderer,
+    TextRenderer,
     check_renderers,
     is_native_renderer,
+    negotiate,
 )
 from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient
@@ -302,3 +304,16 @@ async def test_kiso_native_and_python_lanes_get_head_and_406() -> None:
     assert py_lane.status == 200
     assert py_lane.header("content-type") == "application/pdf"
     assert py_lane.body == PDF_BYTES
+
+
+def test_negotiate_fast_paths_and_edge_cases() -> None:
+    json_r = JSONRenderer()
+    text_r = TextRenderer()
+    assert negotiate("", ()) is None
+    assert negotiate("", (json_r, text_r)) is json_r
+    assert negotiate("*/*", (json_r, text_r)) is json_r
+    assert negotiate("application/json", (json_r,)) is json_r
+    assert negotiate("text/plain", (json_r, text_r)) is text_r
+    assert negotiate("*/*;q=0", (json_r,)) is None
+    weighted = negotiate("text/plain;q=0.5, application/json;q=0.9", (text_r, json_r))
+    assert weighted is json_r

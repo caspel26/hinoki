@@ -125,17 +125,27 @@ class MemorySpanExporter:
 
 def current_trace() -> TraceContext | None:
     """The active W3C ``TraceContext`` for this task or request, if any."""
-    return context.trace_context.get()
+    active = context.trace_context.get()
+    if active is not None:
+        return active
+    if context.request_id.get() is not None and not context.trace_suppressed.get():
+        active = TraceContext.from_headers()
+        context.trace_context.set(active)
+        return active
+    return None
 
 
 @contextlib.contextmanager
 def use_trace(trace: TraceContext | None) -> Iterator[TraceContext | None]:
     """Bind ``trace`` as the active ``TraceContext`` for the current block."""
+    suppressed_token = context.trace_suppressed.set(True) if trace is None else None
     token = context.trace_context.set(trace)
     try:
         yield trace
     finally:
         context.trace_context.reset(token)
+        if suppressed_token is not None:
+            context.trace_suppressed.reset(suppressed_token)
 
 
 def record_span(span: Span) -> None:

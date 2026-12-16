@@ -270,11 +270,17 @@ class ASGIAdapter:
 
     async def _http(self, scope: Scope, receive: Any, send: Any) -> None:
         response = await self.pipeline.handle(scope, ASGIBody(receive))
-        start = {"type": "http.response.start", "status": response.status}
         if response.stream is not None:
+            start = {"type": "http.response.start", "status": response.status}
             await self._stream(scope, receive, send, response, start)
             return
-        await send({**start, "headers": response.headers})
+        await send(
+            {
+                "type": "http.response.start",
+                "status": response.status,
+                "headers": response.headers,
+            }
+        )
         body = b"" if scope["method"] == "HEAD" else response.body
         await send({"type": "http.response.body", "body": body})
 
