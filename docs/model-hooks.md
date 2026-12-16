@@ -39,7 +39,7 @@ class Invoice(Model):
 | update (`asave` of a loaded instance, `aupdate_from`) | `before_save`, write, `after_save` |
 
 `before_*` hooks may change the values about to be written. `after_*` hooks see
-the stored row (generated keys, database defaults, `@db.timestamps()`). An update
+the stored row (generated keys, `@db.timestamps()`). An update
 with no changed column after `before_save` writes nothing and skips
 `after_save`. To extend an inherited hook, call `super()`.
 
@@ -79,8 +79,8 @@ them; an exception in one is logged and does not undo the commit. See
 * Events complete hooks for code that is not the model: `Created`, `Updated`
   and `Deleted` [model events](events.md#model-events) fire from the same
   writes (and from `adelete`), with handlers registered per application
-  instead of overridden on the class. `after_commit` on a model and
-  `db.after_commit` keep working unchanged.
+  instead of overridden on the class. `after_commit` on a model and on the
+  database (`current_database().after_commit`) keep working unchanged.
 * A `def` hook runs on a hook thread, not on the event loop, so it may use the
   blocking model, transaction, cache and client calls; they join the write's
   transaction. It sees no running loop (`asyncio.get_running_loop()` raises),
