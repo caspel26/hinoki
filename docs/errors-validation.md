@@ -42,7 +42,7 @@ orders = RouteGroup(
 - A request with problems in several sources answers the class of the first one in the order path, query, body, with every problem in `details`.
 - The class is an `APIError` subclass with a `4XX` status and no `details_schema`; anything else raises `TypeError`. A `ValidationError` the action raises itself is not remapped.
 - The OpenAPI document lists each class under its status with the problems as `details`, and drops the default `422` when every source is mapped. `ASGIClient(..., strict_errors=True)` accepts these codes.
-- A generated CRUD action takes `input_errors=` from its `Mount` or the application; its own [`CrudErrors(validation=...)`](crud.md#choose-the-error-answers) wins for the body of a write. On [Kiso](kiso.md) a hand-written action keeps its lane; a generated CRUD plan with `input_errors=` or `forbidden_query=` runs in Python (reason `input_errors` or `forbidden_query`).
+- A generated CRUD action takes `input_errors=` from its `Mount` or the application; its own [`CrudErrors(validation=...)`](crud-errors.md#choose-the-error-answers) wins for the body of a write. On [Kiso](kiso.md) a hand-written action keeps its lane; a generated CRUD plan with `input_errors=` or `forbidden_query=` runs in Python (reason `input_errors` or `forbidden_query`).
 
 ### Decide the answer from all the problems
 
@@ -240,7 +240,7 @@ async def create_invoice(payload: InvoiceIn) -> dict[str, str]:
 
 * `errors.DbErrors` accepts `unique`, `foreign_key`, `check`, `not_null` and `protected`. Each option takes a `4XX` `APIError` subclass (with `commit=False`), a `4XX` HTTP status integer (which uses the built-in `UniqueConflict`, `ForeignKeyConflict`, `CheckConflict`, `NotNullConflict` or `ProtectedConflict` code at that status), or `None` to leave that failure unmapped. `unique` defaults to `errors.UniqueConflict` (`409`).
 * When an `atomic=True` action raises a database error, Hinoki rolls the transaction back before translating the exception into the HTTP error. Key values, constraint names and SQL statements are never included in the response body.
-* Mapped classes are listed in OpenAPI and accepted by `ASGIClient(..., strict_errors=True)`. On generated `crud(...)` routes, [`CrudErrors`](crud.md#choose-the-error-answers) takes precedence over `db_errors=`.
+* Mapped classes are listed in OpenAPI and accepted by `ASGIClient(..., strict_errors=True)`. On generated `crud(...)` routes, [`CrudErrors`](crud-errors.md#choose-the-error-answers) takes precedence over `db_errors=`.
 
 ### Choose the duplicate error for one write
 

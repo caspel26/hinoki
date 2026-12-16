@@ -124,6 +124,8 @@ nav:
           - Store uploaded files: storage.md
           - Store files in S3: storage-s3.md
           - Generate CRUD routes: crud.md
+          - CRUD row scope: crud-scope.md
+          - CRUD error answers: crud-errors.md
           - CRUD mixins: crud-mixins.md
           - Errors: errors.md
           - Validation, binding and database errors: errors-validation.md
