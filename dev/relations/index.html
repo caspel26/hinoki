@@ -582,7 +582,7 @@
           <h1 id="relations">Relations<a class="headerlink" href="#relations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -650,9 +650,11 @@ the referenced primary key.</p>
 </tr>
 </tbody>
 </table>
-<p>A refused delete raises <code>hinoki.db.DatabaseError</code> (<code>database request failed</code>),
-not <code>UniqueViolation</code>, so it is not translated to <code>409</code>: check for references
-first, or register an error handler for it.</p>
+<p>A refused delete raises <code>hinoki.db.ForeignKeyViolation</code> (a <code>DatabaseError</code>)
+when the database enforces the key, and <code>ProtectedError</code> when Hinoki enforces it
+(<code>PROTECT</code>, or <code>enforce="python"</code>). Neither is translated to <code>409</code> by default:
+check for references first, map the database case with
+<code>errors.DbErrors(foreign_key=409)</code>, or register an error handler.</p>
 <p>Text such as <code>on_delete="cascade"</code>, and <code>SET_NULL</code> on a non-nullable field, are
 refused with <code>RegistrationError</code> at import:</p>
 <!-- doctest: continue -->
@@ -915,7 +917,7 @@ abstract model. <code>{model}</code> is the only placeholder.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/relations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

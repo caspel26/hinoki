@@ -142,7 +142,7 @@ hinoki mail queue requeue MAIL_ID [TARGET]
 
 `requeue` exits `1` when no dead message has that id. `EmailQueueWorker.stats()` returns `sent`, `retried`, `dead`, `lost_lease`, `reclaimed` and `in_flight` for one worker process. The queue exports no Prometheus metrics.
 
-Purge old `sent` and `dead` rows yourself (`apurge`, from a [management command](https://hinoki.caspel.dev/dev/modules.md) or a scheduled job): the table is not trimmed automatically.
+Purge old `sent` and `dead` rows yourself (`apurge`, from a [management command](https://hinoki.caspel.dev/dev/cli.md#manage) or a scheduled job): the table is not trimmed automatically.
 
 ## Test it
 

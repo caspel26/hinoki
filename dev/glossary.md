@@ -35,7 +35,7 @@ One word, one meaning. "Schema" has four meanings in this field, so the docs kee
 | Term | Meaning |
 | --- | --- |
 | block | A `hinoki.ui` class that renders a piece of a page: `Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Chart`, `Link`, or a component. Shared by [ui pages](https://hinoki.caspel.dev/dev/ui-pages.md) and the admin. |
-| component | A `ui.Component`: a block you define as a dataclass with a checked template ([build your own components](https://hinoki.caspel.dev/dev/ui-components.md)). Not a built-in admin template file, and not a block function. |
+| component | A `ui.Component`: a block you define as a `Schema` subclass with a checked template ([build your own components](https://hinoki.caspel.dev/dev/ui-components.md)). Not a built-in admin template file, and not a block function. |
 | block function | A plain function that returns blocks, to reuse them across admin pages ([reuse blocks](https://hinoki.caspel.dev/dev/admin-customize.md#reuse-blocks-across-pages)). It is not registered and has no template. |
 | static mount | An `http.Static(prefix, directory)`: the files of a directory served under a prefix ([serve static files](https://hinoki.caspel.dev/dev/static-files.md)). |
 

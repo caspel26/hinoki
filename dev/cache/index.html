@@ -582,7 +582,7 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
             <span>16 min read</span>
           </p>
           
@@ -870,7 +870,7 @@ for storing typed records as hashes across Memory, Database, and Redis:</p>
 <li><code>aconsume(key)</code> / <code>consume(key)</code> atomically reads and deletes the record.</li>
 <li><code>adelete(key)</code> / <code>delete(key)</code>, <code>aexists(key)</code> / <code>exists(key)</code>,
   <code>areset_ttl(key)</code> / <code>reset_ttl(key)</code>, <code>aremaining_seconds(key)</code> /
-  <code>remaining_seconds(key)</code>, and bounded <code>ascan(pattern="*", limit=100)</code> / <code>scan(...)</code>.</li>
+  <code>remaining_seconds(key)</code>, and bounded <code>ascan(prefix="", limit=100)</code> / <code>scan(...)</code>.</li>
 <li><code>ValueRecord[T](namespace, ttl=...)</code> stores a <code>str</code> or JSON-encoded <code>Schema</code>
   with <code>aset</code>/<code>set</code> (supporting <code>nx=True</code> and <code>xx=True</code>), <code>aget</code>/<code>get</code>,
   <code>aconsume</code>/<code>consume</code>, <code>adelete</code>/<code>delete</code>, <code>aexists</code>/<code>exists</code>, and <code>attl</code>/<code>ttl</code>.</li>
@@ -1043,7 +1043,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

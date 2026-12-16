@@ -2174,7 +2174,7 @@ one makes every create pass the value. Opt in to
 [`HNK-DB-004`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-live-defaults) to have `hinoki check
 --live` list these columns.
 
-`field()` takes `unique`, `index`, `max_length`, `default`, `default_factory`,
+`field()` takes `unique`, `index`, `max_length`, `primary_key`, `long_text`, `default`, `default_factory`,
 `constraints` and `validators`. The annotation gives the type and nullability.
 
 * **One primary key.** `pk()` declares it; pass `default` or
@@ -2803,9 +2803,11 @@ the referenced primary key.
 | `OnDelete.NO_ACTION` | like `RESTRICT`, checked at the end of the statement |
 | `OnDelete.PROTECT` | the delete is refused while any reference exists, also one the same delete would remove; only with [`enforce="python"`](https://hinoki.caspel.dev/dev/relations.md#python-side-on_delete-for-adopted-schemas) |
 
-A refused delete raises `hinoki.db.DatabaseError` (`database request failed`),
-not `UniqueViolation`, so it is not translated to `409`: check for references
-first, or register an error handler for it.
+A refused delete raises `hinoki.db.ForeignKeyViolation` (a `DatabaseError`)
+when the database enforces the key, and `ProtectedError` when Hinoki enforces it
+(`PROTECT`, or `enforce="python"`). Neither is translated to `409` by default:
+check for references first, map the database case with
+`errors.DbErrors(foreign_key=409)`, or register an error handler.
 
 Text such as `on_delete="cascade"`, and `SET_NULL` on a non-nullable field, are
 refused with `RegistrationError` at import:
@@ -3833,7 +3835,7 @@ class Invoice(Model):
 | update (`asave` of a loaded instance, `aupdate_from`) | `before_save`, write, `after_save` |
 
 `before_*` hooks may change the values about to be written. `after_*` hooks see
-the stored row (generated keys, database defaults, `@db.timestamps()`). An update
+the stored row (generated keys, `@db.timestamps()`). An update
 with no changed column after `before_save` writes nothing and skips
 `after_save`. To extend an inherited hook, call `super()`.
 
@@ -3873,8 +3875,8 @@ them; an exception in one is logged and does not undo the commit. See
 * Events complete hooks for code that is not the model: `Created`, `Updated`
   and `Deleted` [model events](https://hinoki.caspel.dev/dev/events.md#model-events) fire from the same
   writes (and from `adelete`), with handlers registered per application
-  instead of overridden on the class. `after_commit` on a model and
-  `db.after_commit` keep working unchanged.
+  instead of overridden on the class. `after_commit` on a model and on the
+  database (`current_database().after_commit`) keep working unchanged.
 * A `def` hook runs on a hook thread, not on the event loop, so it may use the
   blocking model, transaction, cache and client calls; they join the write's
   transaction. It sees no running loop (`asyncio.get_running_loop()` raises),
@@ -4462,12 +4464,14 @@ requires = ["accounts"]
 ```
 
 `hinoki app create billing` asks for `requires`; `hinoki app add NAME --models
-MODULE` registers an existing package. Hinoki ships three such apps whose tables
+MODULE` registers an existing package. Hinoki ships five such apps whose tables
 are optional: `admin` (`hinoki.admin.users.models`, see the [admin](https://hinoki.caspel.dev/dev/admin.md#create-the-admins-tables))
 and `ratelimit` (`hinoki.ratelimit_store.models`, the `hinoki_rate_limits` table of
-[`RateLimit`](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action)) and `mailqueue`
+[`RateLimit`](https://hinoki.caspel.dev/dev/endpoints.md#rate-limit-an-action)), `mailqueue`
 (`hinoki.mailqueue_store.models`, the `hinoki_email_outbox` table of the
-[email queue](https://hinoki.caspel.dev/dev/email-queue.md#create-the-table)). None is applied unless you
+[email queue](https://hinoki.caspel.dev/dev/email-queue.md#create-the-table)), `jobs_store`
+(`hinoki.jobs_store.models`, the `hinoki_jobs` table) and `idempotency_store`
+(`hinoki.idempotency_store.models`, the `hinoki_idempotency_keys` table). None is applied unless you
 register it. Each app's tables belong only to its
 own migration state. The Tracker example has three such apps
 ([`hinoki.toml` lines 14-27](https://github.com/caspel26/hinoki/blob/main/examples/tracker/hinoki.toml)):
@@ -7353,8 +7357,8 @@ app = Hinoki(
 Set them as `APP_S3__BUCKET`, `APP_S3__REGION`, `APP_S3__ENDPOINT` and so on (see
 [settings](https://hinoki.caspel.dev/dev/settings.md)). The credentials are secrets: give
 `APP_S3__ACCESS_KEY_ID` and `APP_S3__SECRET_ACCESS_KEY` in the environment or as
-`APP_S3__SECRET_ACCESS_KEY_FILE`; they are shown as `**********` in `repr`,
-`describe()` and `explain()`, and never appear in an error.
+`APP_S3__SECRET_ACCESS_KEY_FILE`; they are shown as `**********` in `repr`, as `***` in `describe()`
+and `explain()`, and never appear in an error.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -11687,7 +11691,7 @@ hinoki mail queue requeue MAIL_ID [TARGET]
 
 `requeue` exits `1` when no dead message has that id. `EmailQueueWorker.stats()` returns `sent`, `retried`, `dead`, `lost_lease`, `reclaimed` and `in_flight` for one worker process. The queue exports no Prometheus metrics.
 
-Purge old `sent` and `dead` rows yourself (`apurge`, from a [management command](https://hinoki.caspel.dev/dev/modules.md) or a scheduled job): the table is not trimmed automatically.
+Purge old `sent` and `dead` rows yourself (`apurge`, from a [management command](https://hinoki.caspel.dev/dev/cli.md#manage) or a scheduled job): the table is not trimmed automatically.
 
 ## Test it
 
@@ -16306,7 +16310,7 @@ class Otp(HashRecord):
 - `aconsume(key)` / `consume(key)` atomically reads and deletes the record.
 - `adelete(key)` / `delete(key)`, `aexists(key)` / `exists(key)`,
   `areset_ttl(key)` / `reset_ttl(key)`, `aremaining_seconds(key)` /
-  `remaining_seconds(key)`, and bounded `ascan(pattern="*", limit=100)` / `scan(...)`.
+  `remaining_seconds(key)`, and bounded `ascan(prefix="", limit=100)` / `scan(...)`.
 - `ValueRecord[T](namespace, ttl=...)` stores a `str` or JSON-encoded `Schema`
   with `aset`/`set` (supporting `nx=True` and `xx=True`), `aget`/`get`,
   `aconsume`/`consume`, `adelete`/`delete`, `aexists`/`exists`, and `attl`/`ttl`.
@@ -20192,8 +20196,8 @@ The list shows a form with one input per operator. It is a plain `GET`: `/admin/
 | --- | --- |
 | Startup, no `admin.secret` and no `secret=` | `RegistrationError`: "admin: no secret to sign its forms with; set `admin.secret` …" |
 | `Admin(access=..., users=...)` | `ValueError`: pass one or the other |
-| `register` of `AdminUser`, `AdminSession` or `AdminGrant` | `RegistrationError`: a plain model admin would show password hashes and let a grant holder promote itself |
-| `register` with a slug that is taken or reserved (`static`, `search`, `login`, `logout`, `password`) | `RegistrationError` |
+| `register` of `AdminUser`, `AdminSession`, `AdminGrant`, `AdminMfa`, `AdminPendingSession` or `AdminRecoveryCode` (with the admin's own `users=`) | `RegistrationError`: a plain model admin would show password hashes and let a grant holder promote itself |
+| `register` with a slug that is taken or reserved (`static`, `search`, `login`, `logout`, `password`, `mfa`) | `RegistrationError` |
 | `DatabaseLoginWindow` before `0003-rate-limits` is applied | Sign-in fails with `503 rate_limit_unavailable` on the missing table; apply the migration first |
 | One address racing many sign-ins at the same instant | `429` rather than an uncounted attempt |
 | A form posting a many-to-many key that is unknown, outside the user's view or too long | The form is shown again with one generic message and nothing is saved ([details](https://hinoki.caspel.dev/dev/admin-customize.md#many-to-many-fields)) |
@@ -22055,7 +22059,7 @@ Pass `returning=False` on `abulk_create` and `QuerySet.aupdate` when you do not 
 
 Never return an unbounded table scan; enforce `Actions.require_pagination` in your project rules.
 
-* **`PageNumberPagination()`** when clients need page numbers and a `total` count. On read-only endpoints (`atomic=False`) backed by PostgreSQL or MySQL with `database.max_size >= 2`, pass `concurrent=True` to run the `COUNT(*)` and page-row queries in parallel (inside a transaction or on SQLite, Hinoki automatically runs them sequentially).
+* **`PageNumberPagination()`** when clients need page numbers and a `total` count. On read-only endpoints (`atomic=False`) backed by PostgreSQL or MySQL with `database.max_size >= 2`, pass `concurrent=True` to `apaginate` or `apaginate_as` to run the `COUNT(*)` and page-row queries in parallel (inside a transaction or on SQLite, Hinoki automatically runs them sequentially).
 * **`CursorPagination()`** for deep or rapidly growing feeds where constant-time pages matter and `total` is unnecessary. Set a 32+ byte `pagination.cursor_secret` via the environment or `*_FILE`, index the sort columns in sort order, and never order by a sensitive column (cursors are HMAC-signed, not encrypted). See [pagination](https://hinoki.caspel.dev/dev/pagination.md).
 
 ## 5. Performance and Rust fast paths
@@ -22585,7 +22589,7 @@ One word, one meaning. "Schema" has four meanings in this field, so the docs kee
 | Term | Meaning |
 | --- | --- |
 | block | A `hinoki.ui` class that renders a piece of a page: `Section`, `Text`, `Notice`, `Table`, `Details`, `Stats`, `Chart`, `Link`, or a component. Shared by [ui pages](https://hinoki.caspel.dev/dev/ui-pages.md) and the admin. |
-| component | A `ui.Component`: a block you define as a dataclass with a checked template ([build your own components](https://hinoki.caspel.dev/dev/ui-components.md)). Not a built-in admin template file, and not a block function. |
+| component | A `ui.Component`: a block you define as a `Schema` subclass with a checked template ([build your own components](https://hinoki.caspel.dev/dev/ui-components.md)). Not a built-in admin template file, and not a block function. |
 | block function | A plain function that returns blocks, to reuse them across admin pages ([reuse blocks](https://hinoki.caspel.dev/dev/admin-customize.md#reuse-blocks-across-pages)). It is not registered and has no template. |
 | static mount | An `http.Static(prefix, directory)`: the files of a directory served under a prefix ([serve static files](https://hinoki.caspel.dev/dev/static-files.md)). |
 

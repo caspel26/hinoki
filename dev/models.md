@@ -72,7 +72,7 @@ one makes every create pass the value. Opt in to
 [`HNK-DB-004`](https://hinoki.caspel.dev/dev/rules.md#an-opt-in-rule-live-defaults) to have `hinoki check
 --live` list these columns.
 
-`field()` takes `unique`, `index`, `max_length`, `default`, `default_factory`,
+`field()` takes `unique`, `index`, `max_length`, `primary_key`, `long_text`, `default`, `default_factory`,
 `constraints` and `validators`. The annotation gives the type and nullability.
 
 * **One primary key.** `pk()` declares it; pass `default` or

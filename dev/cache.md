@@ -310,7 +310,7 @@ class Otp(HashRecord):
 - `aconsume(key)` / `consume(key)` atomically reads and deletes the record.
 - `adelete(key)` / `delete(key)`, `aexists(key)` / `exists(key)`,
   `areset_ttl(key)` / `reset_ttl(key)`, `aremaining_seconds(key)` /
-  `remaining_seconds(key)`, and bounded `ascan(pattern="*", limit=100)` / `scan(...)`.
+  `remaining_seconds(key)`, and bounded `ascan(prefix="", limit=100)` / `scan(...)`.
 - `ValueRecord[T](namespace, ttl=...)` stores a `str` or JSON-encoded `Schema`
   with `aset`/`set` (supporting `nx=True` and `xx=True`), `aget`/`get`,
   `aconsume`/`consume`, `adelete`/`delete`, `aexists`/`exists`, and `attl`/`ttl`.

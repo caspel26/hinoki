@@ -254,8 +254,8 @@
           <h1 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>2 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
+            <span>3 min read</span>
           </p>
           
         </header>
@@ -269,7 +269,7 @@
 </code></pre></div>
 <p><code>settings.Secret</code> values are shown redacted on purpose.</p>
 <h2 id="the-database-connection-fails-at-startup">The database connection fails at startup<a class="headerlink" href="#the-database-connection-fails-at-startup" title="Permanent link">&para;</a></h2>
-<p>Each worker opens its pool during startup. Check the backend URL, network reachability and the server from the same environment as the worker, and the backend notes in <a href="../databases/">configure a database</a>. While debugging, use one worker and a small pool: total connections are replicas × workers × pool size.</p>
+<p>Each worker opens its pool during startup. Check the backend URL, network reachability and the server from the same environment as the worker, and the backend notes in <a href="../databases/">configure a database</a>. While debugging, use one worker and a small pool: steady-state connections are replicas × workers × pool size, and a rolling reload adds one worker per replica: budget <code>replicas × (server.workers + 1) × database.max_size</code> (<a href="../best-practices/">best practices</a>).</p>
 <h2 id="servername-is-not-supported-by-the-granian-server"><code>server.&lt;name&gt; is not supported by the granian server</code><a class="headerlink" href="#servername-is-not-supported-by-the-granian-server" title="Permanent link">&para;</a></h2>
 <p><code>hinoki serve</code> refuses a setting the chosen server cannot honour, and exits with status 2. Unset it or run on Kiso, the default. See <a href="../serving/#settings-that-apply-to-one-server-only">settings that apply to one server only</a>.</p>
 <h2 id="cannot-listen-on-hostport"><code>cannot listen on HOST:PORT</code><a class="headerlink" href="#cannot-listen-on-hostport" title="Permanent link">&para;</a></h2>
@@ -320,7 +320,7 @@ hinoki<span class="w"> </span>doctor
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/troubleshooting.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

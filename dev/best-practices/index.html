@@ -582,7 +582,7 @@
           <h1 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -748,7 +748,7 @@
 <h3 id="paginate-every-list-and-choose-the-right-strategy">Paginate every list and choose the right strategy<a class="headerlink" href="#paginate-every-list-and-choose-the-right-strategy" title="Permanent link">&para;</a></h3>
 <p>Never return an unbounded table scan; enforce <code>Actions.require_pagination</code> in your project rules.</p>
 <ul>
-<li><strong><code>PageNumberPagination()</code></strong> when clients need page numbers and a <code>total</code> count. On read-only endpoints (<code>atomic=False</code>) backed by PostgreSQL or MySQL with <code>database.max_size &gt;= 2</code>, pass <code>concurrent=True</code> to run the <code>COUNT(*)</code> and page-row queries in parallel (inside a transaction or on SQLite, Hinoki automatically runs them sequentially).</li>
+<li><strong><code>PageNumberPagination()</code></strong> when clients need page numbers and a <code>total</code> count. On read-only endpoints (<code>atomic=False</code>) backed by PostgreSQL or MySQL with <code>database.max_size &gt;= 2</code>, pass <code>concurrent=True</code> to <code>apaginate</code> or <code>apaginate_as</code> to run the <code>COUNT(*)</code> and page-row queries in parallel (inside a transaction or on SQLite, Hinoki automatically runs them sequentially).</li>
 <li><strong><code>CursorPagination()</code></strong> for deep or rapidly growing feeds where constant-time pages matter and <code>total</code> is unnecessary. Set a 32+ byte <code>pagination.cursor_secret</code> via the environment or <code>*_FILE</code>, index the sort columns in sort order, and never order by a sensitive column (cursors are HMAC-signed, not encrypted). See <a href="../pagination/">pagination</a>.</li>
 </ul>
 <h2 id="5-performance-and-rust-fast-paths">5. Performance and Rust fast paths<a class="headerlink" href="#5-performance-and-rust-fast-paths" title="Permanent link">&para;</a></h2>
@@ -910,7 +910,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/best-practices.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

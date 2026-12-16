@@ -49,8 +49,8 @@ app = Hinoki(
 Set them as `APP_S3__BUCKET`, `APP_S3__REGION`, `APP_S3__ENDPOINT` and so on (see
 [settings](https://hinoki.caspel.dev/dev/settings.md)). The credentials are secrets: give
 `APP_S3__ACCESS_KEY_ID` and `APP_S3__SECRET_ACCESS_KEY` in the environment or as
-`APP_S3__SECRET_ACCESS_KEY_FILE`; they are shown as `**********` in `repr`,
-`describe()` and `explain()`, and never appear in an error.
+`APP_S3__SECRET_ACCESS_KEY_FILE`; they are shown as `**********` in `repr`, as `***` in `describe()`
+and `explain()`, and never appear in an error.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

@@ -582,7 +582,7 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:12:16 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
             <span>22 min read</span>
           </p>
           
@@ -1068,11 +1068,11 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span cl
 <td><code>ValueError</code>: pass one or the other</td>
 </tr>
 <tr>
-<td><code>register</code> of <code>AdminUser</code>, <code>AdminSession</code> or <code>AdminGrant</code></td>
+<td><code>register</code> of <code>AdminUser</code>, <code>AdminSession</code>, <code>AdminGrant</code>, <code>AdminMfa</code>, <code>AdminPendingSession</code> or <code>AdminRecoveryCode</code> (with the admin's own <code>users=</code>)</td>
 <td><code>RegistrationError</code>: a plain model admin would show password hashes and let a grant holder promote itself</td>
 </tr>
 <tr>
-<td><code>register</code> with a slug that is taken or reserved (<code>static</code>, <code>search</code>, <code>login</code>, <code>logout</code>, <code>password</code>)</td>
+<td><code>register</code> with a slug that is taken or reserved (<code>static</code>, <code>search</code>, <code>login</code>, <code>logout</code>, <code>password</code>, <code>mfa</code>)</td>
 <td><code>RegistrationError</code></td>
 </tr>
 <tr>
@@ -1171,7 +1171,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span cl
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:12:16 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -582,7 +582,7 @@
           <h1 id="queue-email-durably">Queue email durably<a class="headerlink" href="#queue-email-durably" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 11:22:06 UTC">December 15, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -747,7 +747,7 @@ hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> 
 hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> </span>requeue<span class="w"> </span>MAIL_ID<span class="w"> </span><span class="o">[</span>TARGET<span class="o">]</span>
 </code></pre></div>
 <p><code>requeue</code> exits <code>1</code> when no dead message has that id. <code>EmailQueueWorker.stats()</code> returns <code>sent</code>, <code>retried</code>, <code>dead</code>, <code>lost_lease</code>, <code>reclaimed</code> and <code>in_flight</code> for one worker process. The queue exports no Prometheus metrics.</p>
-<p>Purge old <code>sent</code> and <code>dead</code> rows yourself (<code>apurge</code>, from a <a href="../modules/">management command</a> or a scheduled job): the table is not trimmed automatically.</p>
+<p>Purge old <code>sent</code> and <code>dead</code> rows yourself (<code>apurge</code>, from a <a href="../cli/#manage">management command</a> or a scheduled job): the table is not trimmed automatically.</p>
 <h2 id="test-it">Test it<a class="headerlink" href="#test-it" title="Permanent link">&para;</a></h2>
 <p>Use the <code>memory</code> or <code>console</code> backend for the mailer and a disposable SQLite file for the table; <code>EmailQueueWorker.run_once()</code> delivers one message. The tests in <code>tests/mailqueuetest.py</code> also show a worker process killed in the middle of a send against a fake SMTP server on the loopback, with the resulting duplicate. Never send real mail from a test.</p>
 <h2 id="what-the-queue-does-not-do">What the queue does not do<a class="headerlink" href="#what-the-queue-does-not-do" title="Permanent link">&para;</a></h2>
@@ -790,7 +790,7 @@ hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> 
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 11:22:06 UTC">December 15, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-queue.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

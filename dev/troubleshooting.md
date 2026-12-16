@@ -18,7 +18,7 @@ hinoki settings --example
 
 ## The database connection fails at startup
 
-Each worker opens its pool during startup. Check the backend URL, network reachability and the server from the same environment as the worker, and the backend notes in [configure a database](https://hinoki.caspel.dev/dev/databases.md). While debugging, use one worker and a small pool: total connections are replicas × workers × pool size.
+Each worker opens its pool during startup. Check the backend URL, network reachability and the server from the same environment as the worker, and the backend notes in [configure a database](https://hinoki.caspel.dev/dev/databases.md). While debugging, use one worker and a small pool: steady-state connections are replicas × workers × pool size, and a rolling reload adds one worker per replica: budget `replicas × (server.workers + 1) × database.max_size` ([best practices](https://hinoki.caspel.dev/dev/best-practices.md)).
 
 ## `server.<name> is not supported by the granian server`
 
