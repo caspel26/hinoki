@@ -6,6 +6,8 @@
 
 ::: hinoki.auth.Access
 
+::: hinoki.auth.Public
+
 ::: hinoki.auth.Permission
 
 ::: hinoki.auth.Credentials

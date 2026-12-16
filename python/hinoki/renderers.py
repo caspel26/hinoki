@@ -551,5 +551,11 @@ def check_renderers(renderers: Sequence[Renderer]) -> tuple[Renderer, ...]:
 
 def negotiate(accept: str, renderers: Sequence[Renderer]) -> Renderer | None:
     """The renderer that best fits ``accept`` (``None`` means 406)."""
+    if not renderers:
+        return None
+    if accept in ("", "*/*"):
+        return renderers[0]
+    if len(renderers) == 1 and accept == renderers[0].media_type:
+        return renderers[0]
     index = core.negotiate_media(accept, [r.media_type for r in renderers])
     return None if index is None else renderers[index]

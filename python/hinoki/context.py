@@ -113,6 +113,11 @@ trace_context: ContextVar[TraceContext | None] = ContextVar(
     "hinoki_trace_context", default=None
 )
 
+# Set by ``use_trace(None)`` so ``current_trace()`` does not lazily create one.
+trace_suppressed: ContextVar[bool] = ContextVar(
+    "hinoki_trace_suppressed", default=False
+)
+
 # Optional non-blocking span sink registered by TracingModule.
 span_recorder: ContextVar[Callable[[Span], None] | None] = ContextVar(
     "hinoki_span_recorder", default=None

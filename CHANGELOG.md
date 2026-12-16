@@ -219,7 +219,7 @@ This section will become Hinoki's first release, planned as `0.1.0`; nothing has
 - **HTTP clients**: `HTTPClient` in `hinoki.http.clients` is a pooling HTTP/1.1 client in Rust with mandatory timeouts covering the whole call, bounded retries, opt-in redirects that drop credentials across origins, SSRF address filtering that blocks resolved loopback, private, link-local/metadata and other non-public addresses by default (`allow_private_addresses=False`, checked on every request and redirect hop), `TLS` with client certificates, secret redaction, mapping of failed calls to application errors, a validated `host=` header, `ClientResponse.header_items` with repeated headers kept, `RequestOptions` typing and runtime rejection of unknown request keyword arguments (`TypeError`), and `HTTPClient.fake(...)`; `ClientsModule` closes the clients.
 > `python/hinoki/http/clients.py`, `docs/http-clients.md`
 
-- **W3C tracing**: strict Rust `traceparent` and bounded `tracestate` parsing and generation across Kiso access logs, the request pipeline, ORM query spans (never recording parameter values) and outbound `HTTPClient` calls, with bounded async span export through `TracingModule`.
+- **W3C tracing**: strict Rust `traceparent` and bounded `tracestate` parsing and generation across Kiso access logs, the request pipeline, ORM query spans (never recording parameter values) and outbound `HTTPClient` calls, with bounded async span export through `TracingModule`; without a module the trace context is created lazily, on the first `current_trace()`, so a request that never reads it does no tracing work.
 > `crates/kiso/src/trace.rs`, `python/hinoki/tracing.py`, `docs/tracing.md`
 
 #### ⚙️ Server, serving and performance behaviour

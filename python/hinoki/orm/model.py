@@ -978,10 +978,11 @@ def field_name_problem(name: str) -> str | None:
 
 @dataclass_transform(kw_only_default=True, field_specifiers=(field, pk, foreign_key))
 class Model:
+    """Base class: ``class Post(Model): ...`` with an optional ``table=`` override."""
+
     _all_query_cache: ClassVar[
         tuple[tuple[str, ...], str | None, QuerySet[Any]] | None
     ] = None
-    """Base class: ``class Post(Model): ...`` with an optional ``table=`` override."""
 
     __table__: ClassVar[str] = ""
     __table_is_implicit__: ClassVar[bool] = False
