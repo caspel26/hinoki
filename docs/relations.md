@@ -54,9 +54,11 @@ the referenced primary key.
 | `OnDelete.NO_ACTION` | like `RESTRICT`, checked at the end of the statement |
 | `OnDelete.PROTECT` | the delete is refused while any reference exists, also one the same delete would remove; only with [`enforce="python"`](#python-side-on_delete-for-adopted-schemas) |
 
-A refused delete raises `hinoki.db.DatabaseError` (`database request failed`),
-not `UniqueViolation`, so it is not translated to `409`: check for references
-first, or register an error handler for it.
+A refused delete raises `hinoki.db.ForeignKeyViolation` (a `DatabaseError`)
+when the database enforces the key, and `ProtectedError` when Hinoki enforces it
+(`PROTECT`, or `enforce="python"`). Neither is translated to `409` by default:
+check for references first, map the database case with
+`errors.DbErrors(foreign_key=409)`, or register an error handler.
 
 Text such as `on_delete="cascade"`, and `SET_NULL` on a non-nullable field, are
 refused with `RegistrationError` at import:
