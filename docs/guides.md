@@ -37,6 +37,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Generate CRUD routes](crud.md): list, retrieve and write actions from a model, with access and ownership rules.
 - [CRUD mixins](crud-mixins.md): built-in `OwnedMixin`, `TenantMixin`, `SoftDeleteMixin` and `AuditMixin`, how to write an application mixin, and how overrides and conflicts are shown by `hinoki doctor`.
 - [Errors](errors.md): malformed requests, authentication failures and declared application errors.
+- [Validation, binding and database errors](errors-validation.md): answers for input that fails binding or validation, and for constraint failures on handwritten routes.
 - [Stream a response](streaming.md): `Stream`, `EventStream` and `File` answers sent while they are produced, on Kiso and Granian.
 - [Serve static files](static-files.md): `http.Static` serves a directory from a list built at startup, with `ETag`, `304`, versioned URLs and a native lane on Kiso; the single-page-app recipe.
 - [Build HTML pages from blocks](ui-pages.md): `ui.Page` and `ui.PageRenderer` render read-only pages from the admin's blocks, with a theme, a strict content-security-policy and JSON errors.

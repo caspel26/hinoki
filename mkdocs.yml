@@ -12,6 +12,7 @@ validation:
   links:
     absolute_links: relative_to_docs
     unrecognized_links: warn
+    anchors: warn
 
 theme:
   name: null
@@ -123,6 +124,7 @@ nav:
           - Generate CRUD routes: crud.md
           - CRUD mixins: crud-mixins.md
           - Errors: errors.md
+          - Validation, binding and database errors: errors-validation.md
           - Stream a response: streaming.md
           - Serve static files: static-files.md
           - Build HTML pages from blocks: ui-pages.md

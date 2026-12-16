@@ -33,7 +33,7 @@ The left column of every table names a FastAPI concept as the port starts from i
 | `Depends(get_db)`, a shared client or pool | a `Module` that opens the resource in its `lifespan`; a handler parameter whose type is a `Resource` receives it | [modules](modules.md#inject-a-worker-resource-into-a-handler) |
 | `lifespan=`, `on_event("startup")` | `Module.lifespan`, `Hinoki(on_startup=..., on_shutdown=...)` | [modules](modules.md), [sync and async](sync-async.md) |
 | `HTTPException(status_code=404, detail="x")`, exception handlers | `APIError` subclasses, `errors.NotFound`, `errors=(...)`, `app.error_handler`, `error_formatter` | [errors](errors.md) |
-| `RequestValidationError` handler | `input_errors=` on a route, group or application, and the profile's `error_formatter` | [validation and binding errors](errors.md#validation-and-binding-errors) |
+| `RequestValidationError` handler | `input_errors=` on a route, group or application, and the profile's `error_formatter` | [validation and binding errors](errors-validation.md#validation-and-binding-errors) |
 | `def` handlers (run in a thread pool) and `async def` handlers | both work: `async def` is native and a plain `def` runs on a bounded thread pool (`execution.sync_workers`, `execution.sync_queue`; a full queue answers `503`) | [sync and async](sync-async.md) |
 | `BackgroundTasks` | `hinoki.jobs`: `Schema`-typed jobs enqueued in the transaction and run by `hinoki worker`; there is no in-process fire-and-forget after the response | [background jobs](jobs.md) |
 | `Middleware`, `@app.middleware("http")` | typed `Middleware`, application-wide or per action | [middleware](middleware.md) |
