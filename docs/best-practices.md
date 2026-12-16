@@ -238,7 +238,7 @@ async def list_invoices(page: PageParams) -> Page[InvoiceOut]:
 On [Kiso](kiso.md), eligible routes skip Python routing and request binding, and plain `async def` handlers whose `await`s are stock ORM calls can run on the native handler lane without an asyncio task.
 
 * Use built-in parsers and renderers (`JSONParser`, `JSONRenderer`, etc.) and plain `async def` handlers without wrapper decorators when you want native dispatch.
-* For stateless bearer tokens, `ClaimsJWTAuth` verifies tokens and answers `401`/`403` refusals in Rust without entering Python ([claims-only tokens](authentication.md#claims-only-tokens-on-the-native-lane)).
+* For stateless bearer tokens, `ClaimsJWTAuth` verifies tokens and answers `401`/`403` refusals in Rust without entering Python ([claims-only tokens](authentication-jwt.md#claims-only-tokens-on-the-native-lane)).
 * Inspect every route's lane and why any route falls back to Python with:
 
 ```sh

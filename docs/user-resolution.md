@@ -187,7 +187,7 @@ class Invoices(API):
         return Invoice.filter(archived=False)
 ```
 
-For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user("id"))` is the same scope under one name; see [rows owned by the caller](crud.md#rows-owned-by-the-caller).
+For rows that belong to the caller, `owned_by(Note, "account_id", key=from_user("id"))` is the same scope under one name; see [rows owned by the caller](crud-scope.md#rows-owned-by-the-caller).
 
 ## Resolve the user after parameter binding
 
@@ -237,5 +237,5 @@ async def test_unknown_subject_is_refused(app, token_for) -> None:
 ```
 
 See also [Authentication and access](authentication.md), [Generate CRUD
-routes](crud.md#mandatory-row-scope) and the
+routes](crud-scope.md#mandatory-row-scope) and the
 [authentication reference](reference/auth.md).

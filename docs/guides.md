@@ -14,6 +14,8 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Model options](model-options.md): indexes, composite uniqueness, default order, update timestamps and names, as decorators.
 - [Relations](relations.md): foreign keys, one-to-one, many-to-many association models and explicit loading.
 - [Query and write rows](queries.md): filters, pagination, reusable queries, creates, updates and bulk writes.
+- [Write rows](queries-writes.md): locks, `F` expressions, creates, updates, bulk writes and upserts.
+- [Aggregations and group by](queries-aggregations.md): typed aggregates and `group_by`.
 - [Lifecycle hooks](model-hooks.md): react to a model's own writes and inspect its changed columns.
 - [Events](events.md): typed events with explicit handlers that run inside the transaction or after the commit.
 - [Background jobs](jobs.md): `Schema`-typed jobs with transactional outbox enqueueing, `SKIP LOCKED` database claiming, exponential backoff retries, dead-letter state and `hinoki worker`.
@@ -35,8 +37,11 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Store uploaded files](storage.md): bounded memory or local-disk storage with opaque keys and streamed downloads.
 - [Store files in S3](storage-s3.md): the S3-compatible backend (AWS S3, MinIO) with typed settings, bounded ranged streaming and presigned URLs.
 - [Generate CRUD routes](crud.md): list, retrieve and write actions from a model, with access and ownership rules.
+- [CRUD row scope](crud-scope.md): mandatory row scope for generated CRUD.
+- [CRUD error answers](crud-errors.md): choose the error answers of generated CRUD.
 - [CRUD mixins](crud-mixins.md): built-in `OwnedMixin`, `TenantMixin`, `SoftDeleteMixin` and `AuditMixin`, how to write an application mixin, and how overrides and conflicts are shown by `hinoki doctor`.
 - [Errors](errors.md): malformed requests, authentication failures and declared application errors.
+- [Validation, binding and database errors](errors-validation.md): answers for input that fails binding or validation, and for constraint failures on handwritten routes.
 - [Stream a response](streaming.md): `Stream`, `EventStream` and `File` answers sent while they are produced, on Kiso and Granian.
 - [Serve static files](static-files.md): `http.Static` serves a directory from a list built at startup, with `ETag`, `304`, versioned URLs and a native lane on Kiso; the single-page-app recipe.
 - [Build HTML pages from blocks](ui-pages.md): `ui.Page` and `ui.PageRenderer` render read-only pages from the admin's blocks, with a theme, a strict content-security-policy and JSON errors.
@@ -48,7 +53,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Export Prometheus metrics](metrics.md): request counters and histograms on a dedicated listener, on Kiso only.
 - [Middleware](middleware.md): typed `Middleware` around an action or the whole app, identical on Kiso and Granian.
 - [Pagination](pagination.md): page-number pagination with `PageNumberPagination` and keyset cursors with `CursorPagination`.
-- [Choose the error answers of a CRUD resource](crud.md#choose-the-error-answers): `errors=CrudErrors(...)` sets the status and code of the duplicate, validation, not-found and foreign-key answers.
+- [Choose the error answers of a CRUD resource](crud-errors.md#choose-the-error-answers): `errors=CrudErrors(...)` sets the status and code of the duplicate, validation, not-found and foreign-key answers.
 - [Filter, order and search a CRUD list](crud.md#filter-order-and-search-the-list): `FilterSet` with `Eq`, `In`, `Range`, `Search` and an ordering allow-list.
 - [Parsers and renderers](codecs.md): other body formats in and out.
 - [OpenAPI document](openapi.md): the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and `Schema` declarations, with tag descriptions and per-action or per-group `deprecated`.
@@ -60,6 +65,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 ## Security and checks
 
 - [Authentication and access](authentication.md): providers resolve a `Caller`; `Access` policies check permissions.
+- [Verify JSON Web Tokens](authentication-jwt.md): `JWTAuth` keys, JWKS endpoints, per-token key choice, claims-only tokens on the native lane and token tests.
 - [Load your application's user](user-resolution.md): `Access(user=...)` and `lookup_user(...)` turn a verified `Caller` into your own user object once per request.
 - [Application sessions](sessions.md): server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.
 - [Cookies, redirects and HTML pages](cookies.md): set and delete cookies on a `Response`, read `request.cookies`, `Redirect` with open-redirect checks and `HTML`.
@@ -71,6 +77,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Application modules](modules.md): resources that live as long as a worker, such as a database pool.
 - [Redis](redis.md): a per-worker bounded pool (`RedisModule`) with Redis-backed sessions (`RedisSessionStore`) and shared rate limits (`RedisRateLimit`), and an explicit fail-closed or fail-open behavior when Redis is unavailable.
 - [Cache values](cache.md): bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.
+- [Typed cache records](cache-records.md): `HashRecord` and `ValueRecord` for `Schema` values with a namespace and a TTL.
 - [HTTP clients](http-clients.md): several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.
 - [W3C tracing](tracing.md): end-to-end `traceparent` and `tracestate` validation and propagation across Kiso, ORM queries and `HTTPClient`, with bounded async span export.
 - [Transactions](transactions.md): `atomic=True` on actions, `db.atomic` in application code.
