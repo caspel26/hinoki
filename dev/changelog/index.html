@@ -990,7 +990,7 @@
 </blockquote>
 </li>
 <li>
-<p><strong>W3C tracing</strong>: strict Rust <code>traceparent</code> and bounded <code>tracestate</code> parsing and generation across Kiso access logs, the request pipeline, ORM query spans (never recording parameter values) and outbound <code>HTTPClient</code> calls, with bounded async span export through <code>TracingModule</code>.</p>
+<p><strong>W3C tracing</strong>: strict Rust <code>traceparent</code> and bounded <code>tracestate</code> parsing and generation across Kiso access logs, the request pipeline, ORM query spans (never recording parameter values) and outbound <code>HTTPClient</code> calls, with bounded async span export through <code>TracingModule</code>; without a module the trace context is created lazily, on the first <code>current_trace()</code>, so a request that never reads it does no tracing work.</p>
 <blockquote>
 <p><code>crates/kiso/src/trace.rs</code>, <code>python/hinoki/tracing.py</code>, <code>docs/tracing.md</code></p>
 </blockquote>

@@ -582,8 +582,8 @@
           <h1 id="w3c-tracing">W3C tracing<a class="headerlink" href="#w3c-tracing" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>1 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 00:01:59 UTC">December 16, 2026</span></span>
+            <span>2 min read</span>
           </p>
           
         </header>
@@ -598,6 +598,16 @@ rejected. When <code>traceparent</code> is absent or invalid, Hinoki generates a
 CSPRNG <code>trace_id</code> and <code>span_id</code> and drops untrusted <code>tracestate</code> values.</p>
 <p>Kiso includes <code>trace_id</code> and <code>span_id</code> in JSON access log entries when a trace
 context is resolved.</p>
+<p>Without a <code>TracingModule</code>, a request resolves its trace context only when
+something asks for it: <code>current_trace()</code> creates one on first use (from the
+inbound <code>traceparent</code> where the request path reads it, otherwise fresh) and
+<code>use_trace(None)</code> keeps <code>current_trace()</code> at <code>None</code> inside its block. A request
+that never asks pays nothing for tracing.</p>
+<p>On Kiso, a route served entirely by the native lane does not hand request
+headers to Python, so without a <code>TracingModule</code> its <code>current_trace()</code> is a fresh
+context, not the inbound <code>traceparent</code>. Kiso's access log still records the
+inbound trace. Attach a <code>TracingModule</code> when handlers must continue the caller's
+trace.</p>
 <h2 id="exporting-spans-with-tracingmodule">Exporting spans with <code>TracingModule</code><a class="headerlink" href="#exporting-spans-with-tracingmodule" title="Permanent link">&para;</a></h2>
 <p>Attach <code>TracingModule</code> with a <code>SpanExporter</code> (such as <code>MemorySpanExporter</code> for
 tests) to buffer completed spans without blocking request handling:</p>
@@ -662,7 +672,7 @@ tests) to buffer completed spans without blocking request handling:</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 00:01:59 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/tracing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

@@ -14,6 +14,18 @@ CSPRNG `trace_id` and `span_id` and drops untrusted `tracestate` values.
 Kiso includes `trace_id` and `span_id` in JSON access log entries when a trace
 context is resolved.
 
+Without a `TracingModule`, a request resolves its trace context only when
+something asks for it: `current_trace()` creates one on first use (from the
+inbound `traceparent` where the request path reads it, otherwise fresh) and
+`use_trace(None)` keeps `current_trace()` at `None` inside its block. A request
+that never asks pays nothing for tracing.
+
+On Kiso, a route served entirely by the native lane does not hand request
+headers to Python, so without a `TracingModule` its `current_trace()` is a fresh
+context, not the inbound `traceparent`. Kiso's access log still records the
+inbound trace. Attach a `TracingModule` when handlers must continue the caller's
+trace.
+
 ## Exporting spans with `TracingModule`
 
 Attach `TracingModule` with a `SpanExporter` (such as `MemorySpanExporter` for
