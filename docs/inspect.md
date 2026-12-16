@@ -145,7 +145,7 @@ An action with the header opt-outs is listed the same way, for example `GET /hea
 (probes.main.health): no security headers, no request id`, under `Header opt-outs:`;
 the JSON entries are `{"method", "path", "handler", "security_headers",
 "request_id"}`. When no rule of the check is
-[`HNK-SEC-001`](rules.md#an-opt-in-rule-security-headers-and-request-id), standard
+[`HNK-SEC-001`](rules.md#security-headers-and-request-id), standard
 error also carries a note that names the rule with the listed handlers in
 `except_`, so the opt-outs can be accepted explicitly and new ones are reported:
 
