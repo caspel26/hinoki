@@ -188,8 +188,8 @@ async with db.atomic():
 
 PostgreSQL aborts the transaction when `for_update(nowait=True)` cannot take a
 lock, as after any failed statement: take it in a nested `db.atomic()` to carry
-on. See [lock rows](queries.md#lock-rows) and
-[`F` expressions](queries.md#update-with-f-expressions).
+on. See [lock rows](queries-writes.md#lock-rows) and
+[`F` expressions](queries-writes.md#update-with-f-expressions).
 
 ## Keep writes and still answer an error
 
