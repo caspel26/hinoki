@@ -6,6 +6,22 @@
 
 - `hinoki.admin.BulkAction(...)`: A confirmed action for selected rows in a model's admin list. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.BulkAction)
 
+- `hinoki.admin.Choices(load: 'Callable[[Caller[Any]], Awaitable[Sequence[tuple[object, str]]]]') -> None`: Fills a form field's select: ``Annotated[UUID, admin.Choices(loader)]``, where ``async loader(principal)`` returns ``(value, label)`` pairs. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Choices)
+
+- `hinoki.admin.Inline(model: 'type[Model]', fields: 'tuple[str, ...]', fk: 'str' = '', readonly: 'bool' = False, limit: 'int' = 50) -> None`: Child rows edited or viewed on their parent's page: ``fields`` of ``model``, whose foreign key ``fk`` points at the parent. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Inline)
+
+- `hinoki.admin.ActionForm(key: 'str', action: 'str', submit: 'str' = 'Save', initial: 'Mapping[str, Any]' = <factory>, return_to: 'str' = '') -> None`: A form that posts to one ``@site.action``; build it with ``page.action_form``. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionForm)
+
+- `hinoki.admin.ActionOutcome(summary: 'str', counts: 'Mapping[str, int]' = <factory>, issues: 'tuple[RowIssue, ...]' = (), omitted: 'int' = 0) -> None`: What an action did: ``summary``, named ``counts`` (``{"Imported": 40, "Duplicates": 2}``) and the ``issues`` per row. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.ActionOutcome)
+
+- `hinoki.admin.RowIssue(row: 'int', message: 'str') -> None`: One row that could not be imported: its 1-based number and why. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.RowIssue)
+
+- `hinoki.admin.StreamDownload(chunks: 'AsyncIterable[bytes | str]', filename: 'str', media_type: 'str' = 'text/csv; charset=utf-8') -> None`: A streamed safe file download returned by an admin page handler. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.StreamDownload)
+
+- `hinoki.admin.spreadsheet_text(value: 'object') -> 'str'`: Return ``value`` as text escaped against spreadsheet formula injection. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.spreadsheet_text)
+
+- `hinoki.admin.HistorySource`: Type alias. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.HistorySource)
+
 - `hinoki.admin.Theme(...)`: Theme(name: 'str', label: 'str', edit: 'str', light: 'Mapping[str, str]', dark: 'Mapping[str, str]', fixed: 'Mapping[str, str]', default_mode: 'str' =…. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Theme)
 
 - `hinoki.admin.Avatar(name: 'str') -> None`: A person: initials in a circle plus the name. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.Avatar)

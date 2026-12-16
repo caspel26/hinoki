@@ -310,8 +310,8 @@
           <h1 id="models-and-queries">Models and queries<a class="headerlink" href="#models-and-queries" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:13:44 UTC">December 6, 2026</span></span>
-            <span>45 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></span>
+            <span>46 min read</span>
           </p>
           
         </header>
@@ -336,6 +336,8 @@ remain the safe choice for migration-backed histories and stable physical names.
     <div class="doc doc-contents first">
 
 
+
+        <p>Base class: <code>class Post(Model): ...</code> with an optional <code>table=</code> override.</p>
 
 
 
@@ -7280,6 +7282,8 @@ secrets, store a hash instead of the raw token.</p>
 
     <div class="doc doc-contents first">
 
+        <p>Return the database active for the current task, or raise <code>RuntimeError</code>.</p>
+
 
     </div>
 
@@ -7925,6 +7929,180 @@ that has not been written yet.</p>
     </div>
 
 </div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.orm.CascadeTooLarge" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.orm.CascadeTooLarge</span>
+
+
+<a href="#hinoki.orm.CascadeTooLarge" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="hinoki.errors.ModelError">ModelError</span></code></p>
+
+
+
+        <p>A python-enforced delete would touch more rows than its bound
+(<code>__max_cascade_rows__</code>, <code>MAX_CASCADE_ROWS</code> by default) or follow more
+than <code>MAX_CASCADE_DEPTH</code> levels. Nothing was deleted.</p>
+
+
+
+
+
+
+
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.orm.ProtectedError" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.orm.ProtectedError</span>
+
+
+<a href="#hinoki.orm.ProtectedError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="hinoki.errors.ModelError">ModelError</span></code></p>
+
+
+
+        <p>A row still references the one being deleted through a <code>RESTRICT</code>,
+<code>NO_ACTION</code> or <code>PROTECT</code> python-enforced foreign key. Nothing was
+deleted.</p>
+
+
+
+
+
+
+
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.orm.TruncDay" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.orm.TruncDay</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.orm.TruncDay" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">TruncDay</span><span class="p">(</span><span class="n">column</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tz</span><span class="p">:</span> <span class="n">ZoneInfo</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A <code>group_by</code> key: the calendar day of a <code>datetime</code> column (UTC when
+<code>tz</code> is <code>None</code> or <code>ZoneInfo('UTC')</code>; PostgreSQL supports any named
+IANA <code>ZoneInfo</code>). The result rows hold it as a <code>date</code> under
+<code>&lt;column&gt;__day</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.orm.TruncHour" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.orm.TruncHour</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.orm.TruncHour" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">TruncHour</span><span class="p">(</span><span class="n">column</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tz</span><span class="p">:</span> <span class="n">ZoneInfo</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A <code>group_by</code> key: the calendar hour of a <code>datetime</code> column (UTC when
+<code>tz</code> is <code>None</code> or <code>ZoneInfo('UTC')</code>; PostgreSQL supports any named
+IANA <code>ZoneInfo</code>). The result rows hold it as an aware <code>datetime</code>
+(<code>tzinfo=tz or UTC</code>, <code>fold=0</code>) under <code>&lt;column&gt;__hour</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
         
       </article>
 
@@ -7964,13 +8142,13 @@ that has not been written yet.</p>
             <ul><li><a href="#hinoki.orm.Loading.scoped">scoped</a></li></ul>
           </li><li><a href="#hinoki.orm.Relation">Relation</a></li><li><a href="#hinoki.orm.ManyToMany">ManyToMany</a></li><li><a href="#hinoki.orm.LinkKey">LinkKey</a></li><li><a href="#hinoki.orm.LinkSet">LinkSet</a>
             <ul><li><a href="#hinoki.orm.LinkSet.loaded">loaded</a></li><li><a href="#hinoki.orm.LinkSet.query">query</a></li><li><a href="#hinoki.orm.LinkSet.aadd">aadd</a></li><li><a href="#hinoki.orm.LinkSet.aremove">aremove</a></li><li><a href="#hinoki.orm.LinkSet.aset">aset</a></li><li><a href="#hinoki.orm.LinkSet.keys">keys</a></li><li><a href="#hinoki.orm.LinkSet.write">write</a></li><li><a href="#hinoki.orm.LinkSet.announce">announce</a></li></ul>
-          </li><li><a href="#hinoki.orm.LinkChange">LinkChange</a></li><li><a href="#hinoki.orm.Change">Change</a></li><li><a href="#hinoki.orm.StatusTrack">StatusTrack</a></li></ul>
+          </li><li><a href="#hinoki.orm.LinkChange">LinkChange</a></li><li><a href="#hinoki.orm.Change">Change</a></li><li><a href="#hinoki.orm.StatusTrack">StatusTrack</a></li><li><a href="#hinoki.orm.CascadeTooLarge">CascadeTooLarge</a></li><li><a href="#hinoki.orm.ProtectedError">ProtectedError</a></li><li><a href="#hinoki.orm.TruncDay">TruncDay</a></li><li><a href="#hinoki.orm.TruncHour">TruncHour</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 23:13:44 UTC">December 6, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/orm.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

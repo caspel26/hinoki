@@ -310,8 +310,8 @@
           <h1 id="core-api-application-routing-and-http">Core API: application, routing and HTTP<a class="headerlink" href="#core-api-application-routing-and-http" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></span>
-            <span>53 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></span>
+            <span>55 min read</span>
           </p>
           
         </header>
@@ -5105,6 +5105,331 @@ semicolon or backslash); encode richer data yourself.</p>
 
 
 
+<h2 id="hinoki.http.HTML" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.http.HTML</span>
+
+
+<a href="#hinoki.http.HTML" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">HTML</span><span class="p">(</span>
+    <span class="n">body</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">200</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="n">ResponseHeaders</span> <span class="o">=</span> <span class="p">(),</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.http.response.Response" href="#hinoki.http.response.Response">Response</a></code></p>
+
+
+
+        <p>An HTML page: <code>return HTML("&lt;!doctype html&gt;&lt;p&gt;Done.&lt;/p&gt;")</code>, with
+<code>Content-Type: text/html; charset=utf-8</code>. The body is sent as it is:
+escape any user text yourself.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.http.Redirect" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.http.Redirect</span>
+
+
+<a href="#hinoki.http.Redirect" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Redirect</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">302</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">allow_external</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="n">ResponseHeaders</span> <span class="o">=</span> <span class="p">(),</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.http.response.Response" href="#hinoki.http.response.Response">Response</a></code></p>
+
+
+
+        <p>A redirect: <code>return Redirect("/login", status=303)</code>.</p>
+<p><code>status</code> is 301, 302, 303, 307 or 308. By default the target must be a
+relative reference (<code>/path</code>, <code>path</code>, <code>?query</code>, <code>#fragment</code>): a
+scheme, a host, <code>//host</code>, a backslash, a space or a control character
+raises <code>ValueError</code>, so a redirect built from user input cannot leave the
+site. Pass <code>allow_external=True</code> to send the browser to an <code>http://</code>,
+<code>https://</code> or <code>//host</code> URL you chose yourself; even then, spaces and
+control characters (header injection) are refused.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.http.Answer" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.http.Answer</span>
+
+
+<a href="#hinoki.http.Answer" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Answer</span><span class="p">(</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="n">ResponseHeaders</span> <span class="o">=</span> <span class="p">(),</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.http.response.Response" href="#hinoki.http.response.Response">Response</a></code></p>
+
+
+
+        <p>A typed result with its own status and headers.</p>
+<p><code>status=None</code> keeps the action's declared status, where <code>value</code> must
+match the return annotation; any other status must be declared in the
+action's <code>responses=</code>, and <code>value</code> must be an instance of the body
+declared there (<code>None</code> for a status without a body). Headers and cookies
+are sent as on a <code>Response</code>. Annotate the action <code>-&gt; T | http.Answer</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.http.ResponseSpec" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.http.ResponseSpec</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.http.ResponseSpec" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ResponseSpec</span><span class="p">(</span>
+    <span class="n">body</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Schema</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(),</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One documented answer of <code>responses=</code>: its body, the headers it sends
+(name to description) and a description. <code>body=None</code> has no body.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.http.Deferred" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.http.Deferred</span>
+
+
+<a href="#hinoki.http.Deferred" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Deferred</span><span class="p">(</span><span class="n">check</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">S</span><span class="p">])</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p><code>Deferred[Order]</code>: a <code>Schema</code> body the action judges itself.</p>
+<p>Access, path and query are handled before the action runs, but the body is
+neither parsed nor checked until <code>value()</code>, so the action can look up the
+row first and answer <code>404</code> or <code>403</code> before any body problem. A failure
+answers as an eager body problem does, through <code>input_errors=</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.Deferred.translate_with" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">translate_with</span>
+
+
+<a href="#hinoki.http.Deferred.translate_with" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">translate_with</span><span class="p">(</span>
+    <span class="n">translate</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">ValidationError</span><span class="p">],</span> <span class="ne">Exception</span><span class="p">],</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Set how a body problem is answered; the request pipeline calls it.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.http.Deferred.value" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">value</span>
+
+
+<a href="#hinoki.http.Deferred.value" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">value</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">S</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The checked body, raising what an eager body problem would answer.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
 <h2 id="hinoki.http.Stream" class="doc doc-heading">
             <span class="doc doc-object-name doc-class-name">hinoki.http.Stream</span>
 
@@ -8955,7 +9280,9 @@ first request, so routes given the same instance and the same <code>scope</code>
             <ul><li><a href="#hinoki.http.request.Request.method">method</a></li><li><a href="#hinoki.http.request.Request.path">path</a></li><li><a href="#hinoki.http.request.Request.scheme">scheme</a></li><li><a href="#hinoki.http.request.Request.host">host</a></li><li><a href="#hinoki.http.request.Request.client">client</a></li><li><a href="#hinoki.http.request.Request.headers">headers</a></li><li><a href="#hinoki.http.request.Request.GET">GET</a></li><li><a href="#hinoki.http.request.Request.body">body</a></li><li><a href="#hinoki.http.request.Request.path_params">path_params</a></li><li><a href="#hinoki.http.request.Request.user">user</a></li><li><a href="#hinoki.http.request.Request.request_id">request_id</a></li><li><a href="#hinoki.http.request.Request.parsers">parsers</a></li><li><a href="#hinoki.http.request.Request.cached">cached</a></li><li><a href="#hinoki.http.request.Request.COOKIES">COOKIES</a></li><li><a href="#hinoki.http.request.Request.cookies">cookies</a></li><li><a href="#hinoki.http.request.Request.content_type">content_type</a></li><li><a href="#hinoki.http.request.Request.data">data</a></li><li><a href="#hinoki.http.request.Request.POST">POST</a></li><li><a href="#hinoki.http.request.Request.FILES">FILES</a></li><li><a href="#hinoki.http.request.Request.parsed">parsed</a></li><li><a href="#hinoki.http.request.Request.accepts_form">accepts_form</a></li></ul>
           </li><li><a href="#hinoki.http.response.Response">Response</a>
             <ul><li><a href="#hinoki.http.response.Response.status">status</a></li><li><a href="#hinoki.http.response.Response.body">body</a></li><li><a href="#hinoki.http.response.Response.cookies">cookies</a></li><li><a href="#hinoki.http.response.Response.headers">headers</a></li><li><a href="#hinoki.http.response.Response.raw">raw</a></li><li><a href="#hinoki.http.response.Response.with_header">with_header</a></li><li><a href="#hinoki.http.response.Response.set_cookie">set_cookie</a></li><li><a href="#hinoki.http.response.Response.delete_cookie">delete_cookie</a></li><li><a href="#hinoki.http.response.Response.headers_in">headers_in</a></li></ul>
-          </li><li><a href="#hinoki.http.response.set_cookie">set_cookie</a></li><li><a href="#hinoki.http.Stream">Stream</a></li><li><a href="#hinoki.http.EventStream">EventStream</a>
+          </li><li><a href="#hinoki.http.response.set_cookie">set_cookie</a></li><li><a href="#hinoki.http.HTML">HTML</a></li><li><a href="#hinoki.http.Redirect">Redirect</a></li><li><a href="#hinoki.http.Answer">Answer</a></li><li><a href="#hinoki.http.ResponseSpec">ResponseSpec</a></li><li><a href="#hinoki.http.Deferred">Deferred</a>
+            <ul><li><a href="#hinoki.http.Deferred.translate_with">translate_with</a></li><li><a href="#hinoki.http.Deferred.value">value</a></li></ul>
+          </li><li><a href="#hinoki.http.Stream">Stream</a></li><li><a href="#hinoki.http.EventStream">EventStream</a>
             <ul><li><a href="#hinoki.http.EventStream.retry_frame">retry_frame</a></li><li><a href="#hinoki.http.EventStream.keepalive">keepalive</a></li><li><a href="#hinoki.http.EventStream.preamble">preamble</a></li><li><a href="#hinoki.http.EventStream.encode">encode</a></li></ul>
           </li><li><a href="#hinoki.http.Event">Event</a>
             <ul><li><a href="#hinoki.http.Event.wire">wire</a></li></ul>
@@ -8985,7 +9312,7 @@ first request, so routes given the same instance and the same <code>scope</code>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:22:51 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/web.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

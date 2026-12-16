@@ -310,8 +310,8 @@
           <h1 id="admin-api">Admin API<a class="headerlink" href="#admin-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:12:16 UTC">December 14, 2026</span></span>
-            <span>35 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></span>
+            <span>37 min read</span>
           </p>
           
         </header>
@@ -3377,6 +3377,391 @@ look in, without ever reaching a column the list does not show.</p>
 
   </div>
 
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.Choices" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.Choices</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.admin.Choices" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Choices</span><span class="p">(</span>
+    <span class="n">load</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span>
+        <span class="p">[</span><span class="n">Caller</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span>
+        <span class="n">Awaitable</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">object</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]],</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Fills a form field's select: <code>Annotated[UUID, admin.Choices(loader)]</code>,
+where <code>async loader(principal)</code> returns <code>(value, label)</code> pairs. A posted
+value the loader does not return is refused.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.Inline" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.Inline</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.admin.Inline" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">Inline</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Model</span><span class="p">],</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">fk</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="n">readonly</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">MAX_INLINE_LIMIT</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Child rows edited or viewed on their parent's page: <code>fields</code> of
+<code>model</code>, whose foreign key <code>fk</code> points at the parent. <code>fk</code> is needed
+only when <code>model</code> has several such keys. Set <code>readonly=True</code> to show
+child rows without edit inputs, blank add rows or delete checkboxes, and
+<code>limit</code> (1 to 50) to cap how many rows are shown.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.ActionForm" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.ActionForm</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.admin.ActionForm" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ActionForm</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">action</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">submit</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Save"</span><span class="p">,</span>
+    <span class="n">initial</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(),</span>
+    <span class="n">return_to</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.ui.Block (hinoki.ui.blocks.Block)" href="../ui/#hinoki.ui.Block">Block</a></code></p>
+
+
+
+        <p>A form that posts to one <code>@site.action</code>; build it with
+<code>page.action_form</code>. A page may hold several.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.ActionOutcome" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.ActionOutcome</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.admin.ActionOutcome" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ActionOutcome</span><span class="p">(</span>
+    <span class="n">summary</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">counts</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(),</span>
+    <span class="n">issues</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">RowIssue</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="n">omitted</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>What an action did: <code>summary</code>, named <code>counts</code> (<code>{"Imported": 40,
+"Duplicates": 2}</code>) and the <code>issues</code> per row. At most <code>MAX_ISSUES</code> issues
+are kept; <code>omitted</code> says how many more there were.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.RowIssue" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.RowIssue</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.admin.RowIssue" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">RowIssue</span><span class="p">(</span><span class="n">row</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One row that could not be imported: its 1-based number and why.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.admin.StreamDownload" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.admin.StreamDownload</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.admin.StreamDownload" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">StreamDownload</span><span class="p">(</span>
+    <span class="n">chunks</span><span class="p">:</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span><span class="p">],</span>
+    <span class="n">filename</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">media_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"text/csv; charset=utf-8"</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A streamed safe file download returned by an admin page handler.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.admin.spreadsheet_text" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.admin.spreadsheet_text</span>
+
+
+<a href="#hinoki.admin.spreadsheet_text" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">spreadsheet_text</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Return <code>value</code> as text escaped against spreadsheet formula injection.</p>
+<p>Values starting with <code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>, tab, newline, carriage
+return, or their full-width Unicode forms—including after leading
+whitespace or control characters—are prefixed with a leading single quote.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-type_alias">
+
+
+
+<h2 id="hinoki.admin.HistorySource" class="doc doc-heading">
+            <span class="doc doc-object-name doc-type_alias-name">hinoki.admin.HistorySource</span>
+
+
+<a href="#hinoki.admin.HistorySource" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nc">HistorySource</span> <span class="o">=</span> <span class="n">Callable</span><span class="p">[</span>
+    <span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="n">AuditEntry</span><span class="p">]]</span>
+<span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
     </div>
 
 </div>
@@ -6856,7 +7241,7 @@ after it is touched. Safe to run again and from several hosts.</p>
             <ul><li><a href="#hinoki.admin.Admin.dashboard_stats">dashboard_stats</a></li><li><a href="#hinoki.admin.Admin.users">users</a></li><li><a href="#hinoki.admin.Admin.access">access</a></li><li><a href="#hinoki.admin.Admin.secure_cookies">secure_cookies</a></li><li><a href="#hinoki.admin.Admin.per_page">per_page</a></li><li><a href="#hinoki.admin.Admin.show_count">show_count</a></li><li><a href="#hinoki.admin.Admin.mount">mount</a></li><li><a href="#hinoki.admin.Admin.site">site</a></li><li><a href="#hinoki.admin.Admin.logo_mark">logo_mark</a></li><li><a href="#hinoki.admin.Admin.tagline">tagline</a></li><li><a href="#hinoki.admin.Admin.workspace">workspace</a></li><li><a href="#hinoki.admin.Admin.links">links</a></li><li><a href="#hinoki.admin.Admin.logout_url">logout_url</a></li><li><a href="#hinoki.admin.Admin.role">role</a></li><li><a href="#hinoki.admin.Admin.activity">activity</a></li><li><a href="#hinoki.admin.Admin.audit">audit</a></li><li><a href="#hinoki.admin.Admin.history">history</a></li><li><a href="#hinoki.admin.Admin.audit_models">audit_models</a></li><li><a href="#hinoki.admin.Admin.dashboard">dashboard</a></li><li><a href="#hinoki.admin.Admin.timezone">timezone</a></li><li><a href="#hinoki.admin.Admin.theme_base">theme_base</a></li><li><a href="#hinoki.admin.Admin.models">models</a></li><li><a href="#hinoki.admin.Admin.pages">pages</a></li><li><a href="#hinoki.admin.Admin.actions">actions</a></li><li><a href="#hinoki.admin.Admin.manage_users">manage_users</a></li><li><a href="#hinoki.admin.Admin.trailing_slash">trailing_slash</a></li><li><a href="#hinoki.admin.Admin.implicit_head">implicit_head</a></li><li><a href="#hinoki.admin.Admin.theme">theme</a></li><li><a href="#hinoki.admin.Admin.digests">digests</a></li><li><a href="#hinoki.admin.Admin.session_cookie">session_cookie</a></li><li><a href="#hinoki.admin.Admin.csrf">csrf</a></li><li><a href="#hinoki.admin.Admin.accounts">accounts</a></li><li><a href="#hinoki.admin.Admin.prefix">prefix</a></li><li><a href="#hinoki.admin.Admin.base">base</a></li><li><a href="#hinoki.admin.Admin.use_theme">use_theme</a></li><li><a href="#hinoki.admin.Admin.bind_theme">bind_theme</a></li><li><a href="#hinoki.admin.Admin.bind_app_templates">bind_app_templates</a></li><li><a href="#hinoki.admin.Admin.prepare">prepare</a></li><li><a href="#hinoki.admin.Admin.cookie_name">cookie_name</a></li><li><a href="#hinoki.admin.Admin.bind_settings">bind_settings</a></li><li><a href="#hinoki.admin.Admin.bind_timezone">bind_timezone</a></li><li><a href="#hinoki.admin.Admin.register">register</a></li><li><a href="#hinoki.admin.Admin.page">page</a></li><li><a href="#hinoki.admin.Admin.detail">detail</a></li><li><a href="#hinoki.admin.Admin.action">action</a></li><li><a href="#hinoki.admin.Admin.refuse_own_tables">refuse_own_tables</a></li><li><a href="#hinoki.admin.Admin.admin">admin</a></li><li><a href="#hinoki.admin.Admin.attach">attach</a></li><li><a href="#hinoki.admin.Admin.holds_no_connection">holds_no_connection</a></li><li><a href="#hinoki.admin.Admin.api">api</a></li><li><a href="#hinoki.admin.Admin.add_user_admin">add_user_admin</a></li><li><a href="#hinoki.admin.Admin.check_dashboard">check_dashboard</a></li><li><a href="#hinoki.admin.Admin.check_autocomplete_fields">check_autocomplete_fields</a></li><li><a href="#hinoki.admin.Admin.check_pages">check_pages</a></li><li><a href="#hinoki.admin.Admin.check_actions">check_actions</a></li><li><a href="#hinoki.admin.Admin.declare_slash_redirect">declare_slash_redirect</a></li><li><a href="#hinoki.admin.Admin.declare_pages">declare_pages</a></li><li><a href="#hinoki.admin.Admin.declare_actions">declare_actions</a></li><li><a href="#hinoki.admin.Admin.route_options">route_options</a></li><li><a href="#hinoki.admin.Admin.route_path">route_path</a></li><li><a href="#hinoki.admin.Admin.bare_route_path">bare_route_path</a></li><li><a href="#hinoki.admin.Admin.href">href</a></li><li><a href="#hinoki.admin.Admin.bind_mount">bind_mount</a></li></ul>
           </li><li><a href="#hinoki.admin.ModelAdmin">ModelAdmin</a>
             <ul><li><a href="#hinoki.admin.ModelAdmin.model">model</a></li><li><a href="#hinoki.admin.ModelAdmin.slug">slug</a></li><li><a href="#hinoki.admin.ModelAdmin.label">label</a></li><li><a href="#hinoki.admin.ModelAdmin.icon">icon</a></li><li><a href="#hinoki.admin.ModelAdmin.columns">columns</a></li><li><a href="#hinoki.admin.ModelAdmin.search">search</a></li><li><a href="#hinoki.admin.ModelAdmin.ordering">ordering</a></li><li><a href="#hinoki.admin.ModelAdmin.sort_fields">sort_fields</a></li><li><a href="#hinoki.admin.ModelAdmin.exclude">exclude</a></li><li><a href="#hinoki.admin.ModelAdmin.readonly">readonly</a></li><li><a href="#hinoki.admin.ModelAdmin.blank">blank</a></li><li><a href="#hinoki.admin.ModelAdmin.autocomplete_fields">autocomplete_fields</a></li><li><a href="#hinoki.admin.ModelAdmin.inlines">inlines</a></li><li><a href="#hinoki.admin.ModelAdmin.json_fields">json_fields</a></li><li><a href="#hinoki.admin.ModelAdmin.assign">assign</a></li><li><a href="#hinoki.admin.ModelAdmin.badges">badges</a></li><li><a href="#hinoki.admin.ModelAdmin.tabs">tabs</a></li><li><a href="#hinoki.admin.ModelAdmin.filters">filters</a></li><li><a href="#hinoki.admin.ModelAdmin.fieldsets">fieldsets</a></li><li><a href="#hinoki.admin.ModelAdmin.modified_field">modified_field</a></li><li><a href="#hinoki.admin.ModelAdmin.modified_label">modified_label</a></li><li><a href="#hinoki.admin.ModelAdmin.per_page">per_page</a></li><li><a href="#hinoki.admin.ModelAdmin.show_count">show_count</a></li><li><a href="#hinoki.admin.ModelAdmin.bulk_delete">bulk_delete</a></li><li><a href="#hinoki.admin.ModelAdmin.allow_hard_delete">allow_hard_delete</a></li><li><a href="#hinoki.admin.ModelAdmin.export">export</a></li><li><a href="#hinoki.admin.ModelAdmin.bulk_actions">bulk_actions</a></li><li><a href="#hinoki.admin.ModelAdmin.extra_fields">extra_fields</a></li><li><a href="#hinoki.admin.ModelAdmin.scope">scope</a></li><li><a href="#hinoki.admin.ModelAdmin.site">site</a></li><li><a href="#hinoki.admin.ModelAdmin.tab_list">tab_list</a></li><li><a href="#hinoki.admin.ModelAdmin.fieldset_list">fieldset_list</a></li><li><a href="#hinoki.admin.ModelAdmin.filter_specs">filter_specs</a></li><li><a href="#hinoki.admin.ModelAdmin.extras">extras</a></li><li><a href="#hinoki.admin.ModelAdmin.extra_initial">extra_initial</a></li><li><a href="#hinoki.admin.ModelAdmin.queryset">queryset</a></li><li><a href="#hinoki.admin.ModelAdmin.active_scope">active_scope</a></li><li><a href="#hinoki.admin.ModelAdmin.deleted_queryset">deleted_queryset</a></li><li><a href="#hinoki.admin.ModelAdmin.deleted_scope">deleted_scope</a></li><li><a href="#hinoki.admin.ModelAdmin.can">can</a></li><li><a href="#hinoki.admin.ModelAdmin.checks_rows">checks_rows</a></li><li><a href="#hinoki.admin.ModelAdmin.visible_rows">visible_rows</a></li><li><a href="#hinoki.admin.ModelAdmin.visible_count">visible_count</a></li><li><a href="#hinoki.admin.ModelAdmin.buttons">buttons</a></li><li><a href="#hinoki.admin.ModelAdmin.title_of">title_of</a></li><li><a href="#hinoki.admin.ModelAdmin.title_for">title_for</a></li><li><a href="#hinoki.admin.ModelAdmin.first_text">first_text</a></li><li><a href="#hinoki.admin.ModelAdmin.display">display</a></li><li><a href="#hinoki.admin.ModelAdmin.display_for">display_for</a></li><li><a href="#hinoki.admin.ModelAdmin.stats">stats</a></li><li><a href="#hinoki.admin.ModelAdmin.dashboard_stats">dashboard_stats</a></li><li><a href="#hinoki.admin.ModelAdmin.check">check</a></li><li><a href="#hinoki.admin.ModelAdmin.save">save</a></li><li><a href="#hinoki.admin.ModelAdmin.remove">remove</a></li><li><a href="#hinoki.admin.ModelAdmin.delete_confirmation">delete_confirmation</a></li><li><a href="#hinoki.admin.ModelAdmin.ensure_visible">ensure_visible</a></li><li><a href="#hinoki.admin.ModelAdmin.plural">plural</a></li><li><a href="#hinoki.admin.ModelAdmin.shown_columns">shown_columns</a></li><li><a href="#hinoki.admin.ModelAdmin.default_search">default_search</a></li><li><a href="#hinoki.admin.ModelAdmin.skipped">skipped</a></li><li><a href="#hinoki.admin.ModelAdmin.normalize">normalize</a></li><li><a href="#hinoki.admin.ModelAdmin.validate_config">validate_config</a></li><li><a href="#hinoki.admin.ModelAdmin.validate_autocomplete_targets">validate_autocomplete_targets</a></li><li><a href="#hinoki.admin.ModelAdmin.validate_filter_targets">validate_filter_targets</a></li></ul>
-          </li><li><a href="#hinoki.admin.BulkAction">BulkAction</a></li><li><a href="#hinoki.admin.Theme">Theme</a>
+          </li><li><a href="#hinoki.admin.BulkAction">BulkAction</a></li><li><a href="#hinoki.admin.Choices">Choices</a></li><li><a href="#hinoki.admin.Inline">Inline</a></li><li><a href="#hinoki.admin.ActionForm">ActionForm</a></li><li><a href="#hinoki.admin.ActionOutcome">ActionOutcome</a></li><li><a href="#hinoki.admin.RowIssue">RowIssue</a></li><li><a href="#hinoki.admin.StreamDownload">StreamDownload</a></li><li><a href="#hinoki.admin.spreadsheet_text">spreadsheet_text</a></li><li><a href="#hinoki.admin.HistorySource">HistorySource</a></li><li><a href="#hinoki.admin.Theme">Theme</a>
             <ul><li><a href="#hinoki.admin.Theme.load">load</a></li><li><a href="#hinoki.admin.Theme.check">check</a></li><li><a href="#hinoki.admin.Theme.tokens_css">tokens_css</a></li></ul>
           </li><li><a href="#hinoki.admin.Avatar">Avatar</a></li><li><a href="#hinoki.admin.Badge">Badge</a></li><li><a href="#hinoki.admin.Tab">Tab</a></li><li><a href="#hinoki.admin.Filter">Filter</a></li><li><a href="#hinoki.admin.Fieldset">Fieldset</a></li><li><a href="#hinoki.admin.Extra">Extra</a></li><li><a href="#hinoki.admin.Refusal">Refusal</a></li><li><a href="#hinoki.admin.Event">Event</a></li><li><a href="#hinoki.admin.Link">Link</a></li><li><a href="#hinoki.admin.Stat">Stat</a></li><li><a href="#hinoki.admin.Page">Page</a></li><li><a href="#hinoki.admin.PageRequest">PageRequest</a>
             <ul><li><a href="#hinoki.admin.PageRequest.url">url</a></li><li><a href="#hinoki.admin.PageRequest.admin_url">admin_url</a></li><li><a href="#hinoki.admin.PageRequest.can">can</a></li><li><a href="#hinoki.admin.PageRequest.button">button</a></li><li><a href="#hinoki.admin.PageRequest.action_form">action_form</a></li><li><a href="#hinoki.admin.PageRequest.row">row</a></li><li><a href="#hinoki.admin.PageRequest.rows">rows</a></li></ul>
@@ -6878,7 +7263,7 @@ after it is touched. Safe to run again and from several hosts.</p>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:12:16 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

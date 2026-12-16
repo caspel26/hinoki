@@ -6,6 +6,8 @@
 
 - `hinoki.auth.Access(...)`: Which provider authenticates an action and which permissions it requires. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.auth.Access)
 
+- `hinoki.auth.Public(reason: 'str') -> None`: An action that is public on purpose: ``access=Public("why")``. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.auth.Public)
+
 - `hinoki.auth.Permission(new_class_name, /, names, *, module=None, qualname=None, type=None, start=1, boundary=None)`: Base for an application's typed permission names. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.auth.Permission)
 
 - `hinoki.auth.Credentials(headers: 'Mapping[str, str]', query: 'dict[str, list[str]]', session: 'object | None' = None) -> None`: The parts of a request a provider may inspect. [reference](https://hinoki.caspel.dev/dev/reference/auth/#hinoki.auth.Credentials)

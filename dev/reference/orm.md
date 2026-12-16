@@ -5,7 +5,7 @@ keyword) to derive the table name `<app>_<models>` from the model's package and 
 `label=` and `plural=` override humanized display names. Explicit table names
 remain the safe choice for migration-backed histories and stable physical names.
 
-- `hinoki.orm.Model()`. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Model)
+- `hinoki.orm.Model()`: Base class: ``class Post(Model): ...`` with an optional ``table=`` override. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Model)
 
 - `hinoki.orm.field(...)`: Declare a column and, optionally, write-time constraints and validators. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.field)
 
@@ -81,7 +81,7 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 
 - `hinoki.orm.uuid7() -> 'UUID'`: Return a time-ordered UUID version 7 (RFC 9562). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.uuid7)
 
-- `hinoki.orm.current_database() -> 'Database'`. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.current_database)
+- `hinoki.orm.current_database() -> 'Database'`: Return the database active for the current task, or raise ``RuntimeError``. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.current_database)
 
 - `hinoki.orm.use_database(database: 'Database') -> 'Iterator[Database]'`: Make ``database`` the default for models inside the block (the ASGI adapter does this for every request when a ``Database`` is provided). [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.use_database)
 
@@ -100,3 +100,11 @@ Model write validation raises `ModelValidationError` from `hinoki.errors`, with 
 - `hinoki.orm.Change(old: 'Any', new: 'Any') -> None`: One column's stored and current value; ``old`` is ``UNSET`` for a row that has not been written yet. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.Change)
 
 - `hinoki.orm.StatusTrack(field: 'str', changed_at: 'str', clock: 'Clock | None' = None) -> None`: A status column and the datetime column recording its last change. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.StatusTrack)
+
+- `hinoki.orm.CascadeTooLarge`: A python-enforced delete would touch more rows than its bound (``__max_cascade_rows__``, ``MAX_CASCADE_ROWS`` by default) or follow more than…. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.CascadeTooLarge)
+
+- `hinoki.orm.ProtectedError`: A row still references the one being deleted through a ``RESTRICT``, ``NO_ACTION`` or ``PROTECT`` python-enforced foreign key. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.ProtectedError)
+
+- `hinoki.orm.TruncDay(column: 'str', tz: 'ZoneInfo | None' = None) -> None`: A ``group_by`` key: the calendar day of a ``datetime`` column (UTC when ``tz`` is ``None`` or ``ZoneInfo('UTC')``; PostgreSQL supports any named IANA…. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.TruncDay)
+
+- `hinoki.orm.TruncHour(column: 'str', tz: 'ZoneInfo | None' = None) -> None`: A ``group_by`` key: the calendar hour of a ``datetime`` column (UTC when ``tz`` is ``None`` or ``ZoneInfo('UTC')``; PostgreSQL supports any named IANA…. [reference](https://hinoki.caspel.dev/dev/reference/orm/#hinoki.orm.TruncHour)

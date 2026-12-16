@@ -73,6 +73,16 @@ The types are available from `hinoki.http`, from `hinoki`, or from their modules
 
 - `hinoki.http.response.set_cookie(...)`: A ``("set-cookie", ...)`` header for ``Response(headers=[...])``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.response.set_cookie)
 
+- `hinoki.http.HTML(body: 'str', status: 'int' = 200, headers: 'ResponseHeaders' = ()) -> 'None'`: An HTML page: ``return HTML("<!doctype html><p>Done.</p>")``, with ``Content-Type: text/html; charset=utf-8``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.HTML)
+
+- `hinoki.http.Redirect(url: 'str', status: 'int' = 302, *, allow_external: 'bool' = False, headers: 'ResponseHeaders' = ()) -> 'None'`: A redirect: ``return Redirect("/login", status=303)``. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.Redirect)
+
+- `hinoki.http.Answer(value: 'object' = None, *, status: 'int | None' = None, headers: 'ResponseHeaders' = ()) -> 'None'`: A typed result with its own status and headers. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.Answer)
+
+- `hinoki.http.ResponseSpec(body: 'type[Schema] | None' = None, headers: 'Mapping[str, str]' = <factory>, description: 'str | None' = None) -> None`: One documented answer of ``responses=``: its body, the headers it sends (name to description) and a description. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.ResponseSpec)
+
+- `hinoki.http.Deferred(check: collections.abc.Callable[[], S]) -> None`: ``Deferred[Order]``: a ``Schema`` body the action judges itself. [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.Deferred)
+
 - `hinoki.http.Stream(body: 'Source', *, status: 'int' = 200, headers: 'ResponseHeaders' = (), content_type: 'str | None' = None, length: 'int | None' = None) -> 'None'`: A body of ``bytes`` or ``str`` pieces (a ``str`` is sent as UTF-8). [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.Stream)
 
 - `hinoki.http.EventStream(...)`: Server-sent events (``text/event-stream``) from an iterable of ``Event`` or ``str`` (a ``str`` is the ``data`` of one event). [reference](https://hinoki.caspel.dev/dev/reference/web/#hinoki.http.EventStream)

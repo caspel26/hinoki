@@ -62,6 +62,8 @@ operations may need backend-specific SQL.
 
 - `hinoki.db.AtomicScope(database: 'Database', *, migration: 'bool' = False, commit_on_error: 'bool' = False, shared: 'bool' = False) -> 'None'`: ``async with database.atomic():`` — commit, rollback or savepoint. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.AtomicScope)
 
+- `hinoki.db.NoTransaction(reason: 'str') -> None`: An action that holds no transaction on purpose: ``atomic=db.NoTransaction("why")``. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.NoTransaction)
+
 - `hinoki.db.DatabaseModule(url: 'str', *, max_size: 'int' = 10, wait: 'float' = 5.0) -> 'None'`: Opens a ``Database`` for the worker and provides it to other modules. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.DatabaseModule)
 
 - `hinoki.db.DatabaseError`: Common base class for all non-exit exceptions. [reference](https://hinoki.caspel.dev/dev/reference/database/#hinoki.db.DatabaseError)
