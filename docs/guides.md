@@ -14,6 +14,8 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Model options](model-options.md): indexes, composite uniqueness, default order, update timestamps and names, as decorators.
 - [Relations](relations.md): foreign keys, one-to-one, many-to-many association models and explicit loading.
 - [Query and write rows](queries.md): filters, pagination, reusable queries, creates, updates and bulk writes.
+- [Write rows](queries-writes.md): locks, `F` expressions, creates, updates, bulk writes and upserts.
+- [Aggregations and group by](queries-aggregations.md): typed aggregates and `group_by`.
 - [Lifecycle hooks](model-hooks.md): react to a model's own writes and inspect its changed columns.
 - [Events](events.md): typed events with explicit handlers that run inside the transaction or after the commit.
 - [Background jobs](jobs.md): `Schema`-typed jobs with transactional outbox enqueueing, `SKIP LOCKED` database claiming, exponential backoff retries, dead-letter state and `hinoki worker`.

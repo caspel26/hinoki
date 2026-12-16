@@ -104,6 +104,8 @@ nav:
           - Model options: model-options.md
           - Relations: relations.md
           - Query and write rows: queries.md
+          - Write rows: queries-writes.md
+          - Aggregations and group by: queries-aggregations.md
           - Lifecycle hooks: model-hooks.md
           - Events: events.md
           - Migrations: migrations.md
