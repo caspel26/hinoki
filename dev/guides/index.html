@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,7 +610,7 @@
           <h1 id="guides">Guides<a class="headerlink" href="#guides" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:55:45 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -596,6 +624,8 @@
 <li><a href="../model-options/">Model options</a><span class="hn-card__desc">indexes, composite uniqueness, default order, update timestamps and names, as decorators.</span></li>
 <li><a href="../relations/">Relations</a><span class="hn-card__desc">foreign keys, one-to-one, many-to-many association models and explicit loading.</span></li>
 <li><a href="../queries/">Query and write rows</a><span class="hn-card__desc">filters, pagination, reusable queries, creates, updates and bulk writes.</span></li>
+<li><a href="../queries-writes/">Write rows</a><span class="hn-card__desc">locks, <code>F</code> expressions, creates, updates, bulk writes and upserts.</span></li>
+<li><a href="../queries-aggregations/">Aggregations and group by</a><span class="hn-card__desc">typed aggregates and <code>group_by</code>.</span></li>
 <li><a href="../model-hooks/">Lifecycle hooks</a><span class="hn-card__desc">react to a model's own writes and inspect its changed columns.</span></li>
 <li><a href="../events/">Events</a><span class="hn-card__desc">typed events with explicit handlers that run inside the transaction or after the commit.</span></li>
 <li><a href="../jobs/">Background jobs</a><span class="hn-card__desc"><code>Schema</code>-typed jobs with transactional outbox enqueueing, <code>SKIP LOCKED</code> database claiming, exponential backoff retries, dead-letter state and <code>hinoki worker</code>.</span></li>
@@ -617,8 +647,11 @@
 <li><a href="../storage/">Store uploaded files</a><span class="hn-card__desc">bounded memory or local-disk storage with opaque keys and streamed downloads.</span></li>
 <li><a href="../storage-s3/">Store files in S3</a><span class="hn-card__desc">the S3-compatible backend (AWS S3, MinIO) with typed settings, bounded ranged streaming and presigned URLs.</span></li>
 <li><a href="../crud/">Generate CRUD routes</a><span class="hn-card__desc">list, retrieve and write actions from a model, with access and ownership rules.</span></li>
+<li><a href="../crud-scope/">CRUD row scope</a><span class="hn-card__desc">mandatory row scope for generated CRUD.</span></li>
+<li><a href="../crud-errors/">CRUD error answers</a><span class="hn-card__desc">choose the error answers of generated CRUD.</span></li>
 <li><a href="../crud-mixins/">CRUD mixins</a><span class="hn-card__desc">built-in <code>OwnedMixin</code>, <code>TenantMixin</code>, <code>SoftDeleteMixin</code> and <code>AuditMixin</code>, how to write an application mixin, and how overrides and conflicts are shown by <code>hinoki doctor</code>.</span></li>
 <li><a href="../errors/">Errors</a><span class="hn-card__desc">malformed requests, authentication failures and declared application errors.</span></li>
+<li><a href="../errors-validation/">Validation, binding and database errors</a><span class="hn-card__desc">answers for input that fails binding or validation, and for constraint failures on handwritten routes.</span></li>
 <li><a href="../streaming/">Stream a response</a><span class="hn-card__desc"><code>Stream</code>, <code>EventStream</code> and <code>File</code> answers sent while they are produced, on Kiso and Granian.</span></li>
 <li><a href="../static-files/">Serve static files</a><span class="hn-card__desc"><code>http.Static</code> serves a directory from a list built at startup, with <code>ETag</code>, <code>304</code>, versioned URLs and a native lane on Kiso; the single-page-app recipe.</span></li>
 <li><a href="../ui-pages/">Build HTML pages from blocks</a><span class="hn-card__desc"><code>ui.Page</code> and <code>ui.PageRenderer</code> render read-only pages from the admin's blocks, with a theme, a strict content-security-policy and JSON errors.</span></li>
@@ -630,7 +663,7 @@
 <li><a href="../metrics/">Export Prometheus metrics</a><span class="hn-card__desc">request counters and histograms on a dedicated listener, on Kiso only.</span></li>
 <li><a href="../middleware/">Middleware</a><span class="hn-card__desc">typed <code>Middleware</code> around an action or the whole app, identical on Kiso and Granian.</span></li>
 <li><a href="../pagination/">Pagination</a><span class="hn-card__desc">page-number pagination with <code>PageNumberPagination</code> and keyset cursors with <code>CursorPagination</code>.</span></li>
-<li><a href="../crud/#choose-the-error-answers">Choose the error answers of a CRUD resource</a><span class="hn-card__desc"><code>errors=CrudErrors(...)</code> sets the status and code of the duplicate, validation, not-found and foreign-key answers.</span></li>
+<li><a href="../crud-errors/#choose-the-error-answers">Choose the error answers of a CRUD resource</a><span class="hn-card__desc"><code>errors=CrudErrors(...)</code> sets the status and code of the duplicate, validation, not-found and foreign-key answers.</span></li>
 <li><a href="../crud/#filter-order-and-search-the-list">Filter, order and search a CRUD list</a><span class="hn-card__desc"><code>FilterSet</code> with <code>Eq</code>, <code>In</code>, <code>Range</code>, <code>Search</code> and an ordering allow-list.</span></li>
 <li><a href="../codecs/">Parsers and renderers</a><span class="hn-card__desc">other body formats in and out.</span></li>
 <li><a href="../openapi/">OpenAPI document</a><span class="hn-card__desc">the OpenAPI 3.2 document (3.1 on request) generated from routes, signatures and <code>Schema</code> declarations, with tag descriptions and per-action or per-group <code>deprecated</code>.</span></li>
@@ -642,6 +675,7 @@
 <h2 id="security-and-checks">Security and checks<a class="headerlink" href="#security-and-checks" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../authentication/">Authentication and access</a><span class="hn-card__desc">providers resolve a <code>Caller</code>; <code>Access</code> policies check permissions.</span></li>
+<li><a href="../authentication-jwt/">Verify JSON Web Tokens</a><span class="hn-card__desc"><code>JWTAuth</code> keys, JWKS endpoints, per-token key choice, claims-only tokens on the native lane and token tests.</span></li>
 <li><a href="../user-resolution/">Load your application's user</a><span class="hn-card__desc"><code>Access(user=...)</code> and <code>lookup_user(...)</code> turn a verified <code>Caller</code> into your own user object once per request.</span></li>
 <li><a href="../sessions/">Application sessions</a><span class="hn-card__desc">server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.</span></li>
 <li><a href="../cookies/">Cookies, redirects and HTML pages</a><span class="hn-card__desc">set and delete cookies on a <code>Response</code>, read <code>request.cookies</code>, <code>Redirect</code> with open-redirect checks and <code>HTML</code>.</span></li>
@@ -653,6 +687,7 @@
 <li><a href="../modules/">Application modules</a><span class="hn-card__desc">resources that live as long as a worker, such as a database pool.</span></li>
 <li><a href="../redis/">Redis</a><span class="hn-card__desc">a per-worker bounded pool (<code>RedisModule</code>) with Redis-backed sessions (<code>RedisSessionStore</code>) and shared rate limits (<code>RedisRateLimit</code>), and an explicit fail-closed or fail-open behavior when Redis is unavailable.</span></li>
 <li><a href="../cache/">Cache values</a><span class="hn-card__desc">bounded Rust memory cache, Rust RESP2 Redis client, typed records, or a shared database backend with explicit TTL and failure behavior.</span></li>
+<li><a href="../cache-records/">Typed cache records</a><span class="hn-card__desc"><code>HashRecord</code> and <code>ValueRecord</code> for <code>Schema</code> values with a namespace and a TTL.</span></li>
 <li><a href="../http-clients/">HTTP clients</a><span class="hn-card__desc">several typed HTTP/1.1 clients in Rust with bounded pooling, timeouts, retries, mutual TLS, error mapping, secret redaction and fakes.</span></li>
 <li><a href="../tracing/">W3C tracing</a><span class="hn-card__desc">end-to-end <code>traceparent</code> and <code>tracestate</code> validation and propagation across Kiso, ORM queries and <code>HTTPClient</code>, with bounded async span export.</span></li>
 <li><a href="../transactions/">Transactions</a><span class="hn-card__desc"><code>atomic=True</code> on actions, <code>db.atomic</code> in application code.</span></li>
@@ -725,7 +760,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:55:45 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/guides.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

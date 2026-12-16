@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,7 +610,7 @@
           <h1 id="register-routes">Register routes<a class="headerlink" href="#register-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:20:08 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:24:33 UTC">December 16, 2026</span></span>
             <span>4 min read</span>
           </p>
           
@@ -669,7 +697,7 @@
     <span class="n">Mount</span><span class="p">(</span><span class="s2">"/v2"</span><span class="p">,</span> <span class="n">v2</span><span class="o">.</span><span class="n">routes</span><span class="p">),</span>
 <span class="p">]</span>
 </code></pre></div>
-<p>The result is <code>/billing/v1/invoices</code> and <code>/billing/v2/invoices</code>. Mounts nest, and their prefixes join from the outside in. A prefix starts with <code>/</code> and does not end with one, and a mount holds at least one item; a route declared as <code>"/"</code> inside a <code>Mount</code>, <code>RouteGroup</code> or <code>API</code> joins to the bare prefix (so a mounted index ending in a trailing slash, such as <code>/admin/</code>, cannot be written through a mounted <code>"/"</code> route — declare the full path directly if you need a trailing slash). Mounting leaves access, errors and transactions as declared; pass <code>implicit_head=False</code> (or <code>True</code>) on <code>Mount(prefix, *items, implicit_head=...)</code> to scope implicit <code>HEAD</code> for the <code>GET</code> actions inside that mount (default <code>None</code> inherits from enclosing mounts or <code>Hinoki</code>, and the innermost non-<code>None</code> mount wins; see <a href="../endpoints/#turn-off-head">turn off <code>HEAD</code></a>). <code>excluded_security_headers=("x-frame-options",)</code> scopes the <a href="../web-security/#security-header-exclusions">security headers</a> the answers of its actions leave out in the same way. <code>input_errors=errors.InputErrors(...)</code> chooses the <a href="../errors/#answer-validation-failures-with-your-own-error">validation answer</a> of the actions inside the mount that do not choose one themselves.</p>
+<p>The result is <code>/billing/v1/invoices</code> and <code>/billing/v2/invoices</code>. Mounts nest, and their prefixes join from the outside in. A prefix starts with <code>/</code> and does not end with one, and a mount holds at least one item; a route declared as <code>"/"</code> inside a <code>Mount</code>, <code>RouteGroup</code> or <code>API</code> joins to the bare prefix (so a mounted index ending in a trailing slash, such as <code>/admin/</code>, cannot be written through a mounted <code>"/"</code> route — declare the full path directly if you need a trailing slash). Mounting leaves access, errors and transactions as declared; pass <code>implicit_head=False</code> (or <code>True</code>) on <code>Mount(prefix, *items, implicit_head=...)</code> to scope implicit <code>HEAD</code> for the <code>GET</code> actions inside that mount (default <code>None</code> inherits from enclosing mounts or <code>Hinoki</code>, and the innermost non-<code>None</code> mount wins; see <a href="../endpoints/#turn-off-head">turn off <code>HEAD</code></a>). <code>excluded_security_headers=("x-frame-options",)</code> scopes the <a href="../web-security/#security-header-exclusions">security headers</a> the answers of its actions leave out in the same way. <code>input_errors=errors.InputErrors(...)</code> chooses the <a href="../errors-validation/#answer-validation-failures-with-your-own-error">validation answer</a> of the actions inside the mount that do not choose one themselves.</p>
 <h2 id="what-include-accepts">What <code>include</code> accepts<a class="headerlink" href="#what-include-accepts" title="Permanent link">&para;</a></h2>
 <p><code>Includable</code> is the type of every item a routes list may hold:</p>
 <table>
@@ -796,7 +824,7 @@ hinoki<span class="w"> </span>routes<span class="w"> </span>--format<span class=
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:20:08 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:24:33 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/routes.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

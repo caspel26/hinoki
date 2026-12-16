@@ -461,14 +461,14 @@ The server draws the chart as SVG, without scripts. Pointing at a column shows
 its values, and **Show data** under the chart opens the same numbers as a table.
 With two or more series a legend names the colours.
 
-[Typed aggregations](https://hinoki.caspel.dev/dev/queries.md#typed-aggregations-and-group_by) covers
+[Typed aggregations](https://hinoki.caspel.dev/dev/queries-aggregations.md#typed-aggregations-and-group_by) covers
 `TruncDay` and `Count`. A query like this one reads every row: filter it to what
 the caller may see.
 
 ### Local-day stats and charts
 
 To bucket by the days and hours of one zone, pass `tz=` to `TruncDay` or
-`TruncHour`. [Group by local day or hour](https://hinoki.caspel.dev/dev/queries.md#group-by-local-day-or-hour)
+`TruncHour`. [Group by local day or hour](https://hinoki.caspel.dev/dev/queries-aggregations.md#group-by-local-day-or-hour)
 lists the buckets across DST changes and the backends that support a zone.
 The card below is a sparkline of the last 14 local days in Rome, and the page
 plots the last 24 local hours. Both read the rows of one scope function, so

@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link is-active" href="./" aria-current="page"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,7 +610,7 @@
           <h1 id="load-your-applications-user">Load your application's user<a class="headerlink" href="#load-your-applications-user" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -743,7 +771,7 @@ function.</p>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_queryset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">Account</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Invoice</span><span class="p">]:</span>
         <span class="k">return</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">archived</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
-<p>For rows that belong to the caller, <code>owned_by(Note, "account_id", key=from_user("id"))</code> is the same scope under one name; see <a href="../crud/#rows-owned-by-the-caller">rows owned by the caller</a>.</p>
+<p>For rows that belong to the caller, <code>owned_by(Note, "account_id", key=from_user("id"))</code> is the same scope under one name; see <a href="../crud-scope/#rows-owned-by-the-caller">rows owned by the caller</a>.</p>
 <h2 id="resolve-the-user-after-parameter-binding">Resolve the user after parameter binding<a class="headerlink" href="#resolve-the-user-after-parameter-binding" title="Permanent link">&para;</a></h2>
 <p>By default (<code>user_timing="before_binding"</code>), <code>Access(user=...)</code> resolves the user before path, query, and body parameters are bound. When you want malformed UUIDs or invalid <code>Schema</code> payloads to return <code>422</code> before looking up the application user (while still enforcing <code>401</code> authentication and <code>403</code> permission checks first), pass <code>user_timing="after_binding"</code>:</p>
 <!-- doctest: skip reason="fragment: Access is defined outside this block" -->
@@ -799,7 +827,7 @@ resolver moves the request to the executor.</p>
     <span class="k">assert</span> <span class="n">unknown</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="mi">403</span>
     <span class="k">assert</span> <span class="n">unknown</span><span class="o">.</span><span class="n">body</span><span class="p">[</span><span class="s2">"error"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"unknown_user"</span>
 </code></pre></div>
-<p>See also <a href="../authentication/">Authentication and access</a>, <a href="../crud/#mandatory-row-scope">Generate CRUD
+<p>See also <a href="../authentication/">Authentication and access</a>, <a href="../crud-scope/#mandatory-row-scope">Generate CRUD
 routes</a> and the
 <a href="../reference/auth/">authentication reference</a>.</p>
         
@@ -811,7 +839,7 @@ routes</a> and the
       </article>
 
       <nav class="pager" aria-label="Previous and next page">
-        <a class="pager__link pager__link--prev" href="../authentication/"><small>Previous</small><span>Authentication and access</span></a>
+        <a class="pager__link pager__link--prev" href="../authentication-jwt/"><small>Previous</small><span>Verify JSON Web Tokens</span></a>
         <a class="pager__link pager__link--next" href="../sessions/"><small>Next</small><span>Application sessions</span></a>
       </nav>
     </main>
@@ -830,7 +858,7 @@ routes</a> and the
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/user-resolution.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

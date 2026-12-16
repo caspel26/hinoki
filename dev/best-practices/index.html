@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,7 +610,7 @@
           <h1 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:25:52 UTC">December 16, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -778,7 +806,7 @@
 <p>On <a href="../kiso/">Kiso</a>, eligible routes skip Python routing and request binding, and plain <code>async def</code> handlers whose <code>await</code>s are stock ORM calls can run on the native handler lane without an asyncio task.</p>
 <ul>
 <li>Use built-in parsers and renderers (<code>JSONParser</code>, <code>JSONRenderer</code>, etc.) and plain <code>async def</code> handlers without wrapper decorators when you want native dispatch.</li>
-<li>For stateless bearer tokens, <code>ClaimsJWTAuth</code> verifies tokens and answers <code>401</code>/<code>403</code> refusals in Rust without entering Python (<a href="../authentication/#claims-only-tokens-on-the-native-lane">claims-only tokens</a>).</li>
+<li>For stateless bearer tokens, <code>ClaimsJWTAuth</code> verifies tokens and answers <code>401</code>/<code>403</code> refusals in Rust without entering Python (<a href="../authentication-jwt/#claims-only-tokens-on-the-native-lane">claims-only tokens</a>).</li>
 <li>Inspect every route's lane and why any route falls back to Python with:</li>
 </ul>
 <div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>routes<span class="w"> </span>--lanes
@@ -910,7 +938,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:25:52 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/best-practices.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

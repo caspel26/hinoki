@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link is-active" href="./" aria-current="page"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,8 +610,8 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:46:12 UTC">December 14, 2026</span></span>
-            <span>33 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></span>
+            <span>21 min read</span>
           </p>
           
         </header>
@@ -816,7 +844,7 @@
 <li><code>app.errors.handle(Kind)</code> is the same call without the <code>app</code> checks.</li>
 <li>The decorator needs the module-level <code>app</code> (<a href="../routes/#the-application-module">Register routes</a>); <code>app.error_handler(Kind)(handler)</code> registers a function defined elsewhere.</li>
 </ul>
-<p>Built in, with nothing to write: <code>ObjectNotFound</code> is answered with <code>404 not_found</code>, and a database <code>UniqueViolation</code> with <code>409 unique_conflict</code> (<code>errors.UniqueConflict</code>) without exposing the constraint name. Register your own handler to replace either, or register <code>@app.error_handler(ForeignKeyViolation)</code> (imported from <code>hinoki.db</code>) to translate foreign-key constraint failures (such as <code>409</code>) instead of returning <code>500 internal_error</code>. To change these answers for one generated CRUD resource only, give <code>crud(...)</code> an <a href="../crud/#choose-the-error-answers"><code>errors=CrudErrors(...)</code></a>; the resource's mapping wins over <code>app.error_handler(...)</code> on its own routes.</p>
+<p>Built in, with nothing to write: <code>ObjectNotFound</code> is answered with <code>404 not_found</code>, and a database <code>UniqueViolation</code> with <code>409 unique_conflict</code> (<code>errors.UniqueConflict</code>) without exposing the constraint name. Register your own handler to replace either, or register <code>@app.error_handler(ForeignKeyViolation)</code> (imported from <code>hinoki.db</code>) to translate foreign-key constraint failures (such as <code>409</code>) instead of returning <code>500 internal_error</code>. To change these answers for one generated CRUD resource only, give <code>crud(...)</code> an <a href="../crud-errors/#choose-the-error-answers"><code>errors=CrudErrors(...)</code></a>; the resource's mapping wins over <code>app.error_handler(...)</code> on its own routes.</p>
 <h2 id="customize-the-error-response-shape">Customize the error response shape<a class="headerlink" href="#customize-the-error-response-shape" title="Permanent link">&para;</a></h2>
 <p>Pass a synchronous <code>error_formatter</code> to <code>Hinoki(..., error_formatter=...)</code> (or <code>app.errors.set_formatter(...)</code>) to replace the default JSON envelope, <code>Content-Type</code>, status or headers for both application and framework errors (<code>ValidationError</code>, <code>InvalidBody</code>, <code>APIError</code>, <code>404</code>, <code>405</code>, <code>400 disallowed_host</code>, and unhandled <code>500</code>):</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
@@ -984,7 +1012,7 @@
     <span class="n">body</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"detail"</span><span class="p">:</span> <span class="n">errors</span><span class="o">.</span><span class="n">pydantic_entries</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">problems</span><span class="p">)}</span>
     <span class="k">return</span> <span class="n">Response</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">status</span><span class="p">,</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">body</span><span class="p">),</span> <span class="n">content_type</span><span class="o">=</span><span class="s2">"application/json"</span><span class="p">)</span>
 </code></pre></div>
-<p>Branch on <code>event.problems</code>, which is filled for every validation answer, not on the status: a generated CRUD resource that remaps validation with <a href="../crud/#choose-the-error-answers"><code>errors=CrudErrors(validation=...)</code></a> answers another status and still fills <code>problems</code>, with <code>event.exc</code> the original <code>ValidationError</code>.</p>
+<p>Branch on <code>event.problems</code>, which is filled for every validation answer, not on the status: a generated CRUD resource that remaps validation with <a href="../crud-errors/#choose-the-error-answers"><code>errors=CrudErrors(validation=...)</code></a> answers another status and still fills <code>problems</code>, with <code>event.exc</code> the original <code>ValidationError</code>.</p>
 <p>A body <code>{"count": "x"}</code> for <code>count: int</code> becomes <code>{"type": "int_parsing", "loc": ["body", "payload", "count"], "msg": "Input should be a valid integer, unable to parse string as an integer"}</code>. The mapping covers <code>required</code>, type mismatches, <code>ge</code>/<code>le</code>/<code>gt</code>/<code>lt</code>, <code>min_length</code>/<code>max_length</code>, <code>one_of</code>, <code>pattern</code>, <code>extra_forbidden</code> and <code>datetime</code>. Anything else, and a union failure, becomes a generic <code>value_error</code> with Hinoki's own message. Messages are pydantic's English templates; the detailed text of the UUID parser is not reproduced, and a length bound on a mapping reads as a list's.</p>
 <h3 id="describe-the-error-body-in-openapi">Describe the error body in OpenAPI<a class="headerlink" href="#describe-the-error-body-in-openapi" title="Permanent link">&para;</a></h3>
 <p>The OpenAPI document describes Hinoki's default error bodies (a formatter that answers invalid input with another status than <code>422</code> also sets <code>ErrorContract(validation_status=400)</code>). When a formatter changes the shape, declare it with an <code>ErrorContract</code> so the document matches:</p>
@@ -1016,267 +1044,8 @@
 <p>When one status has typed and untyped errors, the response is an <code>anyOf</code> of one such variant per typed error and one variant listing the untyped codes (<code>anyOf</code>, because a body without <code>details</code> can match several variants). <code>hinoki openapi --breaking-against</code> does not compare error response bodies, only request input and success responses, so a change to a typed <code>details</code> contract, or to these variants, is not detected. A generated CRUD action that maps validation to a class documents the validation problems as <code>details</code> of that answer, not of the shared <code>Error</code> component. With an <code>ErrorContract</code> the typed details are documented only when it names the field that holds them, <code>ErrorContract(body=..., code_field="error_id", details_field="where")</code> (it must be a field of <code>body</code>; without it the contract's body is used as is, because the formatter owns the shape). The field must be a list field, or untyped, of <code>body</code>.</p>
 <p>The consistency rule and the documentation see only the classes an action declares in <code>errors=(...)</code>: not the built-in answers of a generated CRUD action that are not declared (<code>unique_conflict</code>, <code>not_found</code>) nor the <code>unauthorized</code> and <code>forbidden</code> of an access policy. <code>HNK-API-004</code> compares each class with the first class seen for its code.</p>
 <p><code>code_field=None</code> is for a body that carries no code, such as <code>{"detail": "text"}</code>: an action's declared errors then refer to the <code>Error</code> component and list no <code>enum</code>. <a href="../migrating-from-django-ninja/#the-profile">The <code>django-ninja</code> profile</a> sets it.</p>
-<h2 id="validation-and-binding-errors">Validation and binding errors<a class="headerlink" href="#validation-and-binding-errors" title="Permanent link">&para;</a></h2>
-<p>Input that does not match a path, query, header or body annotation fails before the handler runs. Schema validation is strict and reports field paths with <code>422</code>. Unsupported content types receive <code>415</code>; an empty JSON body receives <code>400</code> with <code>code: "missing_body"</code>, while non-empty malformed supported content receives a parser error (<code>code: "invalid_json"</code> for JSON). Hinoki follows RFC 9110 here: <code>400</code> indicates missing or syntactically malformed request content, whereas <code>422</code> indicates syntactically valid content that fails <code>Schema</code> validation (porting profiles such as <code>hinoki.porting.fastapi</code> rewrite both <code>missing_body</code> and <code>invalid_json</code> to <code>422</code>). A body larger than <code>execution.max_body_bytes</code>, or a multipart part larger than its parser's <code>max_part_bytes</code>, receives <code>413 payload_too_large</code>. Query strings over <code>execution.max_query_bytes</code> receive <code>414 uri_too_long</code>; combined headers over <code>execution.max_header_bytes</code> receive <code>431 headers_too_large</code>. A <code>Host</code> outside the <code>allowed_hosts</code> setting receives <code>400 disallowed_host</code>, and a CORS preflight from an origin outside <code>cors.origins</code> receives <code>403 cors_origin_denied</code> (<a href="../web-security/#debug-allowed-hosts-and-cors">hosts, CORS and HTTPS</a>). These are framework-level failures and do not need to be listed in the action's <code>errors=</code>.</p>
-<h3 id="answer-validation-failures-with-your-own-error">Answer validation failures with your own error<a class="headerlink" href="#answer-validation-failures-with-your-own-error" title="Permanent link">&para;</a></h3>
-<p><code>input_errors=errors.InputErrors(...)</code> answers request validation failures with an <code>APIError</code> class of your own instead of <code>422 validation_error</code>, per input source: <code>body</code>, <code>query</code> (query parameters, <code>Query[...]</code>, filters and pagination) and <code>path</code>, with <code>default</code> for a source left unnamed. The answer keeps the problems as <code>details</code> (<code>path</code>, <code>code</code>, <code>message</code>). A route takes it on its decorator, a <code>RouteGroup</code> or an <code>API</code> class for its actions, a <code>Mount</code> for what it mounts, and <code>Hinoki(...)</code> for the whole application; the nearest scope wins (route, then class or group, then <code>Mount</code>, then the application), and a route without one keeps the default answer.</p>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">RouteGroup</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">BadPayload</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">):</span>
-    <span class="n">status</span> <span class="o">=</span> <span class="mi">400</span>
-    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invalid_payload"</span>
-    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid payload."</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">BadParams</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">):</span>
-    <span class="n">status</span> <span class="o">=</span> <span class="mi">422</span>
-    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invalid_parameters"</span>
-    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid parameters."</span>
-
-
-<span class="n">orders</span> <span class="o">=</span> <span class="n">RouteGroup</span><span class="p">(</span>
-    <span class="s2">"/orders"</span><span class="p">,</span>
-    <span class="n">input_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">InputErrors</span><span class="p">(</span><span class="n">body</span><span class="o">=</span><span class="n">BadPayload</span><span class="p">,</span> <span class="n">query</span><span class="o">=</span><span class="n">BadParams</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">BadParams</span><span class="p">),</span>
-<span class="p">)</span>
-</code></pre></div>
-<ul>
-<li>A request with problems in several sources answers the class of the first one in the order path, query, body, with every problem in <code>details</code>.</li>
-<li>The class is an <code>APIError</code> subclass with a <code>4XX</code> status and no <code>details_schema</code>; anything else raises <code>TypeError</code>. A <code>ValidationError</code> the action raises itself is not remapped.</li>
-<li>The OpenAPI document lists each class under its status with the problems as <code>details</code>, and drops the default <code>422</code> when every source is mapped. <code>ASGIClient(..., strict_errors=True)</code> accepts these codes.</li>
-<li>A generated CRUD action takes <code>input_errors=</code> from its <code>Mount</code> or the application; its own <a href="../crud/#choose-the-error-answers"><code>CrudErrors(validation=...)</code></a> wins for the body of a write. On <a href="../kiso/">Kiso</a> a hand-written action keeps its lane; a generated CRUD plan with <code>input_errors=</code> or <code>forbidden_query=</code> runs in Python (reason <code>input_errors</code> or <code>forbidden_query</code>).</li>
-</ul>
-<h3 id="decide-the-answer-from-all-the-problems">Decide the answer from all the problems<a class="headerlink" href="#decide-the-answer-from-all-the-problems" title="Permanent link">&para;</a></h3>
-<p><code>input_errors=</code> also takes a function. It receives every problem of the request at once, as a tuple of <code>errors.InputProblem</code>, and returns the <code>APIError</code> to answer, or <code>None</code> to fall back to the classes of <code>InputErrors(...)</code> and then to <code>422 validation_error</code>. Pass the function itself, or <code>errors.InputErrors(answer=..., declares=(...))</code> to combine it with per-source classes and to list the classes it can return in the OpenAPI document. Here one body answers <code>422</code> for problems of shape (a missing field, a wrong type, a bad UUID) and for parameter problems, and <code>400</code> when only the body's values are wrong:</p>
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/orders/api.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Literal</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">InputProblem</span><span class="p">,</span> <span class="n">ValidationType</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">RouteGroup</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">InvalidRequest</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">):</span>
-    <span class="n">status</span> <span class="o">=</span> <span class="mi">422</span>
-    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invalid_request"</span>
-    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid request."</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">InvalidPayload</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">):</span>
-    <span class="n">status</span> <span class="o">=</span> <span class="mi">400</span>
-    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invalid_payload"</span>
-    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid payload."</span>
-
-
-<span class="n">SHAPE</span> <span class="o">=</span> <span class="p">{</span><span class="n">ValidationType</span><span class="o">.</span><span class="n">REQUIRED</span><span class="p">,</span> <span class="n">ValidationType</span><span class="o">.</span><span class="n">TYPE</span><span class="p">,</span> <span class="n">ValidationType</span><span class="o">.</span><span class="n">UUID</span><span class="p">}</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">entry</span><span class="p">(</span><span class="n">problem</span><span class="p">:</span> <span class="n">InputProblem</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
-    <span class="k">return</span> <span class="p">{</span><span class="s2">"loc"</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">problem</span><span class="o">.</span><span class="n">loc</span><span class="p">),</span> <span class="s2">"type"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">problem</span><span class="o">.</span><span class="n">type</span><span class="p">),</span> <span class="s2">"msg"</span><span class="p">:</span> <span class="n">problem</span><span class="o">.</span><span class="n">msg</span><span class="p">}</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">answer</span><span class="p">(</span><span class="n">problems</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">InputProblem</span><span class="p">,</span> <span class="o">...</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">:</span>
-    <span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">problems</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">type</span> <span class="ow">in</span> <span class="n">SHAPE</span> <span class="ow">or</span> <span class="n">p</span><span class="o">.</span><span class="n">source</span> <span class="o">!=</span> <span class="s2">"body"</span><span class="p">]</span>
-    <span class="k">if</span> <span class="n">shape</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">InvalidRequest</span><span class="p">(</span><span class="n">details</span><span class="o">=</span><span class="p">[</span><span class="n">entry</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">shape</span><span class="p">])</span>
-    <span class="k">return</span> <span class="n">InvalidPayload</span><span class="p">(</span><span class="n">details</span><span class="o">=</span><span class="p">[</span><span class="n">entry</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">problems</span><span class="p">])</span>
-
-
-<span class="n">orders</span> <span class="o">=</span> <span class="n">RouteGroup</span><span class="p">(</span>
-    <span class="s2">"/orders"</span><span class="p">,</span>
-    <span class="n">input_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">InputErrors</span><span class="p">(</span>
-        <span class="n">answer</span><span class="o">=</span><span class="n">answer</span><span class="p">,</span> <span class="n">declares</span><span class="o">=</span><span class="p">(</span><span class="n">InvalidRequest</span><span class="p">,</span> <span class="n">InvalidPayload</span><span class="p">)</span>
-    <span class="p">),</span>
-<span class="p">)</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">OrderIn</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
-    <span class="n">count</span><span class="p">:</span> <span class="nb">int</span>
-    <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">5</span><span class="p">)]</span>
-    <span class="n">kind</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"a"</span>
-
-
-<span class="nd">@orders</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_order</span><span class="p">(</span>
-    <span class="n">order</span><span class="p">:</span> <span class="n">OrderIn</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">)]</span> <span class="o">=</span> <span class="mi">10</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
-    <span class="k">return</span> <span class="p">{</span><span class="s2">"count"</span><span class="p">:</span> <span class="n">order</span><span class="o">.</span><span class="n">count</span><span class="p">}</span>
-</code></pre></div>
-<p><code>{"name": ""}</code> answers <code>422 invalid_request</code> with only the <code>required</code> problem of <code>count</code>; <code>{"count": 1, "name": "", "kind": "c"}</code> answers <code>400 invalid_payload</code> with the <code>min_length</code> and <code>one_of</code> problems; <code>?limit=0</code> answers <code>422</code> whatever the body holds.</p>
-<p><code>InputProblem</code> has these fields; none of them holds the rejected input:</p>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>source</code></td>
-<td><code>"path"</code>, <code>"query"</code> or <code>"body"</code> (<code>None</code> when it cannot be told)</td>
-</tr>
-<tr>
-<td><code>loc</code></td>
-<td>the source, the parameter and the path inside it: <code>("body", "order", "name")</code>, <code>("query", "limit")</code></td>
-</tr>
-<tr>
-<td><code>field</code></td>
-<td>the last name in <code>loc</code>: <code>"name"</code></td>
-</tr>
-<tr>
-<td><code>path</code></td>
-<td>the dotted path of the default <code>details</code>: <code>"order.name"</code></td>
-</tr>
-<tr>
-<td><code>type</code></td>
-<td>an <code>errors.ValidationType</code>; the code a custom validator raises itself arrives as plain text</td>
-</tr>
-<tr>
-<td><code>msg</code></td>
-<td>Hinoki's message: <code>"must be at least 1 characters"</code></td>
-</tr>
-<tr>
-<td><code>ctx</code></td>
-<td>the bound that was broken (<code>{"min_length": 1}</code>), or <code>None</code></td>
-</tr>
-<tr>
-<td><code>detail</code></td>
-<td>the <code>ErrorDetail</code> behind it</td>
-</tr>
-</tbody>
-</table>
-<p><code>ValidationType</code> is a <code>StrEnum</code> whose values are the <code>code</code> of the default <code>details</code>, a stable part of the API: <code>required</code>, <code>type</code>, <code>null</code>, <code>nul</code>, <code>finite</code>, <code>uuid</code>, <code>datetime</code>, <code>date</code>, <code>time</code>, <code>time_tz</code>, <code>duration</code>, <code>decimal</code>, <code>bytes</code>, <code>path</code>, <code>ipv4</code>, <code>ipv6</code>, <code>ipv4network</code>, <code>ipv6network</code>, <code>one_of</code> (a <code>Literal</code>, an <code>Enum</code> or <code>choices</code>), <code>pattern</code>, <code>min_length</code>, <code>max_length</code>, <code>ge</code>, <code>le</code>, <code>gt</code>, <code>lt</code> (number and date bounds alike), <code>multiple_of</code>, <code>union</code>, <code>discriminator_unknown</code>, <code>discriminator_required</code>, <code>discriminator_type</code>, <code>key_min_length</code>, <code>key_max_length</code>, <code>key_pattern</code>, <code>duplicate</code>, <code>duplicate_field</code>, <code>extra_forbidden</code>, <code>unknown</code>, <code>depth</code>, <code>too_deep</code> and <code>invalid_input</code>.</p>
-<ul>
-<li>The function is synchronous: it runs where the request is refused, on Kiso and on ASGI alike. An <code>async def</code> raises <code>TypeError</code> when it is passed, and a function that returns anything other than <code>None</code> or an <code>APIError</code> with a <code>4XX</code> status that does not commit is a <code>500 internal_error</code>.</li>
-<li>The function sees every problem of the request, so it decides the precedence; branch on <code>source</code> and <code>type</code> rather than on the order. The <code>details</code> it passes are the answer's <code>details</code>.</li>
-<li>A function that can return <code>None</code> keeps the default <code>422</code> in the OpenAPI document; pass <code>default=</code> too when it never falls back that far. <code>declares=</code> lists the classes it returns; the document shows them under their statuses, and <code>ASGIClient(..., strict_errors=True)</code> accepts their codes.</li>
-<li>The same scopes apply as for the classes: route, <code>RouteGroup</code> or <code>API</code> class, <code>Mount</code>, application.</li>
-</ul>
-<h3 id="answer-after-your-own-lookup">Answer after your own lookup<a class="headerlink" href="#answer-after-your-own-lookup" title="Permanent link">&para;</a></h3>
-<p>A <code>Schema</code> body parameter is checked before the action runs, so a caller who sends an invalid body to a row that does not exist, or that is not theirs, gets the validation answer instead of <code>404</code> or <code>403</code>. Annotate the body <code>http.Deferred[Schema]</code> to check it yourself: <a href="../authentication/">access</a>, the path and the query are handled as usual, and the body is neither parsed nor checked until the action calls <code>value()</code>.</p>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
-
-<span class="n">ROWS</span> <span class="o">=</span> <span class="p">{</span><span class="mi">1</span><span class="p">:</span> <span class="s2">"first"</span><span class="p">}</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">Rename</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
-    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
-
-
-<span class="nd">@http</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span><span class="s2">"/notes/</span><span class="si">{note_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">input_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">InputErrors</span><span class="p">(</span><span class="n">body</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">BadRequest</span><span class="p">))</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">rename</span><span class="p">(</span><span class="n">note_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">body</span><span class="p">:</span> <span class="n">http</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Rename</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-    <span class="k">if</span> <span class="n">note_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ROWS</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">NotFound</span><span class="p">()</span>
-    <span class="n">ROWS</span><span class="p">[</span><span class="n">note_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">value</span><span class="p">()</span><span class="o">.</span><span class="n">name</span>
-    <span class="k">return</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="n">ROWS</span><span class="p">[</span><span class="n">note_id</span><span class="p">]}</span>
-</code></pre></div>
-<p><code>PATCH /notes/9</code> answers <code>404</code> whatever the body holds; <code>PATCH /notes/1</code> with <code>{"name": 3}</code> answers what an eager body does, <code>400</code> here, with the same <code>details</code>, because <code>value()</code> raises the answer the route's <code>input_errors=</code> choose (the default <code>422 validation_error</code> without them). Without a call to <code>value()</code> the body is never judged, so call it on every path that needs the data.</p>
-<ul>
-<li><code>value()</code> returns the same checked object each time it is called.</li>
-<li>A malformed or unsupported body (invalid JSON, a wrong media type) also waits for <code>value()</code>; the body is still read, and <code>execution.max_body_bytes</code> still answers <code>413</code>, before the action runs.</li>
-<li>Path and query problems are answered before the action, as for any action, and are not part of the problems <code>value()</code> raises.</li>
-<li>It takes a JSON <code>Schema</code> of a <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or <code>QUERY</code> action; anything else raises <code>RegistrationError</code> when the routes are bound. The OpenAPI document describes the body as it does a plain <code>Schema</code> parameter.</li>
-<li>On <a href="../kiso/#what-is-native-and-what-still-runs-in-python">Kiso</a> such an action is served by the Python pipeline (<code>lane_reason</code> <code>deferred_body</code>).</li>
-</ul>
-<h3 id="two-phase-validation-structural-binding-first-semantic-constraints-after-lookup">Two-phase validation: structural binding first, semantic constraints after lookup<a class="headerlink" href="#two-phase-validation-structural-binding-first-semantic-constraints-after-lookup" title="Permanent link">&para;</a></h3>
-<p>When you want structural and type checks (plus malformed JSON <code>400 invalid_json</code> and empty body <code>400 missing_body</code>) to fail in Phase 1 before <code>Access(user=..., user_timing="after_binding")</code> and before the handler's row lookup, while deferring declared semantic constraints such as <code>min_length</code> or <code>max_length</code> to Phase 2 (<code>value()</code>), combine <code>http.Deferred[Schema]</code> with <code>errors.InputErrors(defer=(...), deferred=...)</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
-
-<span class="n">ROWS</span> <span class="o">=</span> <span class="p">{</span><span class="mi">1</span><span class="p">:</span> <span class="s2">"first"</span><span class="p">}</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">RenameChecked</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
-    <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">20</span><span class="p">)]</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">BadPayload</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">APIError</span><span class="p">):</span>
-    <span class="n">status</span> <span class="o">=</span> <span class="mi">400</span>
-    <span class="n">code</span> <span class="o">=</span> <span class="s2">"bad_payload"</span>
-    <span class="n">message</span> <span class="o">=</span> <span class="s2">"Invalid payload."</span>
-
-
-<span class="nd">@http</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span>
-    <span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">,</span>
-    <span class="n">input_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">InputErrors</span><span class="p">(</span>
-        <span class="n">defer</span><span class="o">=</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">ValidationType</span><span class="o">.</span><span class="n">MIN_LENGTH</span><span class="p">,</span> <span class="n">errors</span><span class="o">.</span><span class="n">ValidationType</span><span class="o">.</span><span class="n">MAX_LENGTH</span><span class="p">),</span>
-        <span class="n">deferred</span><span class="o">=</span><span class="n">BadPayload</span><span class="p">,</span>
-    <span class="p">),</span>
-<span class="p">)</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">rename_checked</span><span class="p">(</span>
-    <span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">body</span><span class="p">:</span> <span class="n">http</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">RenameChecked</span><span class="p">]</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-    <span class="k">if</span> <span class="n">item_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ROWS</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">NotFound</span><span class="p">()</span>
-    <span class="n">ROWS</span><span class="p">[</span><span class="n">item_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">value</span><span class="p">()</span><span class="o">.</span><span class="n">name</span>
-    <span class="k">return</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="n">ROWS</span><span class="p">[</span><span class="n">item_id</span><span class="p">]}</span>
-</code></pre></div>
-<ul>
-<li>Phase 1 runs before <code>user_timing="after_binding"</code> and before the handler: <code>{"name": 3}</code> answers <code>422</code> (<code>validation_error</code>) even when <code>item_id</code> does not exist; malformed JSON and empty bodies answer <code>400</code> (<code>invalid_json</code> / <code>missing_body</code>).</li>
-<li>Phase 2 runs when the handler calls <code>body.value()</code>: <code>PATCH /items/9</code> with <code>{"name": ""}</code> answers <code>404</code>; <code>PATCH /items/1</code> with <code>{"name": ""}</code> answers <code>400</code> (<code>bad_payload</code>) via <code>deferred=BadPayload</code>.</li>
-<li>Structural codes (<code>required</code>, <code>type</code>, <code>null</code>, <code>extra_forbidden</code>, <code>union</code>, <code>discriminator_*</code>, <code>depth</code>, <code>too_deep</code>, <code>invalid_input</code>, <code>duplicate_field</code>) cannot be listed in <code>defer=</code>; <code>InputErrors</code> rejects them with <code>ValueError</code> when declared.</li>
-<li><code>hinoki doctor --action METHOD:/path</code> and <code>hinoki routes --format json</code> report <code>body_mode</code>, <code>deferred_types</code>, <code>deferred_error</code>, and the ordered <code>precedence</code> stages for each route.</li>
-</ul>
-<h2 id="database-constraint-errors-on-handwritten-routes">Database constraint errors on handwritten routes<a class="headerlink" href="#database-constraint-errors-on-handwritten-routes" title="Permanent link">&para;</a></h2>
-<p>By default, Hinoki translates <code>UniqueViolation</code> and <code>ProtectedError</code> to <code>409</code>, while <code>ForeignKeyViolation</code>, <code>CheckViolation</code> and <code>NotNullViolation</code> stay unhandled <code>500</code> server errors. Pass <code>db_errors=errors.DbErrors(...)</code> on an action (<code>@http.post(..., db_errors=...)</code>), a <code>RouteGroup</code>, an <code>API</code> class, a <code>Mount</code> or <code>Hinoki(...)</code> to map database constraint failures declaratively on handwritten routes:</p>
-<!-- doctest: skip reason="imports notes.apps.billing, a project module that is not in this repository" -->
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">http</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.billing.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Invoice</span>
-
-<span class="n">DuplicateNumber</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
-    <span class="s2">"DuplicateNumber"</span><span class="p">,</span>
-    <span class="n">code</span><span class="o">=</span><span class="s2">"duplicate_number"</span><span class="p">,</span>
-    <span class="n">status</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span>
-    <span class="n">message</span><span class="o">=</span><span class="s2">"An invoice with that number already exists."</span><span class="p">,</span>
-<span class="p">)</span>
-<span class="n">InvalidAccount</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
-    <span class="s2">"InvalidAccount"</span><span class="p">,</span>
-    <span class="n">code</span><span class="o">=</span><span class="s2">"invalid_account"</span><span class="p">,</span>
-    <span class="n">status</span><span class="o">=</span><span class="mi">409</span><span class="p">,</span>
-    <span class="n">message</span><span class="o">=</span><span class="s2">"The referenced account does not exist."</span><span class="p">,</span>
-<span class="p">)</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceIn</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
-    <span class="n">number</span><span class="p">:</span> <span class="nb">str</span>
-    <span class="n">account_id</span><span class="p">:</span> <span class="nb">int</span>
-
-
-<span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
-    <span class="s2">"/invoices"</span><span class="p">,</span>
-    <span class="n">atomic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="n">db_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">DbErrors</span><span class="p">(</span><span class="n">unique</span><span class="o">=</span><span class="n">DuplicateNumber</span><span class="p">,</span> <span class="n">foreign_key</span><span class="o">=</span><span class="n">InvalidAccount</span><span class="p">),</span>
-<span class="p">)</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_invoice</span><span class="p">(</span><span class="n">payload</span><span class="p">:</span> <span class="n">InvoiceIn</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-    <span class="n">row</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="n">payload</span><span class="o">.</span><span class="n">number</span><span class="p">,</span> <span class="n">account_id</span><span class="o">=</span><span class="n">payload</span><span class="o">.</span><span class="n">account_id</span><span class="p">)</span>
-    <span class="k">return</span> <span class="p">{</span><span class="s2">"number"</span><span class="p">:</span> <span class="n">row</span><span class="o">.</span><span class="n">number</span><span class="p">}</span>
-</code></pre></div>
-<ul>
-<li><code>errors.DbErrors</code> accepts <code>unique</code>, <code>foreign_key</code>, <code>check</code>, <code>not_null</code> and <code>protected</code>. Each option takes a <code>4XX</code> <code>APIError</code> subclass (with <code>commit=False</code>), a <code>4XX</code> HTTP status integer (which uses the built-in <code>UniqueConflict</code>, <code>ForeignKeyConflict</code>, <code>CheckConflict</code>, <code>NotNullConflict</code> or <code>ProtectedConflict</code> code at that status), or <code>None</code> to leave that failure unmapped. <code>unique</code> defaults to <code>errors.UniqueConflict</code> (<code>409</code>).</li>
-<li>When an <code>atomic=True</code> action raises a database error, Hinoki rolls the transaction back before translating the exception into the HTTP error. Key values, constraint names and SQL statements are never included in the response body.</li>
-<li>Mapped classes are listed in OpenAPI and accepted by <code>ASGIClient(..., strict_errors=True)</code>. On generated <code>crud(...)</code> routes, <a href="../crud/#choose-the-error-answers"><code>CrudErrors</code></a> takes precedence over <code>db_errors=</code>.</li>
-</ul>
-<h3 id="choose-the-duplicate-error-for-one-write">Choose the duplicate error for one write<a class="headerlink" href="#choose-the-duplicate-error-for-one-write" title="Permanent link">&para;</a></h3>
-<p>Use <code>errors.on_duplicate(...)</code> around a single insert or update when one action needs a specific status (<code>400</code> or <code>409</code>) and error code for a <code>UniqueViolation</code>:</p>
-<!-- doctest: skip reason="fragment: Invoice and InvoiceIn come from the earlier examples" -->
-<div class="language-python highlight"><pre><span></span><code><span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/invoices/import"</span><span class="p">,</span> <span class="n">atomic</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">import_invoice</span><span class="p">(</span><span class="n">payload</span><span class="p">:</span> <span class="n">InvoiceIn</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-    <span class="k">with</span> <span class="n">errors</span><span class="o">.</span><span class="n">on_duplicate</span><span class="p">(</span>
-        <span class="n">status</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"duplicate_number"</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">"Already imported."</span>
-    <span class="p">):</span>
-        <span class="n">row</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span>
-            <span class="n">number</span><span class="o">=</span><span class="n">payload</span><span class="o">.</span><span class="n">number</span><span class="p">,</span> <span class="n">account_id</span><span class="o">=</span><span class="n">payload</span><span class="o">.</span><span class="n">account_id</span>
-        <span class="p">)</span>
-    <span class="k">return</span> <span class="p">{</span><span class="s2">"number"</span><span class="p">:</span> <span class="n">row</span><span class="o">.</span><span class="n">number</span><span class="p">}</span>
-</code></pre></div>
-<p>Pass either a <code>4XX</code> <code>APIError</code> subclass (<code>with errors.on_duplicate(DuplicateNumber):</code>) or <code>status=</code> (default <code>409</code>), <code>code=</code> and <code>message=</code>. Because the raised <code>APIError</code> never commits, any enclosing <code>atomic=True</code> or <code>db.atomic()</code> transaction rolls back before the error response is sent, and no key values or SQL reach the client.</p>
-<p>When <code>security.redirect_https</code> is enabled, a plain HTTP request receives <code>308</code> with an HTTPS <code>Location</code> before routing or body parsing. The redirect requires an explicit <code>allowed_hosts</code> list and preserves the request method and target. A target that is not a path, such as <code>OPTIONS *</code>, is not redirected. See <a href="../web-security/#browser-security-headers-and-https">browser security settings</a>.</p>
-<p><code>ModelValidationError</code> is raised before an ORM insert or update when a Model field constraint or custom validator refuses a value. In an HTTP request it uses the same <code>422 validation_error</code> response shape as Schema validation, including field paths, codes and messages. The admin displays the field messages in its form. Keep Schema validation at the request boundary; Model checks also cover non-HTTP writes. See <a href="../models/#model-field-constraints-and-validators">Model field constraints and validators</a>.</p>
-<p>Every HTTP request receives a request ID in the configured <code>server.request_id_header</code> header (<code>x-request-id</code> by default). Hinoki generates the ID unless <code>server.trust_request_id=True</code> and the request comes from a configured trusted proxy with a valid inbound ID. Built-in error bodies also include <code>request_id</code>. A <code>GET</code> action may <a href="../web-security/#route-header-opt-out">leave the header out</a> (the ID stays in the body and the log). Use the ID to connect a client report with the server log entry. Unhandled exceptions are logged with the ID and returned as <code>500 internal_error</code> without exposing exception text. The <code>debug</code> setting adds the exception type, message and traceback to that answer for development.</p>
+<h2 id="validation-binding-and-database-errors">Validation, binding and database errors<a class="headerlink" href="#validation-binding-and-database-errors" title="Permanent link">&para;</a></h2>
+<p>Input that fails binding or schema validation, and database constraint failures on handwritten routes, have their own page: <a href="../errors-validation/">validation, binding and database errors</a>.</p>
 <h2 id="check-the-contract">Check the contract<a class="headerlink" href="#check-the-contract" title="Permanent link">&para;</a></h2>
 <p>Use <code>ASGIClient(..., strict_errors=True)</code> in tests to fail if a handler returns an error that it did not declare (an error answered by an <code>app.error_handler</code> counts too). <code>hinoki check</code> can also enforce rules about access, transaction, response and schema declarations; see <a href="../rules/">rules</a>.</p>
 <p>Earlier revisions exported these names from <code>hinoki</code> itself and kept the HTTP errors in <code>hinoki.httperrors</code>; both are gone. Use <code>errors.&lt;Name&gt;</code>; <code>from hinoki import NotFound</code> raises <code>ImportError</code>.</p>
@@ -1285,7 +1054,7 @@
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../crud-mixins/"><small>Previous</small><span>CRUD mixins</span></a>
-        <a class="pager__link pager__link--next" href="../streaming/"><small>Next</small><span>Stream a response</span></a>
+        <a class="pager__link pager__link--next" href="../errors-validation/"><small>Next</small><span>Validation, binding and database errors</span></a>
       </nav>
     </main>
 
@@ -1301,17 +1070,13 @@
             <ul><li><a href="#define-an-error-in-one-call">Define an error in one call</a></li><li><a href="#define-a-table-of-errors">Define a table of errors</a></li><li><a href="#typed-error-details">Typed error details</a></li></ul>
           </li><li><a href="#exceptions-you-cannot-change">Exceptions you cannot change</a></li><li><a href="#customize-the-error-response-shape">Customize the error response shape</a>
             <ul><li><a href="#early-answers">Early answers and middleware</a></li><li><a href="#structured-validation-problems">Structured validation problems</a></li><li><a href="#describe-the-error-body-in-openapi">Describe the error body in OpenAPI</a></li></ul>
-          </li><li><a href="#validation-and-binding-errors">Validation and binding errors</a>
-            <ul><li><a href="#answer-validation-failures-with-your-own-error">Answer validation failures with your own error</a></li><li><a href="#decide-the-answer-from-all-the-problems">Decide the answer from all the problems</a></li><li><a href="#answer-after-your-own-lookup">Answer after your own lookup</a></li><li><a href="#two-phase-validation-structural-binding-first-semantic-constraints-after-lookup">Two-phase validation: structural binding first, semantic constraints after lookup</a></li></ul>
-          </li><li><a href="#database-constraint-errors-on-handwritten-routes">Database constraint errors on handwritten routes</a>
-            <ul><li><a href="#choose-the-duplicate-error-for-one-write">Choose the duplicate error for one write</a></li></ul>
-          </li><li><a href="#check-the-contract">Check the contract</a></li></ul>
+          </li><li><a href="#validation-binding-and-database-errors">Validation, binding and database errors</a></li><li><a href="#check-the-contract">Check the contract</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 10:46:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

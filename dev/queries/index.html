@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,8 +610,8 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>23 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -709,7 +737,7 @@ handlers and a matching sync form for <code>def</code> handlers.</p>
 </tr>
 <tr>
 <td><code>.for_update(*, nowait=False, skip_locked=False)</code></td>
-<td>Lock the returned rows until the transaction ends. See <a href="#lock-rows">Lock rows</a>.</td>
+<td>Lock the returned rows until the transaction ends. See <a href="../queries-writes/#lock-rows">Lock rows</a>.</td>
 </tr>
 <tr>
 <td><code>.order_by(*names)</code></td>
@@ -1192,265 +1220,6 @@ is missing, are therefore kept by <code>exclude</code>:</p>
 <li>A negated condition compiles to <code>(...) IS NOT TRUE</code>, which a plain index range
   does not serve, as with <code>&lt;&gt;</code>.</li>
 </ul>
-<h2 id="lock-rows">Lock rows<a class="headerlink" href="#lock-rows" title="Permanent link">&para;</a></h2>
-<p><code>for_update()</code> locks the rows a query returns until the transaction ends, so a
-read-modify-write cannot lose another writer's change:</p>
-<!-- doctest: skip reason="fragment: db is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
-<span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
-    <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">()</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">invoice</span><span class="o">.</span><span class="n">paid</span><span class="p">:</span>
-        <span class="n">invoice</span><span class="o">.</span><span class="n">paid</span> <span class="o">=</span> <span class="kc">True</span>
-        <span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">asave</span><span class="p">()</span>
-</code></pre></div>
-<p>A query that meets a held row waits for it. <code>skip_locked=True</code> leaves held rows
-out, which suits a queue of workers, and <code>nowait=True</code> raises
-<code>hinoki.db.LockNotAvailable</code> at once; the two cannot be combined. PostgreSQL
-aborts the whole transaction after that error, so take the lock in a nested
-<code>db.atomic()</code> when the transaction should go on:</p>
-<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py (PostgreSQL, MySQL or MariaDB)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">db</span><span class="p">,</span> <span class="n">errors</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.db</span><span class="w"> </span><span class="kn">import</span> <span class="n">LockNotAvailable</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceBusy</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">Conflict</span><span class="p">):</span>
-    <span class="n">code</span> <span class="o">=</span> <span class="s2">"invoice_busy"</span>
-    <span class="n">message</span> <span class="o">=</span> <span class="s2">"The invoice is being changed."</span>
-
-
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">claim_unpaid</span><span class="p">(</span><span class="n">limit</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Invoice</span><span class="p">]:</span>
-    <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
-        <span class="n">query</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"reference"</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
-        <span class="n">claimed</span> <span class="o">=</span> <span class="k">await</span> <span class="n">query</span><span class="o">.</span><span class="n">for_update</span><span class="p">(</span><span class="n">skip_locked</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">invoice</span> <span class="ow">in</span> <span class="n">claimed</span><span class="p">:</span>
-            <span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">aupdate_from</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">claimed</span>
-
-
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">mark_paid</span><span class="p">(</span><span class="n">invoice_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Invoice</span><span class="p">:</span>
-    <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="k">async</span> <span class="k">with</span> <span class="n">db</span><span class="o">.</span><span class="n">atomic</span><span class="p">():</span>  <span class="c1"># savepoint</span>
-                <span class="n">query</span> <span class="o">=</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">invoice_id</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">(</span><span class="n">nowait</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-                <span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">query</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
-        <span class="k">except</span> <span class="n">LockNotAvailable</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">InvoiceBusy</span><span class="p">()</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
-        <span class="k">return</span> <span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">aupdate_from</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</code></pre></div>
-<p><code>LockNotAvailable</code> is a <code>DatabaseError</code>; unhandled, it answers <code>500</code> like any
-other. It also reports a lock wait that ran past a server's lock timeout.</p>
-<table>
-<thead>
-<tr>
-<th>On a locked query</th>
-<th>Behavior</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>await qs</code>, <code>afirst</code>, <code>aget</code>, <code>aexists</code> and their sync forms</td>
-<td>Lock the rows they return. Outside a transaction they raise <code>DatabaseError</code>; building the query needs none.</td>
-</tr>
-<tr>
-<td><code>select_related</code> and filters across a relation</td>
-<td>PostgreSQL locks only the queried model's rows. MySQL and MariaDB raise <code>FieldError</code>: they could not leave the joined rows unlocked.</td>
-</tr>
-<tr>
-<td><code>prefetch_related</code></td>
-<td>The prefetch queries lock nothing. A scoped prefetch or link <code>within=</code> query that uses <code>for_update</code> raises <code>FieldError</code>.</td>
-</tr>
-<tr>
-<td>many-to-many conditions</td>
-<td>Only the outer rows are locked.</td>
-</tr>
-<tr>
-<td><code>acount</code>, <code>apaginate*</code>, <code>aproject</code>, <code>aget_as</code>, <code>aget_or_none_as</code> and cursor pages</td>
-<td><code>FieldError</code>: lock with <code>limit()</code> and read the rows instead.</td>
-</tr>
-<tr>
-<td><code>aupdate</code>, <code>adelete</code>, <code>arestore</code>, <code>ahard_delete</code></td>
-<td>The lock option is ignored; the statement takes its own locks.</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li>SQLite has no row locks. Every Hinoki transaction on SQLite already holds the
-  database write lock from its start, so plain <code>for_update()</code> adds no SQL there
-  and a competing transaction waits at its start, up to the busy timeout.
-  <code>nowait</code> and <code>skip_locked</code> raise <code>FieldError</code>.</li>
-<li>Do not lock in a generated CRUD <code>get_queryset</code>: the list actions count or page
-  that query and fail, and a retrieve outside a transaction fails too.</li>
-<li>An <code>async def</code> handler that uses <code>for_update</code> runs on the Python lane of the
-  native server.</li>
-</ul>
-<h2 id="update-with-f-expressions">Update with <code>F</code> expressions<a class="headerlink" href="#update-with-f-expressions" title="Permanent link">&para;</a></h2>
-<p><code>F("column") + n</code> and <code>F("column") - n</code> make the database compute the new value
-from the stored row, in one statement, so concurrent updates cannot overwrite
-each other. They are values of <code>QuerySet.aupdate</code>, <code>Model.aupdate</code>,
-<code>Model.aupdate_where</code> and their sync forms:</p>
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/stock.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">uuid4</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">F</span><span class="p">,</span> <span class="n">Model</span><span class="p">,</span> <span class="n">pk</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">Product</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
-    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
-    <span class="n">stock</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)]</span> <span class="o">=</span> <span class="mi">0</span>
-    <span class="n">sold</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
-
-
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sell</span><span class="p">(</span><span class="n">product_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">quantity</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Product</span><span class="p">:</span>
-    <span class="k">return</span> <span class="k">await</span> <span class="n">Product</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span>
-        <span class="nb">id</span><span class="o">=</span><span class="n">product_id</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="n">F</span><span class="p">(</span><span class="s2">"stock"</span><span class="p">)</span> <span class="o">-</span> <span class="n">quantity</span><span class="p">,</span> <span class="n">sold</span><span class="o">=</span><span class="n">F</span><span class="p">(</span><span class="s2">"sold"</span><span class="p">)</span> <span class="o">+</span> <span class="n">quantity</span>
-    <span class="p">)</span>
-
-
-<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">restock_empty</span><span class="p">(</span><span class="n">quantity</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-    <span class="k">return</span> <span class="k">await</span> <span class="n">Product</span><span class="o">.</span><span class="n">aupdate_where</span><span class="p">(</span>
-        <span class="p">{</span><span class="s2">"stock"</span><span class="p">:</span> <span class="mi">0</span><span class="p">},</span> <span class="p">{</span><span class="s2">"stock"</span><span class="p">:</span> <span class="n">F</span><span class="p">(</span><span class="s2">"stock"</span><span class="p">)</span> <span class="o">+</span> <span class="n">quantity</span><span class="p">},</span> <span class="n">returning</span><span class="o">=</span><span class="kc">False</span>
-    <span class="p">)</span>
-</code></pre></div>
-<p>Here <code>sell</code> raises <code>ModelValidationError</code> and changes nothing when the stock
-would drop below zero. To update only when enough is left, put that in the
-condition instead (<code>Product.filter(id=pid, stock__gte=n)</code>), which updates no row.</p>
-<ul>
-<li>The column written and the column read must both be <code>int</code>, both <code>float</code> or both
-  <code>Decimal</code>, and neither may be the primary key or an enum; a foreign key cannot
-  be written. A column may read another one only when the same update does not
-  write it.</li>
-<li>An <code>int</code> column takes an <code>int</code> amount, a <code>float</code> column an <code>int</code> or <code>float</code>, a
-  <code>Decimal</code> column a <code>Decimal</code> or <code>int</code> with no more places than its
-  <code>decimal_places</code>. Anything else raises <code>FieldError</code>; other arithmetic on <code>F</code>
-  raises <code>TypeError</code>.</li>
-<li><code>Decimal</code> arithmetic is refused on SQLite, which stores a <code>Decimal</code> as text.</li>
-<li>An instance never holds an expression: <code>asave</code>, <code>acreate</code>, <code>abulk_create</code> and
-  <code>abulk_update</code> raise <code>FieldError</code>.</li>
-<li><code>NULL</code> plus or minus anything stays <code>NULL</code>.</li>
-<li>Integer or numeric overflow raises <code>DatabaseError</code> with <code>sqlstate == "22003"</code>
-  and writes nothing. MySQL and MariaDB report it in strict mode, their default;
-  other modes are not supported.</li>
-<li>When the written column declares field checks, they run on the new rows inside
-  the write's transaction; a failure raises <code>ModelValidationError</code> and rolls the
-  update back. SQLite integer columns are read back the same way to catch
-  overflow. Such an update reads every changed row even with <code>returning=False</code>,
-  and its count is then the matched rows on every database.</li>
-<li>That check needs a savepoint. Inside a transaction owned by another task (for
-  example <code>asyncio.gather</code> or <code>create_task</code> within <code>db.atomic()</code>, or your own
-  <code>run_sync</code> call from a sync handler) the update raises <code>DatabaseError</code> before
-  writing: run it in the owning task, or use the sync <code>update</code> and
-  <code>update_where</code> methods. A <code>def</code> model hook of a write made from another task
-  is refused the same way, sync methods included.</li>
-<li>As for any queryset update, no model hooks run and no events are emitted;
-  <code>@db.timestamps()</code> stamps the row and a tracked status column written with <code>F</code>
-  stamps its <code>changed_at</code>, even when the amount is zero.</li>
-</ul>
-<h2 id="create-and-update">Create and update<a class="headerlink" href="#create-and-update" title="Permanent link">&para;</a></h2>
-<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
-<span class="n">invoice</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">InvoiceIn</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"INV-8"</span><span class="p">),</span> <span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
-<span class="n">invoice</span><span class="o">.</span><span class="n">paid</span> <span class="o">=</span> <span class="kc">True</span>
-<span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">asave</span><span class="p">()</span>  <span class="c1"># updates the changed columns</span>
-<span class="k">await</span> <span class="n">invoice</span><span class="o">.</span><span class="n">aupdate_from</span><span class="p">(</span><span class="n">InvoicePatch</span><span class="p">(</span><span class="n">paid</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
-<span class="n">changed</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">aupdate_where</span><span class="p">({</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">invoice</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="s2">"paid"</span><span class="p">:</span> <span class="kc">False</span><span class="p">},</span> <span class="p">{</span><span class="s2">"paid"</span><span class="p">:</span> <span class="kc">True</span><span class="p">})</span>
-</code></pre></div>
-<ul>
-<li>Keywords set by the server win over values from a <code>Schema</code>; a <code>Schema</code> never
-  carries the primary key.</li>
-<li><code>asave()</code> writes changed columns and refuses a primary-key change.</li>
-<li><code>aupdate_where(conditions, values)</code> puts ownership and state checks in the
-  SQL condition: use it for conditional writes instead of read-then-write.</li>
-<li><code>QuerySet.aupdate(values)</code> and <code>adelete()</code> act on every matching row, ignore
-  ordering and refuse a query with <code>limit</code> or <code>offset</code>; select the keys first
-  and filter on <code>id__in=[...]</code>.</li>
-</ul>
-<p>On a model decorated with <code>@db.soft_delete()</code>, <code>adelete()</code> / <code>delete()</code> sets the
-delete timestamp with a scoped <code>UPDATE</code>; use <code>arestore()</code> / <code>restore()</code> to clear
-it, and <code>ahard_delete()</code> / <code>hard_delete()</code> for a physical <code>DELETE</code>. Model
-queries are live-only by default; <code>Model.with_deleted()</code> and
-<code>Model.only_deleted()</code> are explicit class-level scopes. Relations use the live
-scope too: reverse relations, many-to-many links, and forward
-<code>select_related</code>/<code>prefetch_related</code>, where a referenced soft-deleted row reads
-as <code>None</code>. A filter across a relation (<code>parent__name=...</code>) joins live rows
-only.</p>
-<p>For <code>@db.track_status()</code>, instance saves bump <code>changed_at</code> only when the value
-actually changes. Bulk <code>QuerySet.aupdate()</code> cannot compare stored values and
-bumps the timestamp whenever the tracked field appears in <code>values</code>, including
-when it equals the stored value.</p>
-<h2 id="writing-many-rows-at-once">Writing many rows at once<a class="headerlink" href="#writing-many-rows-at-once" title="Permanent link">&para;</a></h2>
-<p><code>abulk_create</code>, <code>abulk_update</code> and <code>abulk_delete</code> (sync <code>bulk_*</code>) each run in
-one transaction, or a savepoint inside an open one:</p>
-<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
-<span class="n">rows</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">abulk_create</span><span class="p">(</span>
-    <span class="p">[</span>
-        <span class="p">{</span><span class="s2">"reference"</span><span class="p">:</span> <span class="s2">"A-1"</span><span class="p">,</span> <span class="s2">"customer_id"</span><span class="p">:</span> <span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">},</span>
-        <span class="p">{</span><span class="s2">"reference"</span><span class="p">:</span> <span class="s2">"A-2"</span><span class="p">,</span> <span class="s2">"customer_id"</span><span class="p">:</span> <span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">},</span>
-    <span class="p">]</span>
-<span class="p">)</span>
-<span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">paid</span> <span class="o">=</span> <span class="kc">True</span>
-<span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">abulk_update</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>  <span class="c1"># saves changed rows only</span>
-<span class="n">deleted</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">abulk_delete</span><span class="p">([</span><span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">rows</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">id</span><span class="p">])</span>  <span class="c1"># instances or keys</span>
-</code></pre></div>
-<ul>
-<li><code>abulk_create</code> takes <code>Schema</code> objects or dicts, each carrying every required
-  value, and returns the rows in order; defaults, factories, validation and
-  hooks apply as for <code>acreate</code>. It takes no server keywords: put them in each
-  item.</li>
-<li><code>abulk_update</code> refuses an unsaved instance and returns every instance it
-  was given, unchanged ones included; <code>abulk_delete</code> returns how many
-  rows existed, deletes in chunks of at most 10 000 keys and runs no hooks.</li>
-<li>One statement per row (per chunk for deletes): these give atomicity, not a
-  batching speed-up.</li>
-</ul>
-<h2 id="writes-that-do-not-read-the-row-back">Writes that do not read the row back<a class="headerlink" href="#writes-that-do-not-read-the-row-back" title="Permanent link">&para;</a></h2>
-<p>By default a write returns the stored row (<code>RETURNING</code> on PostgreSQL and SQLite,
-a follow-up <code>SELECT</code> in the same transaction on MySQL and MariaDB).
-<code>returning=False</code> skips that:</p>
-<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># inside an async operation</span>
-<span class="n">draft</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="n">reference</span><span class="o">=</span><span class="s2">"D-1"</span><span class="p">,</span> <span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">returning</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">draft</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">paid</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">returning</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">customer_id</span><span class="o">=</span><span class="n">customer</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span>
-    <span class="p">{</span><span class="s2">"paid"</span><span class="p">:</span> <span class="kc">False</span><span class="p">},</span> <span class="n">returning</span><span class="o">=</span><span class="kc">False</span>
-<span class="p">)</span>
-</code></pre></div>
-<table>
-<thead>
-<tr>
-<th>Method</th>
-<th>Default</th>
-<th><code>returning=False</code></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>acreate</code>, <code>insert</code></td>
-<td>the stored row</td>
-<td>the same instance, holding the sent values</td>
-</tr>
-<tr>
-<td><code>aupdate</code></td>
-<td>the stored row; <code>NotFound</code> when nothing matches</td>
-<td><code>int</code> row count; <code>0</code>, no <code>NotFound</code></td>
-</tr>
-<tr>
-<td><code>aupdate_where</code>, <code>QuerySet.aupdate</code></td>
-<td><code>list</code> of stored rows</td>
-<td><code>int</code> row count</td>
-</tr>
-</tbody>
-</table>
-<p>Nothing is re-read: database-side changes (timestamp precision, numeric scale,
-JSON normalization, triggers) are not reflected; read with <code>aget</code> when you need
-them. <code>@db.timestamps()</code> and validation still run. PostgreSQL and SQLite count
-matched rows; MySQL and MariaDB count rows whose values changed. A model cannot
-declare a field named <code>returning</code>.</p>
 <h2 id="boolean-filters-with-q">Boolean filters with <code>Q</code><a class="headerlink" href="#boolean-filters-with-q" title="Permanent link">&para;</a></h2>
 <p>Combine conditions with <code>&amp;</code> (AND), <code>|</code> (OR) and <code>~</code> (NOT) using <code>Q</code> from
 <code>hinoki.orm</code>:</p>
@@ -1463,165 +1232,8 @@ declare a field named <code>returning</code>.</p>
 <p>Negation compiles to <code>(...) IS NOT TRUE</code>, matching <code>NULL</code> rows as well. Forward
 foreign-key lookups (<code>author__name</code>) work inside <code>Q</code>; many-to-many lookups are
 refused so outer rows never multiply. Nesting is bounded to 16 levels.</p>
-<h2 id="upserts-aupsert-abulk_upsert">Upserts (<code>aupsert</code>, <code>abulk_upsert</code>)<a class="headerlink" href="#upserts-aupsert-abulk_upsert" title="Permanent link">&para;</a></h2>
-<p><code>Model.aupsert(...)</code> (and sync <code>upsert(...)</code>) inserts a row or updates it on
-conflict:</p>
-<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="n">item</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">aupsert</span><span class="p">(</span>
-    <span class="n">conflict_target</span><span class="o">=</span><span class="s2">"sku"</span><span class="p">,</span>
-    <span class="n">sku</span><span class="o">=</span><span class="s2">"SKU-1"</span><span class="p">,</span>
-    <span class="n">category</span><span class="o">=</span><span class="s2">"books"</span><span class="p">,</span>
-    <span class="n">qty</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
-<span class="p">)</span>
-</code></pre></div>
-<p>PostgreSQL and SQLite compile to <code>ON CONFLICT (...) DO UPDATE</code> (or <code>DO NOTHING</code>
-with <code>update_fields=()</code>), while MySQL and MariaDB compile to
-<code>ON DUPLICATE KEY UPDATE</code> (or <code>INSERT IGNORE</code>). <code>abulk_upsert</code> / <code>bulk_upsert</code>
-write validated rows in bounded batches inside a single transaction.</p>
-<h2 id="typed-aggregations-and-group_by">Typed aggregations and <code>group_by</code><a class="headerlink" href="#typed-aggregations-and-group_by" title="Permanent link">&para;</a></h2>
-<p><code>QuerySet</code> provides <code>asum</code>, <code>aavg</code>, <code>amin</code>, <code>amax</code>, <code>aaggregate</code> and
-<code>group_by(...)</code> (with sync twins <code>sum</code>, <code>avg</code>, <code>min</code>, <code>max</code>, <code>aggregate</code>):</p>
-<!-- doctest: skip reason="fragment: Item is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span><span class="p">,</span> <span class="n">Max</span><span class="p">,</span> <span class="n">Sum</span>
-
-<span class="n">total</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">all</span><span class="p">()</span><span class="o">.</span><span class="n">asum</span><span class="p">(</span><span class="s2">"qty"</span><span class="p">)</span>
-<span class="n">by_category</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="k">await</span> <span class="n">Item</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
-    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="s2">"category"</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"-total_qty"</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="n">Count</span><span class="p">(),</span> <span class="n">total_qty</span><span class="o">=</span><span class="n">Sum</span><span class="p">(</span><span class="s2">"qty"</span><span class="p">),</span> <span class="n">max_price</span><span class="o">=</span><span class="n">Max</span><span class="p">(</span><span class="s2">"price"</span><span class="p">))</span>
-<span class="p">)</span>
-</code></pre></div>
-<p>Results are coerced to typed Python values (<code>int</code>, <code>float</code>, <code>Decimal</code>,
-<code>datetime</code>, <code>None</code>) rather than partial <code>Model</code> instances. Soft-delete scopes
-still apply.</p>
-<h3 id="distinct-values-days-hours-and-related-columns">Distinct values, days, hours and related columns<a class="headerlink" href="#distinct-values-days-hours-and-related-columns" title="Permanent link">&para;</a></h3>
-<p><code>Count(column, distinct=True)</code> counts each different value once. A <code>group_by</code>
-key can also be a column across one forward relation, <code>TruncDay(column, tz=None)</code>,
-or <code>TruncHour(column, tz=None)</code> on a <code>datetime</code> column:</p>
-<!-- doctest: skip reason="fragment: Rating is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">zoneinfo</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZoneInfo</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span><span class="p">,</span> <span class="n">TruncDay</span><span class="p">,</span> <span class="n">TruncHour</span>
-
-<span class="n">by_plan</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="k">await</span> <span class="n">Rating</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
-    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="s2">"user__plan"</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">voters</span><span class="o">=</span><span class="n">Count</span><span class="p">(</span><span class="s2">"user_id"</span><span class="p">,</span> <span class="n">distinct</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
-<span class="p">)</span>
-<span class="c1"># [{"user__plan": "free", "voters": 12}, {"user__plan": "pro", "voters": 4}]</span>
-
-<span class="n">per_day</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
-    <span class="n">Rating</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
-    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">TruncDay</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">))</span>
-    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at__day"</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span>
-<span class="p">)</span>
-<span class="c1"># [{"created_at__day": date(2026, 3, 1), "count": 3}, ...]</span>
-
-<span class="n">rome</span> <span class="o">=</span> <span class="n">ZoneInfo</span><span class="p">(</span><span class="s2">"Europe/Rome"</span><span class="p">)</span>
-<span class="n">per_hour</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
-    <span class="n">Rating</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
-    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">TruncHour</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">,</span> <span class="n">tz</span><span class="o">=</span><span class="n">rome</span><span class="p">))</span>
-    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at__hour"</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span>
-<span class="p">)</span>
-<span class="c1"># [{"created_at__hour": datetime(2026, 6, 2, 1, tzinfo=rome), "count": 1}, ...]</span>
-</code></pre></div>
-<ul>
-<li><code>TruncDay</code> returns a <code>date</code> under <code>&lt;column&gt;__day</code>; <code>TruncHour</code> returns an
-  aware <code>datetime</code> under <code>&lt;column&gt;__hour</code>. Only buckets that have rows appear.
-  <a href="#group-by-local-day-or-hour">Group by local day or hour</a> covers <code>tz</code>.</li>
-<li>A related key keeps the rows that have no related row, grouped under <code>None</code>.
-  A soft-deleted related row counts as absent. Reverse and many-to-many
-  relations, and paths through two relations, raise <code>FieldError</code>.</li>
-<li>Where <code>None</code> sorts in <code>order_by</code> depends on the database: PostgreSQL puts it
-  last in ascending order, SQLite, MySQL and MariaDB put it first.</li>
-<li>Without an alias, a distinct count is named <code>&lt;column&gt;__count_distinct</code>. Only
-  <code>Count</code> takes <code>distinct</code>, and SQLite refuses it on a <code>Decimal</code> column, which
-  it stores as text.</li>
-<li>An aggregate cannot be named like a key, and a key's result name is limited
-  to 63 characters. Both raise <code>FieldError</code>.</li>
-</ul>
-<h3 id="group-by-local-day-or-hour">Group by local day or hour<a class="headerlink" href="#group-by-local-day-or-hour" title="Permanent link">&para;</a></h3>
-<p><code>TruncDay(column, tz=...)</code> and <code>TruncHour(column, tz=...)</code> group a <code>datetime</code>
-column by the calendar day or the hour in a named IANA zone. Pass a
-<code>ZoneInfo</code> from the standard library:</p>
-<!-- doctest: skip reason="needs PostgreSQL, run by tests/docsgroupbylocaltest.py" -->
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">zoneinfo</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZoneInfo</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span><span class="p">,</span> <span class="n">Model</span><span class="p">,</span> <span class="n">TruncDay</span><span class="p">,</span> <span class="n">TruncHour</span><span class="p">,</span> <span class="n">uuid_pk</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">Order</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="s2">"orders"</span><span class="p">):</span>
-    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">uuid_pk</span><span class="p">()</span>
-    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
-
-
-<span class="n">rome</span> <span class="o">=</span> <span class="n">ZoneInfo</span><span class="p">(</span><span class="s2">"Europe/Rome"</span><span class="p">)</span>
-
-<span class="c1"># inside an async operation or handler</span>
-<span class="n">per_day</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
-    <span class="n">Order</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
-    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">TruncDay</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">,</span> <span class="n">tz</span><span class="o">=</span><span class="n">rome</span><span class="p">))</span>
-    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at__day"</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span>
-<span class="p">)</span>
-<span class="c1"># [{"created_at__day": date(2026, 3, 29), "count": 3}, ...]</span>
-
-<span class="n">per_hour</span> <span class="o">=</span> <span class="k">await</span> <span class="p">(</span>
-    <span class="n">Order</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
-    <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">TruncHour</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">,</span> <span class="n">tz</span><span class="o">=</span><span class="n">rome</span><span class="p">))</span>
-    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="s2">"created_at__hour"</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">aaggregate</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span>
-<span class="p">)</span>
-<span class="c1"># [{"created_at__hour": datetime(2026, 3, 29, 0, tzinfo=rome), "count": 1}, ...]</span>
-</code></pre></div>
-<p>The bucket values are wall-clock values in that zone:</p>
-<ul>
-<li><code>TruncDay</code> gives a <code>date</code>: the local calendar day.</li>
-<li><code>TruncHour</code> gives an aware <code>datetime</code> whose <code>tzinfo</code> is the zone and whose
-  <code>fold</code> is <code>0</code>: the local hour.</li>
-<li>On a spring-forward day (2026-03-29 in Rome) the day is one bucket of
-  23 hours, and the skipped 02:00 hour has no bucket: a row at 01:30 UTC is
-  counted under 03:00.</li>
-<li>On an autumn-fallback day (2026-10-25 in Rome) the day is one bucket of 25
-  hours. The repeated 02:00 hour is one bucket that counts the rows of both
-  occurrences, with <code>fold=0</code>.</li>
-</ul>
-<p>The zone is set per key, and the backend decides what it accepts:</p>
-<table>
-<thead>
-<tr>
-<th>Backend</th>
-<th><code>tz=None</code> or <code>ZoneInfo("UTC")</code></th>
-<th>Any other <code>ZoneInfo</code></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>PostgreSQL</td>
-<td>UTC</td>
-<td>Buckets in that zone, computed by PostgreSQL</td>
-</tr>
-<tr>
-<td>SQLite, MySQL, MariaDB</td>
-<td>UTC</td>
-<td><code>FieldError</code> before the query runs</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li><code>tz=None</code> means UTC. It does not fall back to <code>settings.timezone</code>.</li>
-<li><code>tz</code> must be <code>None</code> or a named <code>ZoneInfo</code>, such as <code>ZoneInfo("Europe/Rome")</code>
-  or <code>ZoneInfo("UTC")</code>. A <code>datetime.timezone</code> (including <code>datetime.UTC</code>), a zone
-  name string or a <code>ZoneInfo</code> loaded from a file without a name raises
-  <code>FieldError</code> when the key is created.</li>
-<li>The column must be a <code>datetime</code>. Timestamps are stored in UTC, so the buckets
-  are computed from the stored UTC instant.</li>
-</ul>
+<h2 id="writes-and-aggregations">Writes and aggregations<a class="headerlink" href="#writes-and-aggregations" title="Permanent link">&para;</a></h2>
+<p>Locks, <code>F</code> expressions, creates, updates, bulk writes and upserts are on <a href="../queries-writes/">Write rows</a>. <code>group_by</code> and typed aggregates are on <a href="../queries-aggregations/">Aggregations and group by</a>.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../relations/">Relations</a>: <code>select_related</code> and <code>prefetch_related</code></li>
@@ -1641,7 +1253,7 @@ column by the calendar day or the hour in a named IANA zone. Pass a
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../relations/"><small>Previous</small><span>Relations</span></a>
-        <a class="pager__link pager__link--next" href="../model-hooks/"><small>Next</small><span>Lifecycle hooks</span></a>
+        <a class="pager__link pager__link--next" href="../queries-writes/"><small>Next</small><span>Write rows</span></a>
       </nav>
     </main>
 
@@ -1657,15 +1269,13 @@ column by the calendar day or the hour in a named IANA zone. Pass a
             <ul><li><a href="#starting-a-query-on-model">Starting a query on Model</a></li><li><a href="#chainable-queryset-methods">Chainable QuerySet methods</a></li><li><a href="#evaluating-a-queryset-reads">Evaluating a QuerySet (reads)</a></li><li><a href="#write-and-soft-delete-methods">Write and soft-delete methods</a></li></ul>
           </li><li><a href="#filter-operators">Filter operators</a>
             <ul><li><a href="#filtering-across-relations">Filtering across relations</a></li><li><a href="#client-query-filters-filterset">Client query filters (FilterSet)</a></li></ul>
-          </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#exclude-rows">Exclude rows</a></li><li><a href="#lock-rows">Lock rows</a></li><li><a href="#update-with-f-expressions">Update with F expressions</a></li><li><a href="#create-and-update">Create and update</a></li><li><a href="#writing-many-rows-at-once">Writing many rows at once</a></li><li><a href="#writes-that-do-not-read-the-row-back">Writes that do not read the row back</a></li><li><a href="#boolean-filters-with-q">Boolean filters with Q</a></li><li><a href="#upserts-aupsert-abulk_upsert">Upserts (aupsert, abulk_upsert)</a></li><li><a href="#typed-aggregations-and-group_by">Typed aggregations and group_by</a>
-            <ul><li><a href="#distinct-values-days-hours-and-related-columns">Distinct values, days, hours and related columns</a></li><li><a href="#group-by-local-day-or-hour">Group by local day or hour</a></li></ul>
-          </li><li><a href="#see-also">See also</a></li></ul>
+          </li><li><a href="#reusable-queries">Reusable queries</a></li><li><a href="#exclude-rows">Exclude rows</a></li><li><a href="#boolean-filters-with-q">Boolean filters with Q</a></li><li><a href="#writes-and-aggregations">Writes and aggregations</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

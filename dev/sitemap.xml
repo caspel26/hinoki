@@ -21,6 +21,10 @@
          <lastmod>2026-12-16</lastmod>
     </url>
     <url>
+         <loc>https://hinoki.caspel.dev/dev/authentication-jwt/</loc>
+         <lastmod>2026-12-16</lastmod>
+    </url>
+    <url>
          <loc>https://hinoki.caspel.dev/dev/authentication/</loc>
          <lastmod>2026-12-16</lastmod>
     </url>
@@ -30,6 +34,10 @@
     </url>
     <url>
          <loc>https://hinoki.caspel.dev/dev/best-practices/</loc>
+         <lastmod>2026-12-16</lastmod>
+    </url>
+    <url>
+         <loc>https://hinoki.caspel.dev/dev/cache-records/</loc>
          <lastmod>2026-12-16</lastmod>
     </url>
     <url>
@@ -65,7 +73,15 @@
          <lastmod>2026-12-16</lastmod>
     </url>
     <url>
+         <loc>https://hinoki.caspel.dev/dev/crud-errors/</loc>
+         <lastmod>2026-12-16</lastmod>
+    </url>
+    <url>
          <loc>https://hinoki.caspel.dev/dev/crud-mixins/</loc>
+         <lastmod>2026-12-16</lastmod>
+    </url>
+    <url>
+         <loc>https://hinoki.caspel.dev/dev/crud-scope/</loc>
          <lastmod>2026-12-16</lastmod>
     </url>
     <url>
@@ -106,6 +122,10 @@
     </url>
     <url>
          <loc>https://hinoki.caspel.dev/dev/endpoints/</loc>
+         <lastmod>2026-12-16</lastmod>
+    </url>
+    <url>
+         <loc>https://hinoki.caspel.dev/dev/errors-validation/</loc>
          <lastmod>2026-12-16</lastmod>
     </url>
     <url>
@@ -222,6 +242,14 @@
     </url>
     <url>
          <loc>https://hinoki.caspel.dev/dev/porting-profiles/</loc>
+         <lastmod>2026-12-16</lastmod>
+    </url>
+    <url>
+         <loc>https://hinoki.caspel.dev/dev/queries-aggregations/</loc>
+         <lastmod>2026-12-16</lastmod>
+    </url>
+    <url>
+         <loc>https://hinoki.caspel.dev/dev/queries-writes/</loc>
          <lastmod>2026-12-16</lastmod>
     </url>
     <url>

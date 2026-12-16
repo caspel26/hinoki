@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,7 +610,7 @@
           <h1 id="run-writes-in-transactions">Run writes in transactions<a class="headerlink" href="#run-writes-in-transactions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></span>
             <span>10 min read</span>
           </p>
           
@@ -726,8 +754,8 @@ it ends, and <code>F</code> expressions update a column without reading it first
 </code></pre></div>
 <p>PostgreSQL aborts the transaction when <code>for_update(nowait=True)</code> cannot take a
 lock, as after any failed statement: take it in a nested <code>db.atomic()</code> to carry
-on. See <a href="../queries/#lock-rows">lock rows</a> and
-<a href="../queries/#update-with-f-expressions"><code>F</code> expressions</a>.</p>
+on. See <a href="../queries-writes/#lock-rows">lock rows</a> and
+<a href="../queries-writes/#update-with-f-expressions"><code>F</code> expressions</a>.</p>
 <h2 id="keep-writes-and-still-answer-an-error">Keep writes and still answer an error<a class="headerlink" href="#keep-writes-and-still-answer-an-error" title="Permanent link">&para;</a></h2>
 <p>A raised <code>APIError</code> rolls the transaction back. When some writes must survive the error, such as deleting an expired session and then answering <code>401</code>, raise the error with <code>commit=True</code>. The transaction commits, the <code>after_commit</code> callbacks run, and the error is answered as usual (and sent to <code>error_formatter</code>):</p>
 <!-- doctest: skip reason="fragment: VerifyIn is defined outside this block" -->
@@ -828,7 +856,7 @@ on. See <a href="../queries/#lock-rows">lock rows</a> and
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/transactions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

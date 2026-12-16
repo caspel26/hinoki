@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,8 +610,8 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></span>
-            <span>36 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></span>
+            <span>21 min read</span>
           </p>
           
         </header>
@@ -887,7 +915,7 @@ A custom <code>to_schema</code> hook may supply fields that are not model column
     <span class="k">def</span><span class="w"> </span><span class="nf">get_queryset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">StaffUser</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Invoice</span><span class="p">]:</span>
         <span class="k">return</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">account_id</span><span class="o">=</span><span class="n">caller</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">account_id</span><span class="p">)</span>
 </code></pre></div>
-<p>Apply visibility filters (such as <code>archived=False</code>) in <code>get_queryset</code> or <code>filter_queryset</code>, and enforce mandatory tenant or account boundaries with <a href="#mandatory-row-scope"><code>RowScope</code></a> via <code>scope=</code>; <code>owner=</code> is an independent write safeguard, not read authorization. Relations are never loaded implicitly: load them in <code>to_schema</code>, and in <code>written_queryset</code> for the answer to a write, independently of filters that might hide the changed row from later list requests. Writes are constrained by the mandatory <code>scope=</code>, the query of <code>get_queryset</code>, the primary key and the owner column inside the mutation statement. <code>change</code> and <code>remove</code> must write through that <code>scoped_queryset</code> (call <code>super()</code> to keep the default mutation).</p>
+<p>Apply visibility filters (such as <code>archived=False</code>) in <code>get_queryset</code> or <code>filter_queryset</code>, and enforce mandatory tenant or account boundaries with <a href="../crud-scope/#mandatory-row-scope"><code>RowScope</code></a> via <code>scope=</code>; <code>owner=</code> is an independent write safeguard, not read authorization. Relations are never loaded implicitly: load them in <code>to_schema</code>, and in <code>written_queryset</code> for the answer to a write, independently of filters that might hide the changed row from later list requests. Writes are constrained by the mandatory <code>scope=</code>, the query of <code>get_queryset</code>, the primary key and the owner column inside the mutation statement. <code>change</code> and <code>remove</code> must write through that <code>scoped_queryset</code> (call <code>super()</code> to keep the default mutation).</p>
 <p>With <code>owner=</code> and generated reads, Hinoki issues a <code>UserWarning</code> when neither <code>scope=</code> nor a <code>get_queryset</code> override bounds the reads. The warning is attributed to the resource declaration. Set <code>scope=</code>, override <code>get_queryset</code>, or omit the read actions. For intentionally public reads, a standard-library warning filter matching <code>&lt;Model&gt;: owner=&lt;column&gt; constrains writes only</code> preserves native-lane eligibility.</p>
 <h3 id="share-helpers-through-a-base-class">Share helpers through a base class<a class="headerlink" href="#share-helpers-through-a-base-class" title="Permanent link">&para;</a></h3>
 <p>The decorated class may derive from <code>API</code> subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order. A base may supply a hook (a <code>get_queryset</code> that builds the owner-scoped query, say), and the decorated class overrides it by declaring it. Two unrelated bases that declare the same hook are a <code>RegistrationError</code> naming both, because the method resolution order would pick one silently: declare the hook on the decorated class and call <code>super()</code> or the base you want. <a href="#inspect-the-generated-routes"><code>hinoki doctor --action</code></a> names the class that supplied each hook. A base that is itself a <code>crud(...)</code> resource, or that declares <code>list</code>, <code>retrieve</code>, <code>create</code>, <code>update</code> or <code>delete</code> while <code>crud(...)</code> generates it, raises <code>RegistrationError</code>. Routes of the base are mounted under the CRUD path.</p>
@@ -951,194 +979,9 @@ boundary; an <code>APIError</code> it raises rolls the transaction back.</p>
 <code>owner_column</code> takes a forward relation path (<code>owner_column = "team__tenant_id"</code>),
 so reads and deletes go through the parent, and a create or update whose parent is
 outside the scope answers <code>422 unknown_reference</code> and writes nothing (see
-<a href="#scoping-through-forward-relations">scoping through forward relations</a>).</p>
-<h2 id="mandatory-row-scope">Mandatory row scope<a class="headerlink" href="#mandatory-row-scope" title="Permanent link">&para;</a></h2>
-<p>Use <code>RowScope</code> (<code>from hinoki.resources import RowScope</code>) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:</p>
-<ul>
-<li><code>RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))</code>: reads an attribute from <code>Caller.user</code> (or calls a function <code>key(user)</code>).</li>
-<li><code>RowScope.by_claim(Invoice, "tenant_id", "tenant_id")</code>: reads a verified JWT claim from <code>Caller.claims</code> (compatible with <a href="../authentication/#claims-only-tokens-on-the-native-lane"><code>ClaimsJWTAuth</code></a>).</li>
-<li><code>RowScope.by_caller(Invoice, "account_id")</code>: matches a text column against <code>Caller.id</code>.</li>
-</ul>
-<!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">crud</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">RowScope</span><span class="p">,</span> <span class="n">from_user</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuerySet</span>
-
-<span class="n">invoice_scope</span> <span class="o">=</span> <span class="n">RowScope</span><span class="o">.</span><span class="n">by</span><span class="p">(</span><span class="n">Invoice</span><span class="p">,</span> <span class="s2">"tenant_id"</span><span class="p">,</span> <span class="n">from_user</span><span class="p">(</span><span class="s2">"tenant_id"</span><span class="p">))</span>
-<span class="n">tag_scope</span> <span class="o">=</span> <span class="n">RowScope</span><span class="o">.</span><span class="n">by</span><span class="p">(</span><span class="n">Tag</span><span class="p">,</span> <span class="s2">"tenant_id"</span><span class="p">,</span> <span class="n">from_user</span><span class="p">(</span><span class="s2">"tenant_id"</span><span class="p">))</span>
-
-
-<span class="nd">@crud</span><span class="p">(</span>
-    <span class="n">Invoice</span><span class="p">,</span>
-    <span class="n">path</span><span class="o">=</span><span class="s2">"/invoices"</span><span class="p">,</span>
-    <span class="n">read</span><span class="o">=</span><span class="n">InvoiceOut</span><span class="p">,</span>
-    <span class="n">create</span><span class="o">=</span><span class="n">InvoiceIn</span><span class="p">,</span>
-    <span class="n">update</span><span class="o">=</span><span class="n">InvoicePatch</span><span class="p">,</span>
-    <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="n">access</span><span class="o">=</span><span class="n">billing_staff</span><span class="p">,</span>
-    <span class="n">owner</span><span class="o">=</span><span class="s2">"owner_id"</span><span class="p">,</span>
-    <span class="n">scope</span><span class="o">=</span><span class="n">invoice_scope</span><span class="p">,</span>
-    <span class="n">links</span><span class="o">=</span><span class="p">{</span><span class="s2">"tags"</span><span class="p">:</span> <span class="n">tag_scope</span><span class="p">},</span>
-<span class="p">)</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">Invoices</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_queryset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">StaffUser</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Invoice</span><span class="p">]:</span>
-        <span class="c1"># Presentation filter only; scope= still enforces the tenant boundary.</span>
-        <span class="k">return</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">archived</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</code></pre></div>
-<p>Passing <code>scope=</code> to <code>crud(...)</code> guarantees:</p>
-<ul>
-<li>Every active generated action requires an <code>Access</code> policy; <code>create</code> assigns <code>scope.column</code> on the server, and <code>create=</code>/<code>update=</code> schemas, <code>assign=</code> and <code>owner=</code> cannot write it.</li>
-<li>A missing, empty or type-incompatible scope value stops the request with <code>403 Forbidden</code> before any database query runs.</li>
-<li>Hinoki validates that <code>get_queryset</code>, <code>filter_queryset</code> and <code>written_queryset</code> return a <code>QuerySet</code> of the CRUD model, then re-applies <code>scope=</code> with <code>AND</code> after each hook and in post-write reloads. A hook that replaces the query with <code>Invoice.all()</code> can still adjust presentation filters inside the tenant, never across tenants.</li>
-<li>Reuse <code>invoice_scope.apply(query, caller)</code>, <code>invoice_scope.for_caller(caller)</code> and <code>invoice_scope.value_for(caller)</code> in handwritten actions and domain operations. Write hooks (<code>change</code>, <code>remove</code>) must mutate the <code>scoped_queryset</code> provided by the framework rather than an unscoped query.</li>
-</ul>
-<p>Hooks run inside the transaction and before the commit, so do not send mail or publish external events from them. They are trusted application code: do not bypass the scoped query with an unscoped write or raw SQL. Hinoki checks the persisted item after create and update for model identity and server-assigned fields, but cannot sandbox arbitrary side effects.</p>
-<p>With a <a href="../user-resolution/">user resolver</a> on the policy (<code>Access(auth=tokens, user=lookup_user(Account, "subject"))</code>), <code>RowScope.by(...)</code>, <code>owner=</code> and <code>assign=</code> also work on a <code>ClaimsJWTAuth</code> policy, and a hook annotated <code>Caller[Account]</code> registers. A caller without a user answers <code>403 unknown_user</code> before any query and before path, query or body binding (<code>422</code>); see <a href="../user-resolution/#what-happens-in-order">what happens, in order</a> if you need <code>422</code> before <code>403</code>.</p>
-<h3 id="rows-owned-by-the-caller">Rows owned by the caller<a class="headerlink" href="#rows-owned-by-the-caller" title="Permanent link">&para;</a></h3>
-<p>For a resource whose rows belong to the calling principal (notes, drafts, saved searches), <code>owned_by(Model, column)</code> names the row scope that limits every generated action to the caller's rows. It returns a plain <code>RowScope</code>, so it adds no enforcement of its own and keeps every guarantee above.</p>
-<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/notes/routes.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">crud</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">owned_by</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">member</span>  <span class="c1"># Access(auth=tokens, ...) with a ClaimsJWTAuth</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Note</span><span class="p">,</span> <span class="n">Tag</span>  <span class="c1"># Note.owner_id and Tag.owner_id are text columns</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoteIn</span><span class="p">,</span> <span class="n">NoteOut</span><span class="p">,</span> <span class="n">NotePatch</span>
-
-<span class="n">note_owner</span> <span class="o">=</span> <span class="n">owned_by</span><span class="p">(</span><span class="n">Note</span><span class="p">,</span> <span class="s2">"owner_id"</span><span class="p">)</span>
-
-
-<span class="nd">@crud</span><span class="p">(</span>
-    <span class="n">Note</span><span class="p">,</span>
-    <span class="n">path</span><span class="o">=</span><span class="s2">"/notes"</span><span class="p">,</span>
-    <span class="n">read</span><span class="o">=</span><span class="n">NoteOut</span><span class="p">,</span>
-    <span class="n">create</span><span class="o">=</span><span class="n">NoteIn</span><span class="p">,</span>  <span class="c1"># must not declare owner_id</span>
-    <span class="n">update</span><span class="o">=</span><span class="n">NotePatch</span><span class="p">,</span>  <span class="c1"># must not declare owner_id</span>
-    <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="n">access</span><span class="o">=</span><span class="n">member</span><span class="p">,</span>
-    <span class="n">scope</span><span class="o">=</span><span class="n">note_owner</span><span class="p">,</span>
-    <span class="n">links</span><span class="o">=</span><span class="p">{</span><span class="s2">"tags"</span><span class="p">:</span> <span class="n">owned_by</span><span class="p">(</span><span class="n">Tag</span><span class="p">,</span> <span class="s2">"owner_id"</span><span class="p">)},</span>
-<span class="p">)</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">Notes</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
-    <span class="k">pass</span>
-</code></pre></div>
-<p><code>owned_by</code> picks the <code>RowScope</code> constructor from its arguments:</p>
-<table>
-<thead>
-<tr>
-<th>Call</th>
-<th>Owner value</th>
-<th>Constructor</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>owned_by(Note, "owner_id")</code></td>
-<td><code>Caller.id</code> (the token <code>sub</code>)</td>
-<td><code>RowScope.by_caller</code></td>
-</tr>
-<tr>
-<td><code>owned_by(Note, "owner_id", claim="uid")</code></td>
-<td>the verified claim <code>uid</code></td>
-<td><code>RowScope.by_claim</code></td>
-</tr>
-<tr>
-<td><code>owned_by(Note, "account_id", key=from_user("id"))</code></td>
-<td>an attribute of <code>Caller.user</code></td>
-<td><code>RowScope.by</code></td>
-</tr>
-</tbody>
-</table>
-<p>Passing both <code>claim=</code> and <code>key=</code> raises <code>RegistrationError</code>, and so does a column that is not text when neither is given: a <code>Caller.id</code> is text, so an <code>int</code> or <code>uuid</code> column that references your user model needs <code>key=from_user("id")</code> with <code>Access(user=lookup_user(...))</code>. The scope also works in <code>links=</code> for private many-to-many targets and in handwritten actions (<code>note_owner.for_caller(caller)</code>). It is not <code>own_rows</code>, which is only a <code>links=</code> entry keyed on <code>Caller.id</code>.</p>
-<p>What a client sees, for a caller Alice and another owner Bob:</p>
-<ul>
-<li><strong>list</strong> (page, offset and cursor pagination, filters, search, ordering): only Alice's rows, with <code>total</code> counting only hers. A filter on the owner column for Bob's id answers <code>200</code> with an empty page. A cursor issued to another owner never exposes a foreign row, because every page re-applies the scope.</li>
-<li><strong>retrieve, update and delete</strong> of one of Bob's ids answer <code>404</code> with the same body as an id that does not exist, so the status gives no hint that the row exists. This differs on purpose from <code>owner=</code>, which answers <code>403</code> on a foreign write and does not limit reads.</li>
-<li><strong>create</strong> stores the caller as the owner. The create and update schemas cannot declare the owner column (<code>RegistrationError</code>), so a body that sends <code>owner_id</code> answers <code>422</code> (or the field is dropped under <code>SchemaExtra.IGNORE</code>) and no row is written.</li>
-<li><strong>many-to-many links</strong> to a target that <code>owned_by(Tag, "owner_id")</code> hides answer <code>422</code> with the code <code>unknown_reference</code>, as for an id that does not exist.</li>
-<li><strong>hooks</strong> can narrow the query but never widen it: the scope is re-applied after <code>get_queryset</code>, <code>filter_queryset</code> and <code>written_queryset</code>. A <code>store</code> that sets another owner answers <code>500</code> and the transaction is rolled back; a <code>change</code> that moves the row to another owner leaves the scope, answers <code>404</code> and is rolled back.</li>
-</ul>
-<p>Every active action needs an <code>Access</code>; a <code>Public(...)</code> or missing policy on any of them is a <code>RegistrationError</code>, and so are <code>owner=</code> or <code>assign=</code> on the same column. A missing, empty or non-text claim named by <code>claim=</code>, or a <code>key(user)</code> that returns <code>None</code>, answers <code>403</code> before any query. A token with an empty <code>sub</code> is refused while authenticating, with <code>401</code>, before the scope is reached. With a resolver, a caller without a user answers <code>403 unknown_user</code>.</p>
-<p>Updates are generated from <code>update=</code> and limited to the caller's rows; the owner column is never writable. Transferring a row to another owner is not a generated action. Write it as a handwritten action with an explicit rule.</p>
-<p><strong>Lanes.</strong> <code>owned_by(Model, column)</code> and the <code>claim=</code> form on a text column stay on the native lane under an unmodified <code>ClaimsJWTAuth</code> policy without hooks, with the other conditions in <a href="#native-lane">the native lane</a>. A <code>max_length</code> on the owner column sends <code>create</code> to the Python lane. <code>key=</code>, any <code>Access(user=...)</code> (reason <code>user_resolver</code>), <code>int</code> or <code>uuid</code> owner columns and hooks run on the Python lane; <code>hinoki routes --lanes</code> names the reason. Both lanes answer with the same status and body. On the Python lane a subject longer than the column's <code>max_length</code> is refused with <code>422</code> and stores nothing.</p>
-<p>Things the scope does not check:</p>
-<ul>
-<li><strong>Several issuers.</strong> <code>owned_by(...)</code> with the default source matches the raw <code>Caller.id</code>. Under <code>AnyOf</code> with two issuers, the same <code>sub</code> from the second issuer matches the first issuer's rows. Use <code>claim=</code> with an issuer-qualified claim, a provider that puts the issuer into <code>Caller.id</code>, or a resolver with <code>key=</code> (see <a href="../user-resolution/#several-providers-and-issuers">several providers and issuers</a>).</li>
-<li><strong>Foreign keys in input.</strong> A create or update schema that exposes a plain foreign key such as <code>folder_id</code> lets a caller reference another owner's row. Leave the key out of the input, or check it in <code>store</code> and <code>change</code> with <code>folder_owner.for_caller(caller)</code>.</li>
-<li><strong>Collation.</strong> MySQL and MariaDB compare text case- and accent-insensitively by default, so <code>owner_id = ?</code> can match a subject that differs in case or accents. This holds for every <code>RowScope</code>, not only <code>owned_by</code>. Give the scope column a binary collation such as <code>utf8mb4_bin</code>.</li>
-<li><strong>Client-chosen unique values.</strong> When a client chooses the primary key or another unique column, a <code>create</code> that collides with another owner's row answers <code>409 unique_conflict</code>. That tells the client the value exists (an existence oracle) and lets it squat a value. Keep primary keys server-generated and make uniqueness per owner, for example a composite unique constraint on <code>(owner_id, slug)</code>.</li>
-</ul>
-<h3 id="scoping-through-forward-relations">Scoping through forward relations<a class="headerlink" href="#scoping-through-forward-relations" title="Permanent link">&para;</a></h3>
-<p>When ownership or tenant membership lives on a related model, <code>RowScope.by</code>, <code>RowScope.by_claim</code>, <code>RowScope.by_caller</code> and <code>owned_by</code> accept a <code>__</code>-separated forward relation path of one or two hops (foreign key or one-to-one) ending in a column on the target model:</p>
-<!-- doctest: skip reason="fragment: Card is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">crud</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_user</span><span class="p">,</span> <span class="n">owned_by</span>
-
-<span class="n">card_scope</span> <span class="o">=</span> <span class="n">owned_by</span><span class="p">(</span><span class="n">Card</span><span class="p">,</span> <span class="s2">"board__user_id"</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">from_user</span><span class="p">(</span><span class="s2">"id"</span><span class="p">))</span>
-<span class="n">comment_scope</span> <span class="o">=</span> <span class="n">owned_by</span><span class="p">(</span><span class="n">Comment</span><span class="p">,</span> <span class="s2">"card__board__user_id"</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">from_user</span><span class="p">(</span><span class="s2">"id"</span><span class="p">))</span>
-
-
-<span class="nd">@crud</span><span class="p">(</span>
-    <span class="n">Card</span><span class="p">,</span>
-    <span class="n">path</span><span class="o">=</span><span class="s2">"/cards"</span><span class="p">,</span>
-    <span class="n">read</span><span class="o">=</span><span class="n">CardOut</span><span class="p">,</span>
-    <span class="n">create</span><span class="o">=</span><span class="n">CardIn</span><span class="p">,</span>  <span class="c1"># declares board_id</span>
-    <span class="n">update</span><span class="o">=</span><span class="n">CardPatch</span><span class="p">,</span>
-    <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="n">access</span><span class="o">=</span><span class="n">member</span><span class="p">,</span>
-    <span class="n">scope</span><span class="o">=</span><span class="n">card_scope</span><span class="p">,</span>
-<span class="p">)</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">Cards</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
-    <span class="k">pass</span>
-</code></pre></div>
-<p>At registration, Hinoki verifies that every hop is a forward <code>ForeignKey</code> or <code>OneToOne</code> relation on the current model, that the path has at most two hops, and that the final column exists on the target model with a compatible type (<code>text</code> for <code>by_caller</code>, or <code>text</code>, <code>int</code>, <code>uuid</code> or <code>bool</code> for <code>by</code> and <code>by_claim</code>). Invalid hops, reverse or many-to-many relations, deeper paths and incompatible final columns raise <code>RegistrationError</code>.</p>
-<p>Every mandatory boundary guarantee holds for relation-path scopes:</p>
-<ul>
-<li><strong>reads, filters, ordering and pagination</strong>: Hinoki applies the relation path as a SQL subquery boundary (<code>AND</code>) on every query, including soft-delete checks on intermediate models. Rows whose parent or grandparent is outside the scope or soft-deleted are invisible (<code>404</code> on retrieve, update and delete).</li>
-<li><strong>create and update</strong>: unlike a direct column, a relation path cannot be server-assigned. Instead, <code>create</code> requires the first-hop foreign-key column (such as <code>board_id</code>) to reference a target row that is itself inside the caller's scope; an omitted, null, missing, soft-deleted or foreign target answers <code>422</code> with <code>code="unknown_reference"</code> on the foreign-key field (the same shape as a hidden many-to-many target). An <code>update</code> that changes the foreign-key column runs the same target-in-scope check and also constrains the <code>UPDATE</code> statement to rows currently in scope.</li>
-<li><strong>hooks, <code>links=</code> and handwritten actions</strong>: <code>card_scope.for_caller(caller)</code> and <code>card_scope.apply(query, caller)</code> enforce the same boundary on reads and bulk writes (<code>aupdate</code> / <code>adelete</code>), and <code>links={"cards": card_scope}</code> scopes many-to-many targets through the relation path. Relation-path scopes run on the Python lane.</li>
-</ul>
-<h3 id="generate-or-hand-write">Generate or hand-write<a class="headerlink" href="#generate-or-hand-write" title="Permanent link">&para;</a></h3>
-<p>Each action is generated <strong>or</strong> handwritten, never both. Omit any action via <code>omit=</code> (or leave <code>create=</code>, <code>update=</code>, or <code>delete=True</code> out) and declare an explicit method on the class:</p>
-<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">Caller</span><span class="p">,</span> <span class="n">crud</span><span class="p">,</span> <span class="n">http</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">Forbidden</span><span class="p">,</span> <span class="n">NotFound</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">StaffUser</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Invoice</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">InvoiceIn</span><span class="p">,</span> <span class="n">InvoiceOut</span><span class="p">,</span> <span class="n">InvoicePatch</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.scopes</span><span class="w"> </span><span class="kn">import</span> <span class="n">billing_staff</span><span class="p">,</span> <span class="n">invoice_scope</span><span class="p">,</span> <span class="n">tag_scope</span>
-
-
-<span class="nd">@crud</span><span class="p">(</span>
-    <span class="n">Invoice</span><span class="p">,</span>
-    <span class="n">path</span><span class="o">=</span><span class="s2">"/invoices"</span><span class="p">,</span>
-    <span class="n">read</span><span class="o">=</span><span class="n">InvoiceOut</span><span class="p">,</span>
-    <span class="n">create</span><span class="o">=</span><span class="n">InvoiceIn</span><span class="p">,</span>
-    <span class="n">update</span><span class="o">=</span><span class="n">InvoicePatch</span><span class="p">,</span>
-    <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="n">access</span><span class="o">=</span><span class="n">billing_staff</span><span class="p">,</span>
-    <span class="n">owner</span><span class="o">=</span><span class="s2">"owner_id"</span><span class="p">,</span>
-    <span class="n">scope</span><span class="o">=</span><span class="n">invoice_scope</span><span class="p">,</span>
-    <span class="n">links</span><span class="o">=</span><span class="p">{</span><span class="s2">"tags"</span><span class="p">:</span> <span class="n">tag_scope</span><span class="p">},</span>
-    <span class="n">omit</span><span class="o">=</span><span class="p">(</span><span class="s2">"update"</span><span class="p">,),</span>
-<span class="p">)</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">Invoices</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
-    <span class="nd">@http</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span>
-        <span class="s2">"/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">billing_staff</span><span class="p">,</span> <span class="n">atomic</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="p">(</span><span class="n">NotFound</span><span class="p">,</span> <span class="n">Forbidden</span><span class="p">)</span>
-    <span class="p">)</span>
-    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update</span><span class="p">(</span>
-        <span class="bp">self</span><span class="p">,</span> <span class="n">item_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">InvoicePatch</span><span class="p">,</span> <span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">StaffUser</span><span class="p">]</span>
-    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">InvoiceOut</span><span class="p">:</span>
-        <span class="n">row</span> <span class="o">=</span> <span class="k">await</span> <span class="n">invoice_scope</span><span class="o">.</span><span class="n">for_caller</span><span class="p">(</span><span class="n">caller</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">item_id</span><span class="p">)</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">row</span><span class="o">.</span><span class="n">owner_id</span> <span class="o">!=</span> <span class="n">caller</span><span class="o">.</span><span class="n">id</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">Forbidden</span><span class="p">(</span><span class="s2">"You cannot change this item."</span><span class="p">)</span>
-        <span class="c1"># apply domain updates inside the transaction using invoice_scope</span>
-        <span class="o">...</span>
-</code></pre></div>
-<p>When <code>omit=("update",)</code> (or any other subset) drops a generated action, the remaining generated actions keep their behavior and native-lane eligibility. A method named like an action that <code>crud(...)</code> still generates (<code>list</code>, <code>retrieve</code>, <code>create</code>, <code>update</code>, <code>delete</code>) raises <code>RegistrationError</code> when the class is declared. A handwritten route at the same method and path as a still-generated one fails when the class is included.</p>
+<a href="../crud-scope/#scoping-through-forward-relations">scoping through forward relations</a>).</p>
+<h2 id="row-scope">Row scope<a class="headerlink" href="#row-scope" title="Permanent link">&para;</a></h2>
+<p>Every generated action needs a row scope. See <a href="../crud-scope/">CRUD row scope</a>.</p>
 <h2 id="reuse">Reuse<a class="headerlink" href="#reuse" title="Permanent link">&para;</a></h2>
 <p>CRUD configuration is plain Python values. Share one <code>Access</code> or <code>CrudAccess</code>, or bind your defaults once:</p>
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
@@ -1204,166 +1047,11 @@ outside the scope answers <code>422 unknown_reference</code> and writes nothing 
 </code></pre></div>
 <p>When the policy declares a <a href="../user-resolution/">user resolver</a>, <code>Caller.user</code> is what it returns, so <code>from_user(...)</code> and the default <code>identity_key</code> read the resolved user even with <code>ClaimsJWTAuth</code>.</p>
 <p>Client schemas cannot accept server-assigned fields. Generated writes require an access policy even when <code>owner</code> is configured.</p>
-<p>With <code>ClaimsJWTAuth</code> there is no user object, so use <code>identity_key=caller_id</code> (from <code>hinoki.resources</code>): the owner value is then the caller's <code>Caller.id</code> (the token <code>sub</code>). A foreign update or delete answers <code>403</code> and a missing row <code>404</code>. This is the only owner declaration that can run natively; see <a href="../authentication/#claims-only-tokens-on-the-native-lane">authentication</a>.</p>
+<p>With <code>ClaimsJWTAuth</code> there is no user object, so use <code>identity_key=caller_id</code> (from <code>hinoki.resources</code>): the owner value is then the caller's <code>Caller.id</code> (the token <code>sub</code>). A foreign update or delete answers <code>403</code> and a missing row <code>404</code>. This is the only owner declaration that can run natively; see <a href="../authentication-jwt/#claims-only-tokens-on-the-native-lane">authentication</a>.</p>
 <p>At declaration Hinoki rejects abstract models, unknown schema fields, unsafe nullable fields, missing required create values, update schemas that can overwrite omitted fields, primary-key updates, unknown assigned columns and incompatible derived schemas. <code>only=</code> and <code>exclude=</code> schemas remain subject to the same checks.</p>
-<p>A stored row that the <code>read=</code> schema refuses (for example a <code>max_length</code> that the data exceeds) is a server fault: the action answers <code>500</code>, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers <code>422</code>. A create that breaks a unique constraint answers <code>409 unique_conflict</code> unless the resource's own <a href="#choose-the-error-answers"><code>errors=</code></a> or an error handler you register says otherwise; the resource wins on its own routes, then <code>app.error_handler(...)</code>, then the default.</p>
-<h2 id="choose-the-error-answers">Choose the error answers<a class="headerlink" href="#choose-the-error-answers" title="Permanent link">&para;</a></h2>
-<p>A generated resource answers constraint failures with the application-wide defaults: <code>409 unique_conflict</code> for a duplicate, <code>422 validation_error</code> for input that fails a schema or the model, <code>404 not_found</code> for a missing or out-of-scope row, and <code>500</code> for a foreign-key failure. <code>errors=CrudErrors(...)</code> gives one resource its own status and code for each kind, without leaving <code>crud(create=, update=)</code>, so the generated contract and the checks stay:</p>
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/errors.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
-
-<span class="n">ReferenceTaken</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
-    <span class="s2">"ReferenceTaken"</span><span class="p">,</span>
-    <span class="n">code</span><span class="o">=</span><span class="s2">"invoice_reference_taken"</span><span class="p">,</span>
-    <span class="n">status</span><span class="o">=</span><span class="mi">409</span><span class="p">,</span>
-    <span class="n">message</span><span class="o">=</span><span class="s2">"This invoice reference is already in use."</span><span class="p">,</span>
-<span class="p">)</span>
-<span class="n">InvalidInvoice</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
-    <span class="s2">"InvalidInvoice"</span><span class="p">,</span>
-    <span class="n">code</span><span class="o">=</span><span class="s2">"invalid_invoice"</span><span class="p">,</span>
-    <span class="n">status</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span>
-    <span class="n">message</span><span class="o">=</span><span class="s2">"The invoice is invalid."</span><span class="p">,</span>
-<span class="p">)</span>
-<span class="n">UnknownInvoice</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
-    <span class="s2">"UnknownInvoice"</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"invoice_not_found"</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">"No such invoice."</span>
-<span class="p">)</span>
-<span class="n">UnknownCustomer</span> <span class="o">=</span> <span class="n">errors</span><span class="o">.</span><span class="n">define</span><span class="p">(</span>
-    <span class="s2">"UnknownCustomer"</span><span class="p">,</span>
-    <span class="n">code</span><span class="o">=</span><span class="s2">"unknown_customer"</span><span class="p">,</span>
-    <span class="n">status</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span>
-    <span class="n">message</span><span class="o">=</span><span class="s2">"The customer does not exist."</span><span class="p">,</span>
-<span class="p">)</span>
-</code></pre></div>
-<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/routes.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">crud</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">CrudErrors</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">billing_staff</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">InvalidInvoice</span><span class="p">,</span> <span class="n">ReferenceTaken</span><span class="p">,</span> <span class="n">UnknownCustomer</span><span class="p">,</span> <span class="n">UnknownInvoice</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Invoice</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">InvoiceIn</span><span class="p">,</span> <span class="n">InvoiceOut</span><span class="p">,</span> <span class="n">InvoicePatch</span>
-
-<span class="n">routes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Includable</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
-    <span class="n">crud</span><span class="p">(</span>
-        <span class="n">Invoice</span><span class="p">,</span>
-        <span class="n">path</span><span class="o">=</span><span class="s2">"/invoices"</span><span class="p">,</span>
-        <span class="n">read</span><span class="o">=</span><span class="n">InvoiceOut</span><span class="p">,</span>
-        <span class="n">create</span><span class="o">=</span><span class="n">InvoiceIn</span><span class="p">,</span>
-        <span class="n">update</span><span class="o">=</span><span class="n">InvoicePatch</span><span class="p">,</span>
-        <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-        <span class="n">access</span><span class="o">=</span><span class="n">billing_staff</span><span class="p">,</span>
-        <span class="n">errors</span><span class="o">=</span><span class="n">CrudErrors</span><span class="p">(</span>
-            <span class="n">duplicate</span><span class="o">=</span><span class="n">ReferenceTaken</span><span class="p">,</span>
-            <span class="n">validation</span><span class="o">=</span><span class="n">InvalidInvoice</span><span class="p">,</span>
-            <span class="n">not_found</span><span class="o">=</span><span class="n">UnknownInvoice</span><span class="p">,</span>
-            <span class="n">reference</span><span class="o">=</span><span class="n">UnknownCustomer</span><span class="p">,</span>
-        <span class="p">),</span>
-    <span class="p">),</span>
-<span class="p">]</span>
-</code></pre></div>
-<p>A field left out keeps today's answer. <code>errors=</code> takes <code>CrudErrors</code>, never a tuple of classes (the route decorators' <code>errors=(...)</code> only documents answers). Each field takes an <code>APIError</code> subclass, a class or an <code>errors.define(...)</code> result, which is built with no arguments so its <code>status</code>, <code>code</code> and <code>message</code> are the answer, or a synchronous function <code>(CrudFailure) -&gt; APIError | None</code> whose <code>None</code> keeps the default answer:</p>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Matches</th>
-<th>On</th>
-<th>Default</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>duplicate</code></td>
-<td>a <code>UniqueViolation</code>, the primary key included</td>
-<td><code>create</code>, <code>update</code></td>
-<td><code>409 unique_conflict</code></td>
-</tr>
-<tr>
-<td><code>validation</code></td>
-<td>every <code>ValidationError</code> of the action: body and path binding, the model's own constraints and <code>unknown_reference</code>/<code>too_many_links</code></td>
-<td><code>create</code>, <code>update</code></td>
-<td><code>422 validation_error</code></td>
-</tr>
-<tr>
-<td><code>not_found</code></td>
-<td>this model's <code>NotFound</code>, for a missing row and a row outside <code>scope=</code> or <code>get_queryset</code> alike</td>
-<td><code>retrieve</code>, <code>update</code>, <code>delete</code></td>
-<td><code>404 not_found</code></td>
-</tr>
-<tr>
-<td><code>reference</code></td>
-<td>a <code>ForeignKeyViolation</code>, and a <code>ProtectedError</code> on delete</td>
-<td><code>create</code>, <code>update</code>, <code>delete</code></td>
-<td>the application's handler, else <code>500</code></td>
-</tr>
-</tbody>
-</table>
-<!-- doctest: skip reason="fragment: ReferenceTaken is defined outside this block" -->
-<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">CrudErrors</span><span class="p">,</span> <span class="n">CrudFailure</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">duplicate</span><span class="p">(</span><span class="n">failure</span><span class="p">:</span> <span class="n">CrudFailure</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">errors</span><span class="o">.</span><span class="n">APIError</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-    <span class="c1"># constraint is the database's name on PostgreSQL and None on SQLite and MySQL</span>
-    <span class="k">if</span> <span class="n">failure</span><span class="o">.</span><span class="n">constraint</span> <span class="o">==</span> <span class="s2">"invoice_reference_key"</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">ReferenceTaken</span><span class="p">()</span>
-    <span class="k">return</span> <span class="kc">None</span>  <span class="c1"># keep 409 unique_conflict</span>
-
-
-<span class="n">invoice_errors</span> <span class="o">=</span> <span class="n">CrudErrors</span><span class="p">(</span><span class="n">duplicate</span><span class="o">=</span><span class="n">duplicate</span><span class="p">,</span> <span class="n">declares</span><span class="o">=</span><span class="p">(</span><span class="n">ReferenceTaken</span><span class="p">,))</span>
-</code></pre></div>
-<p><code>CrudFailure</code> carries <code>kind</code>, <code>action</code>, <code>model</code>, <code>constraint</code> and the original <code>error</code>. Never put the constraint name in the answer. Branch on <code>kind</code> and <code>constraint</code> only: the text of <code>error</code> can differ between the native and the Python lane. <code>declares=</code> lists the classes a function may return, so the <a href="../openapi/">OpenAPI document</a>, MCP and <code>ASGIClient(strict_errors=True)</code> know them; a class given directly is declared on the actions of its kind.</p>
-<ul>
-<li><strong>Statuses are 4xx only</strong>, and an answer never commits: a class with another status, with <code>commit=True</code>, that needs arguments to be built, or that answers <code>422</code> for a kind other than <code>validation</code> is refused with <code>RegistrationError</code> when <code>crud(...)</code> is called, as is a coroutine function, a value that is neither a class nor a function, a kind without a generated action it can happen on, and a <code>declares=</code> that holds a <code>422</code> class unless <code>validation</code> is a class (it would replace the documented validation answer, which a function can still leave in place). A function that raises, returns something that is not an <code>APIError</code>, or returns a non-4xx or committing answer falls back to the default answer and logs one warning (the model, the action, the kind and the exception type, never its message).</li>
-<li><strong>Validation keeps its problems.</strong> A class mapped to <code>validation</code> is built with the problems as <code>details</code>, so the answer is <code>{"error": &lt;code&gt;, "message": &lt;message&gt;, "details": [{"path", "code", "message"}], "request_id": ...}</code>; the client's value is never echoed. The OpenAPI document of such an action lists the class instead of <code>422</code>; a function leaves <code>422</code> documented and adds <code>declares=</code>. A path id that is not an id on <code>retrieve</code> and <code>delete</code> is not a validation of those actions and stays <code>422</code>; <code>update</code> maps it with the body.</li>
-<li><strong>Not mapped:</strong> <code>InvalidBody</code> (<code>400 invalid_json</code>, <code>415</code>), the list's filter <code>422</code>, a <code>403</code> for access, scope or owner, a server fault such as a stored row the read schema refuses, handwritten actions of a <code>@crud</code> class, and another model's <code>NotFound</code> raised inside a hook. An error raised by an <code>Access</code> provider, rate limit or session check runs before the action and is never remapped.</li>
-<li><strong>After rollback.</strong> The mapping runs after the action's transaction has rolled back. A hook that writes a second row and then fails leaves nothing behind. A <code>store</code> hook that hits another table's unique key also answers <code>duplicate</code>: constraint names are not portable, so only a function on PostgreSQL can tell the tables apart.</li>
-<li><strong>Formatters.</strong> An <a href="../errors/#customize-the-error-response-shape"><code>error_formatter</code></a> receives the mapped <code>status</code>, <code>code</code> and <code>message</code>, <code>event.exc</code> is the original exception and <code>event.problems</code> holds the validation problems. Branch on <code>event.problems</code>, not on <code>event.status == 422</code>.</li>
-<li><strong>Lanes.</strong> Mapping <code>duplicate</code>, <code>not_found</code> or <code>reference</code> leaves the action on the <a href="../kiso/#generated-crud">native lane</a>: a failure that comes back from Rust is translated in Python. Mapping <code>validation</code> moves <code>create</code> and <code>update</code> to the Python lane (reason <code>crud_validation_errors</code>, shown by <code>hinoki routes --lanes</code>), because Rust renders its <code>422</code> from a fixed template; <code>list</code>, <code>retrieve</code> and <code>delete</code> stay native.</li>
-</ul>
-<h3 id="check-the-body-after-the-lookup">Check the body after the lookup<a class="headerlink" href="#check-the-body-after-the-lookup" title="Permanent link">&para;</a></h3>
-<p><code>input_errors=errors.InputErrors(...)</code> answers invalid input of the generated <code>create</code> and <code>update</code> like it does on a handwritten route. With <code>defer=</code>, the generated <code>update</code> checks those constraints after the access policy and the row lookup, so a missing user, a foreign row or an unknown id answers before them, while a wrong type or a value over the schema's own limit still answers <code>422</code> first. The <code>change</code> hook then receives the checked values, which is where a domain rule and field encryption live:</p>
-<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
-<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/archives/api.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">API</span><span class="p">,</span> <span class="n">crud</span><span class="p">,</span> <span class="n">errors</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuerySet</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_user</span><span class="p">,</span> <span class="n">owned_by</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">notes.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">domain_user_access</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Archive</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">ArchiveOut</span><span class="p">,</span> <span class="n">ArchivePatch</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.services</span><span class="w"> </span><span class="kn">import</span> <span class="n">apply_archive_rules</span>
-
-
-<span class="nd">@crud</span><span class="p">(</span>
-    <span class="n">Archive</span><span class="p">,</span>
-    <span class="n">path</span><span class="o">=</span><span class="s2">"/archives"</span><span class="p">,</span>
-    <span class="n">read</span><span class="o">=</span><span class="n">ArchiveOut</span><span class="p">,</span>
-    <span class="n">update</span><span class="o">=</span><span class="n">ArchivePatch</span><span class="p">,</span>
-    <span class="n">access</span><span class="o">=</span><span class="n">domain_user_access</span><span class="p">,</span>
-    <span class="n">scope</span><span class="o">=</span><span class="n">owned_by</span><span class="p">(</span><span class="n">Archive</span><span class="p">,</span> <span class="s2">"user_id"</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">from_user</span><span class="p">(</span><span class="s2">"id"</span><span class="p">)),</span>
-    <span class="n">input_errors</span><span class="o">=</span><span class="n">errors</span><span class="o">.</span><span class="n">InputErrors</span><span class="p">(</span>
-        <span class="n">defer</span><span class="o">=</span><span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">ValidationType</span><span class="o">.</span><span class="n">MIN_LENGTH</span><span class="p">,),</span> <span class="n">deferred</span><span class="o">=</span><span class="n">BadPayload</span>
-    <span class="p">),</span>
-<span class="p">)</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">Archives</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
-    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change</span><span class="p">(</span>
-        <span class="bp">self</span><span class="p">,</span>
-        <span class="n">item</span><span class="p">:</span> <span class="n">Archive</span><span class="p">,</span>
-        <span class="n">scoped</span><span class="p">:</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">Archive</span><span class="p">],</span>
-        <span class="n">values</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
-        <span class="n">principal</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Archive</span><span class="p">:</span>
-        <span class="k">return</span> <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">change</span><span class="p">(</span>
-            <span class="n">item</span><span class="p">,</span> <span class="n">scoped</span><span class="p">,</span> <span class="k">await</span> <span class="n">apply_archive_rules</span><span class="p">(</span><span class="n">values</span><span class="p">),</span> <span class="n">principal</span>
-        <span class="p">)</span>
-</code></pre></div>
-<p>The default keeps the eager <code>422</code>. A semantic limit that shares a constraint family with a structural one (<code>max_length=10000</code> in the schema and 255 in the domain) stays in the hook: <code>defer=</code> takes a constraint type, not a threshold. <code>input_errors=</code> together with <code>errors=CrudErrors(validation=...)</code> is a <code>RegistrationError</code>, because both would answer invalid input. A resource with <code>input_errors=</code> runs <code>create</code> and <code>update</code> on the Python lane (reason <code>input_errors</code>).</p>
+<p>A stored row that the <code>read=</code> schema refuses (for example a <code>max_length</code> that the data exceeds) is a server fault: the action answers <code>500</code>, the response does not repeat the stored values, and the server log names the model, the read schema, the field and the code. Client input that fails a create or update schema answers <code>422</code>. A create that breaks a unique constraint answers <code>409 unique_conflict</code> unless the resource's own <a href="../crud-errors/#choose-the-error-answers"><code>errors=</code></a> or an error handler you register says otherwise; the resource wins on its own routes, then <code>app.error_handler(...)</code>, then the default.</p>
+<h2 id="error-answers">Error answers<a class="headerlink" href="#error-answers" title="Permanent link">&para;</a></h2>
+<p>See <a href="../crud-errors/">CRUD error answers</a>.</p>
 <h2 id="model-hooks-and-kiso">Model hooks and Kiso<a class="headerlink" href="#model-hooks-and-kiso" title="Permanent link">&para;</a></h2>
 <p>Generated create and PATCH update write through the model, so its <a href="../model-hooks/">lifecycle hooks</a> run: create calls <code>acreate</code>, and update saves the item with the scoped query's conditions in its UPDATE, so a row that left the caller's scope since it was read is refused (<code>403</code>/<code>404</code>). A model that defines any of <code>before_save</code>, <code>before_create</code>, <code>after_create</code> or <code>after_save</code> is not eligible for the native create and update routes; they use the Python lane, while its list, retrieve and delete routes stay native. Deleting does not run hooks. A handler registered for the model's <code>Created</code>, <code>Updated</code> or <code>Deleted</code> <a href="../events/#model-events">event</a> likewise moves only the matching action (<code>create</code>, <code>update</code>, <code>delete</code>) to the Python lane, where the event is emitted; update then saves the instance with the scoped UPDATE, as it does for hooks.</p>
 <p>On Kiso, eligible generated routes execute in Rust when their schemas and model are supported and the resource has no access policy (other than an unmodified <code>ClaimsJWTAuth</code>), owner or assignment rule (other than <code>identity_key=caller_id</code>) or custom hook. Ineligible and stale plans use the Python lane. See <a href="../kiso/#generated-crud">Kiso: generated CRUD</a>; no switch is required.</p>
@@ -1384,7 +1072,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
 <li><code>update_method="PUT"</code> serves the generated <code>update</code> on <code>PUT</code> instead of the default <code>PATCH</code>; the body stays a partial update, so choose it only to keep an existing wire contract.</li>
 <li><code>operation_ids={"list": "list_items", ...}</code> sets explicit OpenAPI <code>operationId</code> values per action.</li>
 <li>On <code>FilterSet</code>, set <code>extra = "ignore"</code> to ignore undeclared query keys instead of returning <code>422</code>, and use <code>Annotated[..., FilterParam(alias=..., from_name=..., to_name=...)]</code> to expose query parameter names that differ from the model column.</li>
-<li><code>errors=CrudErrors(...)</code> chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see <a href="#choose-the-error-answers">Choose the error answers</a>.</li>
+<li><code>errors=CrudErrors(...)</code> chooses the status and code of the duplicate, validation, not-found and foreign-key answers of one resource; see <a href="../crud-errors/#choose-the-error-answers">Choose the error answers</a>.</li>
 <li>Combine <code>Pagination(..., envelope=...)</code> (including the built-in <code>ItemsPage</code> envelope for <code>{"items": [...], "count": N}</code>), <code>to_schema</code> (for item shaping) and <a href="../errors/#customize-the-error-response-shape"><code>Hinoki(..., error_formatter=...)</code></a> (for generated <code>400</code>/<code>404</code>/<code>409</code>/<code>422</code> answers) to adapt generated CRUD wire formats without replacing the generated routes. Note that plain <code>PageNumberPagination</code> uses the native CRUD lane (<code>wire_list_rows</code>), whereas setting <code>envelope=</code>, <code>cap_page_size=True</code>, <code>stable=False</code>, a custom <code>max_number=</code>, <code>repeated="last"</code>, <code>integral_decimal=True</code>, or <code>LimitOffsetPagination</code> opts the list route into the Python lane (<code>python_list_rows</code>).</li>
 <li><code>stable_order=False</code> (or <code>pagination=PageNumberPagination(stable=False)</code> / <code>LimitOffsetPagination(stable=False)</code>) stops the generated list from appending the primary key to its order: an unordered query reaches the database unordered, while <code>@db.ordered_by</code>, <code>get_queryset</code> and client <code>order</code> still apply. When the order is not unique, rows may repeat or be skipped across pages. <code>CursorPagination</code> needs an order and refuses <code>stable_order=False</code> with <code>RegistrationError</code>. The list also stays off the native CRUD lane (reason <code>unordered</code>).</li>
 </ul>
@@ -1398,7 +1086,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../storage-s3/"><small>Previous</small><span>Store files in S3</span></a>
-        <a class="pager__link pager__link--next" href="../crud-mixins/"><small>Next</small><span>CRUD mixins</span></a>
+        <a class="pager__link pager__link--next" href="../crud-scope/"><small>Next</small><span>CRUD row scope</span></a>
       </nav>
     </main>
 
@@ -1414,19 +1102,15 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
             <ul><li><a href="#access-per-action">Access per action</a></li></ul>
           </li><li><a href="#filter-order-and-search-the-list">Filter, order and search the list</a></li><li><a href="#hooks-in-the-class-form">Hooks in the class form</a>
             <ul><li><a href="#share-helpers-through-a-base-class">Share helpers through a base class</a></li><li><a href="#built-in-mixins">Built-in mixins</a></li></ul>
-          </li><li><a href="#field-selection-fields">Field selection: fields=</a></li><li><a href="#domain-actions-and-child-resources">Domain actions and child resources</a></li><li><a href="#mandatory-row-scope">Mandatory row scope</a>
-            <ul><li><a href="#rows-owned-by-the-caller">Rows owned by the caller</a></li><li><a href="#scoping-through-forward-relations">Scoping through forward relations</a></li><li><a href="#generate-or-hand-write">Generate or hand-write</a></li></ul>
-          </li><li><a href="#reuse">Reuse</a></li><li><a href="#many-to-many-fields">Many-to-many fields</a>
+          </li><li><a href="#field-selection-fields">Field selection: fields=</a></li><li><a href="#domain-actions-and-child-resources">Domain actions and child resources</a></li><li><a href="#row-scope">Row scope</a></li><li><a href="#reuse">Reuse</a></li><li><a href="#many-to-many-fields">Many-to-many fields</a>
             <ul><li><a href="#native-lane">Native lane</a></li></ul>
-          </li><li><a href="#security-and-validation">Security and validation</a></li><li><a href="#choose-the-error-answers">Choose the error answers</a>
-            <ul><li><a href="#check-the-body-after-the-lookup">Check the body after the lookup</a></li></ul>
-          </li><li><a href="#model-hooks-and-kiso">Model hooks and Kiso</a></li><li><a href="#inspect-the-generated-routes">Inspect the generated routes</a></li><li><a href="#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths, schemas, filters and responses</a></li></ul>
+          </li><li><a href="#security-and-validation">Security and validation</a></li><li><a href="#error-answers">Error answers</a></li><li><a href="#model-hooks-and-kiso">Model hooks and Kiso</a></li><li><a href="#inspect-the-generated-routes">Inspect the generated routes</a></li><li><a href="#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths, schemas, filters and responses</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

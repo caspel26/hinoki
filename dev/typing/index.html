@@ -242,6 +242,14 @@
               
             
               
+                <li><a class="side__link" href="../queries-writes/"><span>Write rows</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../queries-aggregations/"><span>Aggregations and group by</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../model-hooks/"><span>Lifecycle hooks</span></a></li>
               
             
@@ -318,11 +326,23 @@
               
             
               
+                <li><a class="side__link" href="../crud-scope/"><span>CRUD row scope</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../crud-errors/"><span>CRUD error answers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../crud-mixins/"><span>CRUD mixins</span></a></li>
               
             
               
                 <li><a class="side__link" href="../errors/"><span>Errors</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../errors-validation/"><span>Validation, binding and database errors</span></a></li>
               
             
               
@@ -418,6 +438,10 @@
               
             
               
+                <li><a class="side__link" href="../authentication-jwt/"><span>Verify JSON Web Tokens</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -455,6 +479,10 @@
             
               
                 <li><a class="side__link" href="../cache/"><span>Cache values</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../cache-records/"><span>Typed cache records</span></a></li>
               
             
               
@@ -582,7 +610,7 @@
           <h1 id="type-checking-hinoki-applications">Type checking Hinoki applications<a class="headerlink" href="#type-checking-hinoki-applications" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -667,7 +695,7 @@ group:</p>
 <p>The plugin reports a keyword that is not a column of the model (error code <code>call-arg</code>) and a value whose type does not fit the column (<code>arg-type</code>), so <code># type: ignore[arg-type]</code> silences one finding without hiding others. A filter condition also takes <code>None</code>, which matches <code>IS NULL</code> on any column, so an optional value such as <code>UUID | None</code> is accepted there; a write keeps the column's own type. It stays quiet for <code>Any</code> and <code>object</code> values, for unparameterized <code>type[Model]</code> helpers, for query expressions such as <code>F("views") + 1</code>, for lookups (<code>title__contains</code>) and for relation names, since reverse relations are not known statically. <code>returning</code> is accepted on the write methods.</p>
 <p>Fields inherited from an abstract model are part of the checked constructor. Fields that come from a plain (non-model) mixin exist at run time but are not constructor arguments for a type checker; use an abstract model when you need them checked.</p>
 <p>Without the plugin, use the constructor plus <code>asave()</code> for field-level checking on insertion. Runtime validation of model fields and database constraints applies either way. A dictionary unpacks into <code>acreate</code>, <code>create</code>, <code>aupdate</code> and <code>update</code> whatever its value type (<code>dict[str, str]</code>, <code>dict[str, object]</code>), and a <code>returning=</code> argument that is not a <code>bool</code> is not reported as an error.</p>
-<p>The return types of the write methods are checked: <code>aupdate</code> returns the model, <code>aupdate_where</code> and <code>QuerySet.aupdate</code> a list of it, and with a literal <code>returning=False</code> each returns <code>int</code> (<a href="../queries/#writes-that-do-not-read-the-row-back">writes that do not read the row back</a>). A <code>returning</code> value that is a plain <code>bool</code> gives the union of both. <code>acreate</code> and <code>insert</code> return the model either way. <code>QuerySet.aupdate</code> and <code>QuerySet.update</code> accept any <code>Mapping[str, Any]</code> (including <code>dict[str, str]</code> and <code>dict[str, object]</code>). Because a dictionary could hold <code>returning</code>, unpacking a <code>dict[str, str]</code> or <code>dict[str, object]</code> into <code>aupdate</code> or <code>update</code> gives the model or <code>int</code>, and so does a <code>returning=</code> that is not a <code>bool</code>; unpacking a <code>dict[str, Any]</code> (or <code>**kwargs: Any</code>) gives <code>Any</code>. Pass <code>returning=True</code> explicitly to get the model type.</p>
+<p>The return types of the write methods are checked: <code>aupdate</code> returns the model, <code>aupdate_where</code> and <code>QuerySet.aupdate</code> a list of it, and with a literal <code>returning=False</code> each returns <code>int</code> (<a href="../queries-writes/#writes-that-do-not-read-the-row-back">writes that do not read the row back</a>). A <code>returning</code> value that is a plain <code>bool</code> gives the union of both. <code>acreate</code> and <code>insert</code> return the model either way. <code>QuerySet.aupdate</code> and <code>QuerySet.update</code> accept any <code>Mapping[str, Any]</code> (including <code>dict[str, str]</code> and <code>dict[str, object]</code>). Because a dictionary could hold <code>returning</code>, unpacking a <code>dict[str, str]</code> or <code>dict[str, object]</code> into <code>aupdate</code> or <code>update</code> gives the model or <code>int</code>, and so does a <code>returning=</code> that is not a <code>bool</code>; unpacking a <code>dict[str, Any]</code> (or <code>**kwargs: Any</code>) gives <code>Any</code>. Pass <code>returning=True</code> explicitly to get the model type.</p>
 <p>For generic helpers over models that access a shared primary key such as <code>id</code>, bind the type variable to an abstract base such as <code>Keyed</code> (<a href="#generic-helpers">generic helpers</a>).</p>
 <h2 id="generic-helpers">Generic helpers<a class="headerlink" href="#generic-helpers" title="Permanent link">&para;</a></h2>
 <p>A <code>Model</code> does not promise a column called <code>id</code>: the primary key has whatever name and type the model gives it. A helper that reads it binds its type variable to an abstract base that declares it:</p>
@@ -767,7 +795,7 @@ and <code>Unset</code> natively in mypy (on both <code>if</code>/<code>else</cod
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 07:27:18 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/typing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
