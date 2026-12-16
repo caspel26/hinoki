@@ -77,7 +77,7 @@ uv run hinoki check
 uv run pytest
 ```
 
-`hinoki check` runs the project's rules (the eight listed in `notes/rules.py`)
+`hinoki check` runs the project's rules (the nine listed in `notes/rules.py`)
 and prints one line for each; a violation names the file, the line and a fix.
 The test calls `/health` in process and needs no database. Run both again after
 every change, as `AGENTS.md` tells an agent to.
