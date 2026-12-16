@@ -84,7 +84,7 @@ models.py       tables and relations
 
 ## Before you start
 
-[Install Hinoki](https://hinoki.caspel.dev/dev/getting-started.md). Chapters 1–6 run in the Tracker's own
+[Install Hinoki](https://hinoki.caspel.dev/dev/getting-started.md). Chapters 1–7 run in the Tracker's own
 directory of the checkout, which is a complete project with its own
 `hinoki.toml`:
 
