@@ -147,6 +147,7 @@ nav:
           - Explain and replay a request: explain.md
       - Security and checks:
           - Authentication and access: authentication.md
+          - Verify JSON Web Tokens: authentication-jwt.md
           - Load your application's user: user-resolution.md
           - Application sessions: sessions.md
           - Cookies, redirects and HTML pages: cookies.md

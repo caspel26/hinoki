@@ -61,6 +61,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 ## Security and checks
 
 - [Authentication and access](authentication.md): providers resolve a `Caller`; `Access` policies check permissions.
+- [Verify JSON Web Tokens](authentication-jwt.md): `JWTAuth` keys, JWKS endpoints, per-token key choice, claims-only tokens on the native lane and token tests.
 - [Load your application's user](user-resolution.md): `Access(user=...)` and `lookup_user(...)` turn a verified `Caller` into your own user object once per request.
 - [Application sessions](sessions.md): server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.
 - [Cookies, redirects and HTML pages](cookies.md): set and delete cookies on a `Response`, read `request.cookies`, `Redirect` with open-redirect checks and `HTML`.

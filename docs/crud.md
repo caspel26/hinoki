@@ -338,7 +338,7 @@ outside the scope answers `422 unknown_reference` and writes nothing (see
 Use `RowScope` (`from hinoki.resources import RowScope`) to declare a reusable row boundary shared by generated CRUD, handwritten actions and many-to-many links:
 
 * `RowScope.by(Invoice, "tenant_id", from_user("tenant_id"))`: reads an attribute from `Caller.user` (or calls a function `key(user)`).
-* `RowScope.by_claim(Invoice, "tenant_id", "tenant_id")`: reads a verified JWT claim from `Caller.claims` (compatible with [`ClaimsJWTAuth`](authentication.md#claims-only-tokens-on-the-native-lane)).
+* `RowScope.by_claim(Invoice, "tenant_id", "tenant_id")`: reads a verified JWT claim from `Caller.claims` (compatible with [`ClaimsJWTAuth`](authentication-jwt.md#claims-only-tokens-on-the-native-lane)).
 * `RowScope.by_caller(Invoice, "account_id")`: matches a text column against `Caller.id`.
 
 <!-- doctest: skip reason="fragment: Invoice is defined outside this block" -->
@@ -605,7 +605,7 @@ When the policy declares a [user resolver](user-resolution.md), `Caller.user` is
 
 Client schemas cannot accept server-assigned fields. Generated writes require an access policy even when `owner` is configured.
 
-With `ClaimsJWTAuth` there is no user object, so use `identity_key=caller_id` (from `hinoki.resources`): the owner value is then the caller's `Caller.id` (the token `sub`). A foreign update or delete answers `403` and a missing row `404`. This is the only owner declaration that can run natively; see [authentication](authentication.md#claims-only-tokens-on-the-native-lane).
+With `ClaimsJWTAuth` there is no user object, so use `identity_key=caller_id` (from `hinoki.resources`): the owner value is then the caller's `Caller.id` (the token `sub`). A foreign update or delete answers `403` and a missing row `404`. This is the only owner declaration that can run natively; see [authentication](authentication-jwt.md#claims-only-tokens-on-the-native-lane).
 
 At declaration Hinoki rejects abstract models, unknown schema fields, unsafe nullable fields, missing required create values, update schemas that can overwrite omitted fields, primary-key updates, unknown assigned columns and incompatible derived schemas. `only=` and `exclude=` schemas remain subject to the same checks.
 
