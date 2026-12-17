@@ -1,4 +1,4 @@
-"""The "Group by local day or hour" snippet of the aggregations guide, run as written."""
+"""The "Group by local day or hour" snippet of the aggregations guide, as written."""
 
 import ast
 import os
