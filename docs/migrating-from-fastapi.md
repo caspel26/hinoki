@@ -83,8 +83,7 @@ async def read(item_id: int, user: User = Depends(current_user)):
 
 
 @app.post("/items", response_model=ItemOut, status_code=201)
-async def create(data: ItemIn, user: User = Depends(current_user)):
-    ...
+async def create(data: ItemIn, user: User = Depends(current_user)): ...
 ```
 
 The same two endpoints in Hinoki, with the `fastapi` profile so that clients keep reading `{"detail": ...}` errors:
