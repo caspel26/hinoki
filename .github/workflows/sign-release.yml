@@ -36,6 +36,11 @@ jobs:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
+          count=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets | length')
+          if [ "$count" -eq 0 ]; then
+            echo "::notice::$TAG has no assets to sign; a PyPI release keeps its files on PyPI."
+            exit 0
+          fi
           mkdir assets
           gh release download "$TAG" --repo "$REPO" --dir assets
           signed=0

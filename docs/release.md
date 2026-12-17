@@ -115,10 +115,9 @@ Steps:
    GitHub release as a pre-release and approve the `pypi` environment. Then
    install with `pip install --pre hinoki-api` and run
    `scripts/smoke_wheel.py`.
-5. The tag also starts the documentation workflow. The `release` job of
-   `deploy-docs.yml` accepts only `vX.Y.Z` tags and fails the validation step
-   for `v0.1.0rc1`, so no versioned or `stable` documentation is published for a
-   candidate; the development documentation stays the reference.
+5. The documentation workflow starts only for `vX.Y.Z` tags, so a candidate
+   publishes no versioned or `stable` documentation; the development
+   documentation stays the reference.
 
 Fixes found in a candidate go to `main` by pull request; the next candidate
 increments the number (`0.1.0rc2`, `0.1.0-rc.2`). The final `0.1.0` follows the
@@ -194,7 +193,9 @@ release that already exists, run it by hand:
 gh workflow run sign-release.yml -f tag=TAG
 ```
 
-It skips assets that already have a bundle and never replaces one. Verify a
+It skips assets that already have a bundle and never replaces one. A release with
+no assets, such as a PyPI release whose files live on PyPI, ends with a notice
+instead of a failure. Verify a
 downloaded asset with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```sh
