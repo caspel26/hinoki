@@ -1,4 +1,4 @@
-"""The "Group by local day or hour" snippet of docs/queries.md, run as written."""
+"""The "Group by local day or hour" snippet of the aggregations guide, run as written."""
 
 import ast
 import os
@@ -15,7 +15,7 @@ from hinoki.errors import FieldError
 from hinoki.orm import Count, TruncDay, migrator, use_database
 from hinoki.orm.migrations import plan
 
-DOCS = Path(__file__).resolve().parents[1] / "docs" / "queries.md"
+DOCS = Path(__file__).resolve().parents[1] / "docs" / "queries-aggregations.md"
 HEADING = "### Group by local day or hour"
 
 
