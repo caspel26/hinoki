@@ -1,5 +1,6 @@
 import functools
 import inspect
+import re
 from collections.abc import Awaitable, Callable
 from typing import cast
 
@@ -61,7 +62,7 @@ def make_app() -> Hinoki:
 
 
 def test_native_core_is_loaded() -> None:
-    assert hinoki.__version__ == "0.0.1"
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", hinoki.__version__)
 
 
 @pytest.mark.parametrize(
