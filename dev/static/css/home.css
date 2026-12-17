@@ -1857,83 +1857,6 @@ body.is-home .foot {
   color: var(--ide-fg);
 }
 
-/* ---------- Section 06 · Editorial Pre-Alpha Ledger ---------- */
-.hn-fit {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-
-.hn-fit__col {
-  padding: 24px 26px 18px;
-}
-
-.hn-fit__col h3 {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 0 0 16px;
-  font-family: var(--hn-font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--hn-text);
-}
-
-.hn-fit__sq {
-  width: 7px;
-  height: 7px;
-  border-radius: 1px;
-  display: inline-block;
-}
-
-.hn-fit__col--yes .hn-fit__sq {
-  background: var(--hn-green);
-}
-
-.hn-fit__col--no .hn-fit__sq {
-  border: 1.5px solid var(--hn-text-3);
-}
-
-.hn-fit__col ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--hn-panel-line);
-}
-
-.hn-fit__col li {
-  position: relative;
-  padding: 12px 0 12px 20px;
-  border-bottom: 1px solid var(--hn-panel-line);
-  font-size: 14px;
-  line-height: 1.58;
-  color: var(--hn-text-2);
-}
-
-.hn-fit__col li:last-child {
-  border-bottom: 0;
-}
-
-.hn-fit__col--yes li::before {
-  content: "✓";
-  position: absolute;
-  left: 0;
-  font-family: var(--hn-font-mono);
-  font-size: 12px;
-  color: var(--hn-green);
-}
-
-.hn-fit__col--no li::before {
-  content: "—";
-  position: absolute;
-  left: 0;
-  font-family: var(--hn-font-mono);
-  font-size: 12px;
-  color: var(--hn-text-3);
-}
-
 /* ---------- Hero ambient field: Hinoki cypress growth rings · komorebi light ----------
    Absolute (not fixed): it scrolls away with the hero and fades out cleanly
    before Section 01, so no graphic ever passes behind readable body content.
@@ -3144,7 +3067,6 @@ body.is-home .foot {
   }
 
   .hn-ai-grid,
-  .hn-fit,
   .hn-explorer__grid {
     grid-template-columns: 1fr;
   }

@@ -69,7 +69,6 @@
         <svg class="brand__mark" viewBox="0 0 276 394" aria-hidden="true"><use href="../static/hinoki-logo.svg#mark"/></svg>
         <svg class="brand__word" viewBox="0 0 655 184" role="img" aria-label="hinoki"><use href="../static/hinoki-logo.svg#wordmark"/></svg>
       </a>
-      <span class="status-chip" data-project-stage>pre-alpha</span>
       <div class="docs-version" data-docs-version hidden>
         <button class="status-chip docs-version__trigger" type="button" data-docs-version-trigger aria-controls="docs-version-menu" aria-expanded="false" aria-label="Choose documentation version">
           <span data-docs-version-current>dev</span>
@@ -254,15 +253,15 @@
           <h1 id="release-checklist">Release checklist<a class="headerlink" href="#release-checklist" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:09 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:10:08 UTC">December 17, 2026</span></span>
             <span>6 min read</span>
           </p>
           
         </header>
         
 <p>How a Hinoki release is prepared. Nothing here runs by itself: the release
-build workflow produces files, and publishing them is a manual decision of the
-owner.</p>
+build workflow produces files, and publishing them happens only when the owner
+publishes a GitHub release and approves the <code>pypi</code> environment.</p>
 <h2 id="what-a-release-contains">What a release contains<a class="headerlink" href="#what-a-release-contains" title="Permanent link">&para;</a></h2>
 <p>The PyPI package is named <code>hinoki-api</code>; the module you import is <code>hinoki</code>
 (<code>pip install hinoki-api</code>, <code>import hinoki</code>). The <code>hinoki</code> name on PyPI belongs to
@@ -317,7 +316,7 @@ default one. Measure a build before relying on its duration.</p>
    release, also reword its Summary sentence and the intro of
    <a href="../changelog/">Changelog</a>, and drop the rule on fix entries from <code>CLAUDE.md</code>,
    <code>CONTRIBUTING.md</code> and the pull request template.</li>
-<li>Update <a href="../status/">Status</a> and the <code>Pre-alpha, not released</code> notes in the
+<li>Update <a href="../status/">Status</a> and the status notes in the
    README if they no longer hold.</li>
 <li>Merge these changes by pull request.</li>
 </ol>
@@ -326,15 +325,13 @@ default one. Measure a build before relying on its duration.</p>
 benchmark/capture snapshots such as <code>docs/rust-crud-orientation.md</code>,
 <code>docs/getting-started.md</code>, and <code>theme/home.html</code> as-is unless re-recorded):</p>
 <ul>
-<li><code>pyproject.toml</code>: set <code>version = "0.1.0"</code>, update <code>description</code>, and change
-  <code>"Development Status :: 2 - Pre-Alpha"</code> to <code>"Development Status :: 3 - Alpha"</code>.</li>
+<li><code>pyproject.toml</code>: set <code>version = "0.1.0"</code>.</li>
 <li><code>Cargo.toml</code>: set <code>[workspace.package] version = "0.1.0"</code> (inherited by
   <code>crates/bindings/Cargo.toml</code>, <code>crates/orm/Cargo.toml</code>, <code>crates/kiso/Cargo.toml</code>,
   <code>crates/mail/Cargo.toml</code>, <code>crates/template/Cargo.toml</code>,
   <code>crates/ratelimit/Cargo.toml</code>, and <code>crates/outbound/Cargo.toml</code>).</li>
 <li><code>uv.lock</code>, <code>Cargo.lock</code>, and <code>fuzz/Cargo.lock</code>: refresh with the commands below.</li>
-<li><code>mkdocs.yml</code> (<code>copyright</code>), <code>theme/main.html</code> (remove the <code>pre-alpha</code> chip),
-  <code>README.md</code> (status badge and pre-alpha banner), <code>docs/status.md</code>, and
+<li><code>mkdocs.yml</code> (<code>copyright</code>), <code>docs/status.md</code>, and
   <code>CHANGELOG.md</code> (<code>[Unreleased]</code> -&gt; <code>[0.1.0] - YYYY-MM-DD</code>).</li>
 </ul>
 <p>Exact refresh and verification commands (tagging <code>v0.1.0</code> and publishing to PyPI
@@ -380,22 +377,20 @@ same release:</p>
 <ol>
 <li>Run the checks of <a href="#before-the-release">Before the release</a>, steps 1 and 2,
    and set the two versions above. Refresh <code>uv.lock</code>, <code>Cargo.lock</code> and
-   <code>fuzz/Cargo.lock</code> with the commands of the version-bump plan. Do not change
-   the <code>Pre-Alpha</code> classifier, the <code>pre-alpha</code> chip or the README banner: those
-   change with <code>0.1.0</code>.</li>
+   <code>fuzz/Cargo.lock</code> with the commands of the version-bump plan.</li>
 <li>Keep <code>CHANGELOG.md</code> at <code>Unreleased</code>; it becomes <code>[0.1.0]</code> only with the final
    release.</li>
 <li>Build and inspect the artifacts as in
    <a href="#build-and-inspect-the-artifacts">Build and inspect the artifacts</a> and check
    that the wheel file name carries <code>0.1.0rc1</code>.</li>
-<li>Publish to PyPI as in <a href="#publish">Publish</a>, steps 1 and 2, and install with
-   <code>pip install --pre hinoki-api</code> to run <code>scripts/smoke_wheel.py</code>.</li>
-<li>Tag <code>v0.1.0rc1</code> only after the owner decides to. The tag starts both the
-   release build and the documentation workflow. The <code>release</code> job of
+<li>Publish as in <a href="#publish">Publish</a>: create the tag <code>v0.1.0rc1</code>, publish the
+   GitHub release as a pre-release and approve the <code>pypi</code> environment. Then
+   install with <code>pip install --pre hinoki-api</code> and run
+   <code>scripts/smoke_wheel.py</code>.</li>
+<li>The tag also starts the documentation workflow. The <code>release</code> job of
    <code>deploy-docs.yml</code> accepts only <code>vX.Y.Z</code> tags and fails the validation step
    for <code>v0.1.0rc1</code>, so no versioned or <code>stable</code> documentation is published for a
    candidate; the development documentation stays the reference.</li>
-<li>Mark the GitHub release as a pre-release.</li>
 </ol>
 <p>Fixes found in a candidate go to <code>main</code> by pull request; the next candidate
 increments the number (<code>0.1.0rc2</code>, <code>0.1.0-rc.2</code>). The final <code>0.1.0</code> follows the
@@ -425,18 +420,33 @@ rm<span class="w"> </span>-rf<span class="w"> </span><span class="s2">"</span><s
 uvx<span class="w"> </span>twine<span class="w"> </span>check<span class="w"> </span>dist/*/*
 </code></pre></div>
 <h2 id="publish">Publish<a class="headerlink" href="#publish" title="Permanent link">&para;</a></h2>
-<p>The repository has no automated publishing and no PyPI credentials. Publishing
-is the owner's action:</p>
+<p><code>.github/workflows/publish.yml</code> publishes to PyPI when a GitHub release is
+published. It calls <code>release-build.yml</code> (wheels, sdist and their smoke tests),
+checks that the release tag is <code>v</code> plus <code>project.version</code>, and uploads the
+artifacts with PyPI trusted publishing: no token is stored in the repository.</p>
+<p>One-time setup by the owner:</p>
 <ol>
-<li>Upload <code>dist/*/*</code> to PyPI by the owner's chosen method (a project token or
-   trusted publishing configured for this repository).</li>
-<li>Install the published version in a clean environment and run
-   <code>python scripts/smoke_wheel.py</code> with that environment's interpreter.</li>
-<li>Tag the release <code>vX.Y.Z</code>. The tag must equal <code>project.version</code>: the
-   <code>release</code> job of <code>deploy-docs.yml</code> checks it and publishes the versioned
-   documentation (see <a href="../documentation-versions/">Documentation versions</a>).
-   The development documentation must be published first.</li>
+<li>On PyPI, add a pending publisher for the project <code>hinoki-api</code> with owner
+   <code>caspel26</code>, repository <code>hinoki</code>, workflow <code>publish.yml</code> and environment
+   <code>pypi</code>.</li>
+<li>On GitHub, create the environment <code>pypi</code> (Settings, Environments) and add a
+   required reviewer, so every upload waits for an approval.</li>
 </ol>
+<p>For each release:</p>
+<ol>
+<li>Create the tag <code>vX.Y.Z</code> (or <code>vX.Y.ZrcN</code> for a candidate) and publish the
+   GitHub release from it. Mark a candidate as a pre-release. The tag must
+   equal <code>project.version</code>.</li>
+<li>Approve the <code>pypi</code> environment when the workflow waits for it.</li>
+<li>Install the published version in a clean environment (<code>pip install --pre
+   hinoki-api</code> for a candidate) and run <code>python scripts/smoke_wheel.py</code> with
+   that environment's interpreter.</li>
+</ol>
+<p>Pushing the tag also starts <code>release-build.yml</code> and <code>deploy-docs.yml</code> on their
+own; the build then runs a second time from the release event. The <code>release</code>
+job of <code>deploy-docs.yml</code> publishes versioned documentation only for <code>vX.Y.Z</code>
+tags and fails its validation step for a candidate tag (see
+<a href="#release-candidate">Release candidate</a>).</p>
 <h2 id="signed-release-assets">Signed release assets<a class="headerlink" href="#signed-release-assets" title="Permanent link">&para;</a></h2>
 <p><code>.github/workflows/sign-release.yml</code> attaches a keyless Sigstore bundle,
 <code>&lt;asset&gt;.sigstore.json</code>, to every asset of a release when it is published. For a
@@ -489,7 +499,7 @@ later is still produced elsewhere.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:09 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:10:08 UTC">December 17, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/release.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -543,7 +553,7 @@ later is still produced elsewhere.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span> <span class="chip">pre-alpha</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>
