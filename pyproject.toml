@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "hinoki-api"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Python API framework with a Rust extension for routing, schemas, cryptography and SQL ORM."
 readme = "README.md"
 license = "MIT"

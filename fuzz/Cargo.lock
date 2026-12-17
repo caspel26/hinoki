@@ -346,9 +346,9 @@ dependencies = [
 
 [[package]]
 name = "deadpool-postgres"
-version = "0.14.2"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65a536565624b97fc19f758cd01b15d12908d3344425066efc8162236fbd3749"
+checksum = "73ae0d1a6b3abf2e959a982672706e462c200844d26372a4120d4c7585d41342"
 dependencies = [
  "async-trait",
  "deadpool",
@@ -669,7 +669,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hinoki-bindings"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -680,6 +680,7 @@ dependencies = [
  "hinoki-orm",
  "hinoki-outbound",
  "hinoki-ratelimit",
+ "hinoki-template",
  "hmac",
  "kiso",
  "libc",
@@ -705,10 +706,11 @@ dependencies = [
 
 [[package]]
 name = "hinoki-mail"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
+ "hinoki-template",
  "idna",
  "rustls",
  "rustls-pki-types",
@@ -720,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "hinoki-orm"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "bytes",
  "deadpool-postgres",
@@ -740,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "hinoki-outbound"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",
@@ -757,13 +759,17 @@ dependencies = [
 
 [[package]]
 name = "hinoki-ratelimit"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "hinoki-orm",
  "percent-encoding",
  "sha2 0.11.3",
  "tokio",
 ]
+
+[[package]]
+name = "hinoki-template"
+version = "0.1.0-rc.2"
 
 [[package]]
 name = "hmac"
@@ -1016,7 +1022,7 @@ dependencies = [
 
 [[package]]
 name = "kiso"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "brotli",
  "bytes",
@@ -1602,9 +1608,9 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.42.0"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4edff0039f148731aee2fd80f76dbfeb12d204ab3d1c544838d34e02151049b"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
 dependencies = [
  "bitflags",
  "fallible-iterator 0.3.0",
@@ -2055,9 +2061,9 @@ dependencies = [
 
 [[package]]
 name = "tokio-rusqlite"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cef2b2b09428079c22bf68cb48170c80b4f8c9c3ae1879aabfc22a94b5eaf2a1"
+checksum = "bf2a5f12f89def36f15f2ed88aae9101320b9476766b02a63b3349e05b49e33a"
 dependencies = [
  "crossbeam-channel",
  "rusqlite",
