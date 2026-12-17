@@ -1,6 +1,6 @@
 # Guides
 
-One page per task. Start with data and endpoints, then add access, rules and runtime concerns as you need them. New to Hinoki? Take the [tutorial](https://hinoki.caspel.dev/dev/tutorial/index.md) or the [quick start](https://hinoki.caspel.dev/dev/quick-start.md) first, or read the [examples](https://github.com/caspel26/hinoki/tree/main/examples) in order: Notes (easy), Tracker (medium) and Blog (complete), plus the focused Mailroom (outbound email).
+One page per task. Start with data and endpoints, then add access, rules and runtime concerns as you need them. New to Hinoki? Take the [tutorial](https://hinoki.caspel.dev/dev/tutorial/index.md) or the [quick start](https://hinoki.caspel.dev/dev/quick-start.md) first, or read the [examples](https://github.com/caspel26/hinoki/tree/main/examples) in order: Notes (easy), Tracker (medium) and Blog (complete), plus the focused Mailroom (outbound email), Pantry (a port from FastAPI) and Library (a port from Django Ninja).
 
 ## Data
 
