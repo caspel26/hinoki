@@ -19,6 +19,8 @@
   <a href="https://github.com/caspel26/hinoki/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/caspel26/hinoki/codeql.yml?branch=main&label=CodeQL&labelColor=1d1a24"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/caspel26/hinoki"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/caspel26/hinoki/badge"></a>
   <a href="https://www.bestpractices.dev/projects/16941"><img alt="OpenSSF Best Practices" src="https://www.bestpractices.dev/projects/16941/badge"></a>
+  <a href="https://pypi.org/project/hinoki-api/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/hinoki-api?color=g&logo=pypi&logoColor=white&labelColor=1d1a24"></a>
+  <a href="https://github.com/astral-sh/ruff"><img alt="Ruff" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json"></a>
   <img alt="Python 3.12, 3.13 and 3.14" src="https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-7a55c4?labelColor=1d1a24">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-7a55c4?labelColor=1d1a24"></a>
 </p>
@@ -29,6 +31,7 @@
   <a href="https://hinoki.caspel.dev/dev/tutorial/">Tutorial</a> ·
   <a href="https://hinoki.caspel.dev/dev/benchmarks/">Benchmarks</a> ·
   <a href="examples/README.md">Examples</a> ·
+  <a href="https://pypi.org/project/hinoki-api/">PyPI</a> ·
   <a href="https://hinoki.caspel.dev/dev/status/">Status</a>
 </p>
 
