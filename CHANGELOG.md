@@ -2,11 +2,71 @@
 
 What each Hinoki release contains, newest first.
 
-## [Unreleased]
+## [0.1.0rc1] - 2026-12-17
 
 ### 🎯 Summary
 
-This section will become Hinoki's first release, planned as `0.1.0`; nothing has been released yet, so every entry describes what Hinoki does.
+The first release candidate of Hinoki `0.1.0`. This is the first release, so every entry below describes what Hinoki does. A short tour first; each step links to its guide.
+
+**1. Declare a model, a schema and generated CRUD** (`docs/models.md`, `docs/crud.md`). One declaration drives routing, validation, access, the OpenAPI document and the test client (excerpt of the Blog's posts app):
+
+```python
+@db.table("posts")
+class Post(Model):
+    id: UUID = pk(default_factory=uuid4)
+    title: str = field(max_length=80, index=True)
+    body: str = field(max_length=2000, default="")
+
+
+routes: list[Includable] = [
+    crud(
+        Post,
+        path="",
+        read=PostOut,
+        create=PostIn,
+        update=PostPatch,
+        delete=True,
+        access=CrudAccess(default=writers, list=readers, retrieve=readers),
+        filters=PostFilters,
+    ),
+    stats,
+]
+```
+
+**2. Write what is not CRUD as a plain function** (`docs/function-endpoints.md`). `@http.get`, `@http.post`, `@http.put`, `@http.patch`, `@http.delete` and `@http.query` take the same `access` and `atomic` options:
+
+```python
+@http.get("/stats", access=readers)
+async def stats() -> PostStats:
+    return PostStats(total=await Post.all().acount())
+```
+
+**3. Let the project check itself** (`docs/rules.md`). `hinoki check` runs the architecture rules before the server starts and names the file, the line and the fix:
+
+```console
+$ hinoki check
+blog/apps/posts/api.py:13: HNK-TXN-001 [violated] POST /posts/drafts (create_draft) does not declare atomic=True
+  fix: add atomic=True to the action, or declare it on its RouteGroup(..., atomic=True) or API class; ...
+9 rule(s): 1 violated, 0 unverifiable, 0 waived
+```
+
+**4. Change tables through reviewed SQL** (`docs/migrations.md`). Nothing connects to a database when you import an app:
+
+```sh
+hinoki migrations plan posts     # writes the SQL file to review
+hinoki migrations apply          # runs it, explicitly
+```
+
+**5. Run it** (`docs/quick-start.md`, `docs/serving.md`). A new project serves on Kiso, Hinoki's own Rust server, with interactive API docs:
+
+```sh
+hinoki new blog
+cd blog
+hinoki dev          # API docs at http://127.0.0.1:8000/docs
+hinoki routes       # every route with its access policy
+```
+
+Beyond this tour the release covers authentication and access policies, SQLite, PostgreSQL, MySQL and MariaDB, a cache, events, email, storage, background jobs and outbound HTTP clients, an admin, MCP servers for the application and for development, and `hinoki llms` for coding agents. The entries below list each one. Four complete projects in `examples/` (Notes, Tracker, Blog, Mailroom) show them together.
 
 ### ✨ New Features
 
