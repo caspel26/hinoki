@@ -254,8 +254,8 @@
           <h1 id="release-checklist">Release checklist<a class="headerlink" href="#release-checklist" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:07:35 UTC">December 13, 2026</span></span>
-            <span>4 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:09 UTC">December 16, 2026</span></span>
+            <span>6 min read</span>
           </p>
           
         </header>
@@ -303,9 +303,9 @@ default one. Measure a build before relying on its duration.</p>
    samples with a retained baseline (see <a href="../benchmarks/">Benchmarks</a>).</li>
 <li>Set the version, which must be the same in <code>pyproject.toml</code>
    (<code>project.version</code>) and in the workspace <code>Cargo.toml</code>
-   (<code>workspace.package.version</code>). All six workspace crates
+   (<code>workspace.package.version</code>). All seven workspace crates
    (<code>crates/bindings</code>, <code>crates/orm</code>, <code>crates/kiso</code>, <code>crates/mail</code>,
-   <code>crates/ratelimit</code>, <code>crates/outbound</code>) inherit <code>version.workspace = true</code>.
+   <code>crates/template</code>, <code>crates/ratelimit</code>, <code>crates/outbound</code>) inherit <code>version.workspace = true</code>.
    Update lockfiles and docsite metadata (<code>uv lock</code>, <code>cargo update --workspace</code>,
    <code>mkdocs.yml</code>, <code>theme/main.html</code>); <code>docsite/hooks.py</code> reads <code>project.version</code>
    from <code>pyproject.toml</code> for the footer version variable.</li>
@@ -330,8 +330,8 @@ benchmark/capture snapshots such as <code>docs/rust-crud-orientation.md</code>,
   <code>"Development Status :: 2 - Pre-Alpha"</code> to <code>"Development Status :: 3 - Alpha"</code>.</li>
 <li><code>Cargo.toml</code>: set <code>[workspace.package] version = "0.1.0"</code> (inherited by
   <code>crates/bindings/Cargo.toml</code>, <code>crates/orm/Cargo.toml</code>, <code>crates/kiso/Cargo.toml</code>,
-  <code>crates/mail/Cargo.toml</code>, <code>crates/ratelimit/Cargo.toml</code>, and
-  <code>crates/outbound/Cargo.toml</code>).</li>
+  <code>crates/mail/Cargo.toml</code>, <code>crates/template/Cargo.toml</code>,
+  <code>crates/ratelimit/Cargo.toml</code>, and <code>crates/outbound/Cargo.toml</code>).</li>
 <li><code>uv.lock</code>, <code>Cargo.lock</code>, and <code>fuzz/Cargo.lock</code>: refresh with the commands below.</li>
 <li><code>mkdocs.yml</code> (<code>copyright</code>), <code>theme/main.html</code> (remove the <code>pre-alpha</code> chip),
   <code>README.md</code> (status badge and pre-alpha banner), <code>docs/status.md</code>, and
@@ -348,6 +348,58 @@ uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </
 uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </span>pytest<span class="w"> </span>--cov
 cargo<span class="w"> </span>fmt<span class="w"> </span>--all<span class="w"> </span>--check<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span>clippy<span class="w"> </span>--workspace<span class="w"> </span>--all-targets<span class="w"> </span>--<span class="w"> </span>-D<span class="w"> </span>warnings<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>cargo<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--workspace
 </code></pre></div>
+<h2 id="release-candidate">Release candidate<a class="headerlink" href="#release-candidate" title="Permanent link">&para;</a></h2>
+<p>A release candidate (<code>0.1.0rc1</code>) is cut before <code>0.1.0</code> so that the artifacts
+can be installed and tried without becoming the version that people get by
+default: pip ignores pre-releases unless asked (<code>pip install --pre hinoki-api</code>
+or an exact pin).</p>
+<p>Version spelling differs between the two ecosystems and both files must say the
+same release:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Field</th>
+<th>Value for the first candidate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pyproject.toml</code></td>
+<td><code>project.version</code> (PEP 440)</td>
+<td><code>0.1.0rc1</code></td>
+</tr>
+<tr>
+<td><code>Cargo.toml</code></td>
+<td><code>workspace.package.version</code> (SemVer)</td>
+<td><code>0.1.0-rc.1</code></td>
+</tr>
+</tbody>
+</table>
+<p>Steps:</p>
+<ol>
+<li>Run the checks of <a href="#before-the-release">Before the release</a>, steps 1 and 2,
+   and set the two versions above. Refresh <code>uv.lock</code>, <code>Cargo.lock</code> and
+   <code>fuzz/Cargo.lock</code> with the commands of the version-bump plan. Do not change
+   the <code>Pre-Alpha</code> classifier, the <code>pre-alpha</code> chip or the README banner: those
+   change with <code>0.1.0</code>.</li>
+<li>Keep <code>CHANGELOG.md</code> at <code>Unreleased</code>; it becomes <code>[0.1.0]</code> only with the final
+   release.</li>
+<li>Build and inspect the artifacts as in
+   <a href="#build-and-inspect-the-artifacts">Build and inspect the artifacts</a> and check
+   that the wheel file name carries <code>0.1.0rc1</code>.</li>
+<li>Publish to PyPI as in <a href="#publish">Publish</a>, steps 1 and 2, and install with
+   <code>pip install --pre hinoki-api</code> to run <code>scripts/smoke_wheel.py</code>.</li>
+<li>Tag <code>v0.1.0rc1</code> only after the owner decides to. The tag starts both the
+   release build and the documentation workflow. The <code>release</code> job of
+   <code>deploy-docs.yml</code> accepts only <code>vX.Y.Z</code> tags and fails the validation step
+   for <code>v0.1.0rc1</code>, so no versioned or <code>stable</code> documentation is published for a
+   candidate; the development documentation stays the reference.</li>
+<li>Mark the GitHub release as a pre-release.</li>
+</ol>
+<p>Fixes found in a candidate go to <code>main</code> by pull request; the next candidate
+increments the number (<code>0.1.0rc2</code>, <code>0.1.0-rc.2</code>). The final <code>0.1.0</code> follows the
+<a href="#010-version-bump-plan-do-not-tag-or-publish-in-the-bump-pr">version-bump plan</a>.</p>
 <h2 id="build-and-inspect-the-artifacts">Build and inspect the artifacts<a class="headerlink" href="#build-and-inspect-the-artifacts" title="Permanent link">&para;</a></h2>
 <p>To dry-run a wheel locally without publishing (the CI workflow
 <code>.github/workflows/release-build.yml</code> runs the same <code>scripts/smoke_wheel.py</code>
@@ -431,13 +483,13 @@ later is still produced elsewhere.</p>
           
             <ul><li><a href="#what-a-release-contains">What a release contains</a></li><li><a href="#before-the-release">Before the release</a>
             <ul><li><a href="#010-version-bump-plan-do-not-tag-or-publish-in-the-bump-pr">0.1.0 version-bump plan (do not tag or publish in the bump PR)</a></li></ul>
-          </li><li><a href="#build-and-inspect-the-artifacts">Build and inspect the artifacts</a></li><li><a href="#publish">Publish</a></li><li><a href="#signed-release-assets">Signed release assets</a></li><li><a href="#after-the-release">After the release</a></li></ul>
+          </li><li><a href="#release-candidate">Release candidate</a></li><li><a href="#build-and-inspect-the-artifacts">Build and inspect the artifacts</a></li><li><a href="#publish">Publish</a></li><li><a href="#signed-release-assets">Signed release assets</a></li><li><a href="#after-the-release">After the release</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 10:07:35 UTC">December 13, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:09 UTC">December 16, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/release.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

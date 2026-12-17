@@ -32,9 +32,9 @@ default one. Measure a build before relying on its duration.
    samples with a retained baseline (see [Benchmarks](https://hinoki.caspel.dev/dev/benchmarks.md)).
 3. Set the version, which must be the same in `pyproject.toml`
    (`project.version`) and in the workspace `Cargo.toml`
-   (`workspace.package.version`). All six workspace crates
+   (`workspace.package.version`). All seven workspace crates
    (`crates/bindings`, `crates/orm`, `crates/kiso`, `crates/mail`,
-   `crates/ratelimit`, `crates/outbound`) inherit `version.workspace = true`.
+   `crates/template`, `crates/ratelimit`, `crates/outbound`) inherit `version.workspace = true`.
    Update lockfiles and docsite metadata (`uv lock`, `cargo update --workspace`,
    `mkdocs.yml`, `theme/main.html`); `docsite/hooks.py` reads `project.version`
    from `pyproject.toml` for the footer version variable.
@@ -60,8 +60,8 @@ benchmark/capture snapshots such as `docs/rust-crud-orientation.md`,
   `"Development Status :: 2 - Pre-Alpha"` to `"Development Status :: 3 - Alpha"`.
 - `Cargo.toml`: set `[workspace.package] version = "0.1.0"` (inherited by
   `crates/bindings/Cargo.toml`, `crates/orm/Cargo.toml`, `crates/kiso/Cargo.toml`,
-  `crates/mail/Cargo.toml`, `crates/ratelimit/Cargo.toml`, and
-  `crates/outbound/Cargo.toml`).
+  `crates/mail/Cargo.toml`, `crates/template/Cargo.toml`,
+  `crates/ratelimit/Cargo.toml`, and `crates/outbound/Cargo.toml`).
 - `uv.lock`, `Cargo.lock`, and `fuzz/Cargo.lock`: refresh with the commands below.
 - `mkdocs.yml` (`copyright`), `theme/main.html` (remove the `pre-alpha` chip),
   `README.md` (status badge and pre-alpha banner), `docs/status.md`, and
@@ -80,6 +80,46 @@ uv run --locked ruff check . && uv run --locked ruff format --check . && uv run 
 uv run --locked pytest --cov
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
+
+## Release candidate
+
+A release candidate (`0.1.0rc1`) is cut before `0.1.0` so that the artifacts
+can be installed and tried without becoming the version that people get by
+default: pip ignores pre-releases unless asked (`pip install --pre hinoki-api`
+or an exact pin).
+
+Version spelling differs between the two ecosystems and both files must say the
+same release:
+
+| File | Field | Value for the first candidate |
+| --- | --- | --- |
+| `pyproject.toml` | `project.version` (PEP 440) | `0.1.0rc1` |
+| `Cargo.toml` | `workspace.package.version` (SemVer) | `0.1.0-rc.1` |
+
+Steps:
+
+1. Run the checks of [Before the release](https://hinoki.caspel.dev/dev/release.md#before-the-release), steps 1 and 2,
+   and set the two versions above. Refresh `uv.lock`, `Cargo.lock` and
+   `fuzz/Cargo.lock` with the commands of the version-bump plan. Do not change
+   the `Pre-Alpha` classifier, the `pre-alpha` chip or the README banner: those
+   change with `0.1.0`.
+2. Keep `CHANGELOG.md` at `Unreleased`; it becomes `[0.1.0]` only with the final
+   release.
+3. Build and inspect the artifacts as in
+   [Build and inspect the artifacts](https://hinoki.caspel.dev/dev/release.md#build-and-inspect-the-artifacts) and check
+   that the wheel file name carries `0.1.0rc1`.
+4. Publish to PyPI as in [Publish](https://hinoki.caspel.dev/dev/release.md#publish), steps 1 and 2, and install with
+   `pip install --pre hinoki-api` to run `scripts/smoke_wheel.py`.
+5. Tag `v0.1.0rc1` only after the owner decides to. The tag starts both the
+   release build and the documentation workflow. The `release` job of
+   `deploy-docs.yml` accepts only `vX.Y.Z` tags and fails the validation step
+   for `v0.1.0rc1`, so no versioned or `stable` documentation is published for a
+   candidate; the development documentation stays the reference.
+6. Mark the GitHub release as a pre-release.
+
+Fixes found in a candidate go to `main` by pull request; the next candidate
+increments the number (`0.1.0rc2`, `0.1.0-rc.2`). The final `0.1.0` follows the
+[version-bump plan](https://hinoki.caspel.dev/dev/release.md#010-version-bump-plan-do-not-tag-or-publish-in-the-bump-pr).
 
 ## Build and inspect the artifacts
 
