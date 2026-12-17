@@ -146,14 +146,14 @@ No database is created or contacted. Create the tables with
 
 ## Where Hinoki comes from {#where-hinoki-comes-from}
 
-The generated `pyproject.toml` names this repository as the source of Hinoki under `[tool.uv.sources]`, not PyPI; the [`hinoki` name on PyPI](https://pypi.org/project/hinoki/) belongs to an unrelated legacy package:
+A project created by an installed Hinoki installs [`hinoki-api`](https://pypi.org/project/hinoki-api/) from PyPI, within the release line that created it (for example `hinoki-api[granian]~=0.1.0rc1`), so `uv sync` needs neither Git nor a Rust toolchain where a wheel is available. A checkout or a Git revision is written under `[tool.uv.sources]` instead:
 
-| Given | Source written |
+| Given | Hinoki installed from |
 | --- | --- |
 | `--hinoki /path/to/checkout` | that checkout, editable |
 | `--hinoki https://github.com/caspel26/hinoki@REV` (or `git+https://...`) | that repository, pinned to `REV` when given |
 | nothing, running from a source checkout | the checkout you ran it from |
-| nothing, any other installation | the public repository, default branch |
+| nothing, any other installation | PyPI, no `[tool.uv.sources]` entry |
 
 Checkout paths and Git source values are escaped as TOML strings.
 

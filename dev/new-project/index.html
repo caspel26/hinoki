@@ -609,7 +609,7 @@
           <h1 id="create-a-project">Create a project<a class="headerlink" href="#create-a-project" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:18:18 UTC">December 17, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 18:27:35 UTC">December 17, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -823,12 +823,12 @@ database</a> lists the URL forms and the connection fields.</p>
 <code>NOTES_SERVER__SERVER</code> and <code>--server</code> on <code>dev</code> and <code>serve</code> override the choice.
 <a href="../serving/">Serve an application</a> compares the two.</p>
 <h2 id="where-hinoki-comes-from">Where Hinoki comes from<a class="headerlink" href="#where-hinoki-comes-from" title="Permanent link">&para;</a></h2>
-<p>The generated <code>pyproject.toml</code> names this repository as the source of Hinoki under <code>[tool.uv.sources]</code>, not PyPI; the <a href="https://pypi.org/project/hinoki/"><code>hinoki</code> name on PyPI</a> belongs to an unrelated legacy package:</p>
+<p>A project created by an installed Hinoki installs <a href="https://pypi.org/project/hinoki-api/"><code>hinoki-api</code></a> from PyPI, within the release line that created it (for example <code>hinoki-api[granian]~=0.1.0rc1</code>), so <code>uv sync</code> needs neither Git nor a Rust toolchain where a wheel is available. A checkout or a Git revision is written under <code>[tool.uv.sources]</code> instead:</p>
 <table>
 <thead>
 <tr>
 <th>Given</th>
-<th>Source written</th>
+<th>Hinoki installed from</th>
 </tr>
 </thead>
 <tbody>
@@ -846,7 +846,7 @@ database</a> lists the URL forms and the connection fields.</p>
 </tr>
 <tr>
 <td>nothing, any other installation</td>
-<td>the public repository, default branch</td>
+<td>PyPI, no <code>[tool.uv.sources]</code> entry</td>
 </tr>
 </tbody>
 </table>
@@ -905,7 +905,7 @@ database</a> lists the URL forms and the connection fields.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:18:18 UTC">December 17, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 18:27:35 UTC">December 17, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/new-project.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
