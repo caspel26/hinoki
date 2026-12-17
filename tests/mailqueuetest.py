@@ -23,6 +23,7 @@ from hinoki.mailqueue import (
     EmailQueueFull,
     EmailQueueWorker,
     QueuedMail,
+    _acquire_unless_stopped,
     message_from_json,
     message_to_json,
 )
@@ -807,3 +808,26 @@ async def test_a_worker_stopped_gracefully_with_sigterm_loses_nothing(
 
 async def _is_sent(queue: EmailQueue, mail_id: str) -> bool:
     return (await row_of(queue, mail_id)).status == "sent"
+
+
+@pytest.mark.parametrize("steps", range(5))
+async def test_cancelling_the_wait_for_a_slot_is_not_swallowed(steps: int) -> None:
+    sem = asyncio.Semaphore(0)
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(_acquire_unless_stopped(sem, stop))
+    await asyncio.sleep(0)
+    stop.set()
+    for _ in range(steps):
+        await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_a_stop_while_waiting_for_a_slot_gives_up_quietly() -> None:
+    sem = asyncio.Semaphore(0)
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(_acquire_unless_stopped(sem, stop))
+    await asyncio.sleep(0)
+    stop.set()
+    assert await task is False
