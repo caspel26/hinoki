@@ -99,8 +99,8 @@ Steps:
 1. Run the checks of [Before the release](https://hinoki.caspel.dev/dev/release.md#before-the-release), steps 1 and 2,
    and set the two versions above. Refresh `uv.lock`, `Cargo.lock` and
    `fuzz/Cargo.lock` with the commands of the version-bump plan.
-2. Keep `CHANGELOG.md` at `Unreleased`; it becomes `[0.1.0]` only with the final
-   release.
+2. In `CHANGELOG.md`, turn `Unreleased` into `[0.1.0rc1] - date`; the final
+   release renames it to `[0.1.0]`. The first release has no fix entries.
 3. Build and inspect the artifacts as in
    [Build and inspect the artifacts](https://hinoki.caspel.dev/dev/release.md#build-and-inspect-the-artifacts) and check
    that the wheel file name carries `0.1.0rc1`.

@@ -216,16 +216,16 @@
         <div class="hn-install" data-hn-tabs>
           <div class="hn-install__head">
             <div class="hn-install__tabs" role="tablist" aria-label="Start commands" data-slider>
-              <button type="button" role="tab" id="hn-it-0" aria-controls="hn-ip-0" aria-selected="true">Checkout</button>
+              <button type="button" role="tab" id="hn-it-0" aria-controls="hn-ip-0" aria-selected="true">Install</button>
               <button type="button" role="tab" id="hn-it-1" aria-controls="hn-ip-1" aria-selected="false" tabindex="-1">Example</button>
               <button type="button" role="tab" id="hn-it-2" aria-controls="hn-ip-2" aria-selected="false" tabindex="-1">Agent MCP</button>
             </div>
             <span class="hn-install__hint">uv · python 3.12+</span>
           </div>
           <div id="hn-ip-0" role="tabpanel" aria-labelledby="hn-it-0" class="hn-install__panel">
-            <pre class="hn-code"><span class="k">$</span> git clone https://github.com/caspel26/hinoki
-<span class="k">$</span> cd hinoki &amp;&amp; uv sync --locked</pre>
-            <button type="button" class="hn-copy" data-hn-copy data-copy-text="git clone https://github.com/caspel26/hinoki && cd hinoki && uv sync --locked">Copy</button>
+            <pre class="hn-code"><span class="k">$</span> uv tool install hinoki-api
+<span class="k">$</span> hinoki new blog &amp;&amp; cd blog &amp;&amp; hinoki dev</pre>
+            <button type="button" class="hn-copy" data-hn-copy data-copy-text="uv tool install hinoki-api && hinoki new blog && cd blog && hinoki dev">Copy</button>
           </div>
           <div id="hn-ip-1" role="tabpanel" aria-labelledby="hn-it-1" class="hn-install__panel" hidden>
             <pre class="hn-code"><span class="k">$</span> cd examples/notes
@@ -1184,7 +1184,7 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
                 <span class="hn-index__icon"><span class="i i--rocket" aria-hidden="true"></span></span>
                 <b>01</b><h3>Get started</h3><span class="hn-index__go" aria-hidden="true">→</span>
               </a>
-              <p>Install from a checkout and create your first project.</p>
+              <p>Install Hinoki and create your first project.</p>
               <button class="hn-index__toggle" type="button" aria-expanded="false" aria-controls="hn-idx-1"><span class="hn-index__count"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <div class="hn-index__pages" id="hn-idx-1"><ul><li><a href="getting-started/"><i>1.1</i><span>Installation</span></a></li><li><a href="quick-start/"><i>1.2</i><span>Quick start</span></a></li></ul></div>
             </article>
@@ -1294,7 +1294,7 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc1</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

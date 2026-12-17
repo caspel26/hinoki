@@ -233,19 +233,30 @@
           <h1 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 01:56:24 UTC">November 22, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:18:18 UTC">December 17, 2026</span></span>
             <span>1 min read</span>
           </p>
           
         </header>
         
-<p>Hinoki is pre-alpha and installs from a source checkout. You need:</p>
-<ul>
-<li>Python 3.12 or newer</li>
-<li><a href="https://docs.astral.sh/uv/">uv</a> 0.9 or newer</li>
-<li>a stable Rust toolchain from <a href="https://rustup.rs/">rustup</a></li>
-</ul>
+<p>Hinoki installs from PyPI as <code>hinoki-api</code>. You need Python 3.12 or newer and
+<a href="https://docs.astral.sh/uv/">uv</a> 0.9 or newer. Release wheels exist for Linux
+(x86_64 and aarch64) and macOS (arm64 and x86_64); no Rust toolchain is needed
+for them.</p>
+<h2 id="install-from-pypi">Install from PyPI<a class="headerlink" href="#install-from-pypi" title="Permanent link">&para;</a></h2>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span>hinoki-api
+hinoki<span class="w"> </span>version
+</code></pre></div>
+<p><code>uv tool install</code> puts the <code>hinoki</code> command on your <code>PATH</code>. To add Hinoki to an
+existing project instead, run <code>uv add hinoki-api</code> (<code>uv add 'hinoki-api[granian]'</code>
+also installs Granian). If <code>uv</code> does not pick a release candidate, add
+<code>--prerelease allow</code>.</p>
+<p>The <code>hinoki</code> name on PyPI belongs to an unrelated legacy package: install
+<code>hinoki-api</code>, never <code>hinoki</code>.</p>
 <h2 id="install-from-source">Install from source<a class="headerlink" href="#install-from-source" title="Permanent link">&para;</a></h2>
+<p>To work on Hinoki itself, or on a platform without a wheel, build from a
+checkout. This needs a stable Rust toolchain from
+<a href="https://rustup.rs/">rustup</a>.</p>
 <div class="language-sh highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/caspel26/hinoki
 <span class="nb">cd</span><span class="w"> </span>hinoki
 uv<span class="w"> </span>sync<span class="w"> </span>--locked
@@ -253,16 +264,8 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 </code></pre></div>
 <p><code>uv sync --locked</code> builds the Rust extension and installs the development tools.
 The last command confirms the installation:</p>
-<div class="language-text highlight"><pre><span></span><code>hinoki 0.0.1
+<div class="language-text highlight"><pre><span></span><code>hinoki 0.1.0-rc.1
 </code></pre></div>
-<div class="admonition warning">
-<p class="admonition-title">Not on PyPI yet</p>
-<p>Hinoki's package name is <code>hinoki-api</code> and it is not published yet. The
-<a href="https://pypi.org/project/hinoki/"><code>hinoki</code> name on PyPI</a> belongs to an
-unrelated legacy package: do not install it. A project created with
-<code>hinoki new</code> points <code>uv</code> at this checkout in <code>pyproject.toml</code>
-(<code>[tool.uv.sources]</code>), so <code>uv sync</code> never fetches either package by name.</p>
-</div>
 <p>Next: the <a href="../quick-start/">Quick start</a> creates and serves a project.</p>
         
         <aside class="related" aria-label="Related pages">
@@ -286,13 +289,13 @@ unrelated legacy package: do not install it. A project created with
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#install-from-source">Install from source</a></li></ul>
+            <ul><li><a href="#install-from-pypi">Install from PyPI</a></li><li><a href="#install-from-source">Install from source</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 22, 2026 01:56:24 UTC">November 22, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:18:18 UTC">December 17, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/getting-started.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -346,7 +349,7 @@ unrelated legacy package: do not install it. A project created with
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.0.1</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc1</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

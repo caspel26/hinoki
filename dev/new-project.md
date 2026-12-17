@@ -146,7 +146,7 @@ No database is created or contacted. Create the tables with
 
 ## Where Hinoki comes from {#where-hinoki-comes-from}
 
-This repository's pre-alpha Hinoki framework (package `hinoki-api`) is not published on PyPI yet; the [`hinoki` name](https://pypi.org/project/hinoki/) belongs to an unrelated legacy package. The generated `pyproject.toml` therefore names this repository as the source under `[tool.uv.sources]`:
+The generated `pyproject.toml` names this repository as the source of Hinoki under `[tool.uv.sources]`, not PyPI; the [`hinoki` name on PyPI](https://pypi.org/project/hinoki/) belongs to an unrelated legacy package:
 
 | Given | Source written |
 | --- | --- |

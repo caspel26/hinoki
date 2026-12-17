@@ -5,10 +5,11 @@ database is a SQLite file.
 
 ## Create a project
 
-From the Hinoki checkout:
+[Install Hinoki](https://hinoki.caspel.dev/dev/getting-started.md), then run, from the directory where the
+project should go:
 
 ```sh
-uv run hinoki new
+hinoki new
 ```
 
 `hinoki new` asks only what it needs. Give these answers and keep the other
@@ -17,7 +18,7 @@ defaults:
 | Prompt | Default | Answer |
 | --- | --- | --- |
 | Project name | | `notes` |
-| Parent directory | `.` | `..` (beside the checkout) |
+| Parent directory | `.` | `.` |
 | Database | `none` | `sqlite` |
 | Server | `kiso` | `kiso` |
 | Agent instructions (AGENTS.md, CLAUDE.md)? | yes | yes |
@@ -56,7 +57,7 @@ app now?** creates just the project. [Add another app](https://hinoki.caspel.dev
 how to add one later.
 
 !!! tip "Scripts and CI"
-    `uv run hinoki new notes --dir .. --no-input --database sqlite --git --install --app entries`
+    `hinoki new notes --no-input --database sqlite --git --install --app entries`
     gives the same answers without prompts. Plain `--no-input` uses the defaults
     instead: no database, no `git init`, no `uv sync` and no app. All options are
     in [`hinoki new`](https://hinoki.caspel.dev/dev/new-project.md).
@@ -64,7 +65,7 @@ how to add one later.
 ## Check and test it
 
 ```sh
-cd ../notes
+cd notes
 uv run hinoki check
 uv run pytest
 ```

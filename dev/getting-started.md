@@ -1,12 +1,30 @@
 # Installation
 
-Hinoki is pre-alpha and installs from a source checkout. You need:
+Hinoki installs from PyPI as `hinoki-api`. You need Python 3.12 or newer and
+[uv](https://docs.astral.sh/uv/) 0.9 or newer. Release wheels exist for Linux
+(x86_64 and aarch64) and macOS (arm64 and x86_64); no Rust toolchain is needed
+for them.
 
-- Python 3.12 or newer
-- [uv](https://docs.astral.sh/uv/) 0.9 or newer
-- a stable Rust toolchain from [rustup](https://rustup.rs/)
+## Install from PyPI
+
+```sh
+uv tool install hinoki-api
+hinoki version
+```
+
+`uv tool install` puts the `hinoki` command on your `PATH`. To add Hinoki to an
+existing project instead, run `uv add hinoki-api` (`uv add 'hinoki-api[granian]'`
+also installs Granian). If `uv` does not pick a release candidate, add
+`--prerelease allow`.
+
+The `hinoki` name on PyPI belongs to an unrelated legacy package: install
+`hinoki-api`, never `hinoki`.
 
 ## Install from source
+
+To work on Hinoki itself, or on a platform without a wheel, build from a
+checkout. This needs a stable Rust toolchain from
+[rustup](https://rustup.rs/).
 
 ```sh
 git clone https://github.com/caspel26/hinoki
@@ -19,14 +37,7 @@ uv run hinoki version
 The last command confirms the installation:
 
 ```text
-hinoki 0.0.1
+hinoki 0.1.0-rc.1
 ```
-
-!!! warning "Not on PyPI yet"
-    Hinoki's package name is `hinoki-api` and it is not published yet. The
-    [`hinoki` name on PyPI](https://pypi.org/project/hinoki/) belongs to an
-    unrelated legacy package: do not install it. A project created with
-    `hinoki new` points `uv` at this checkout in `pyproject.toml`
-    (`[tool.uv.sources]`), so `uv sync` never fetches either package by name.
 
 Next: the [Quick start](https://hinoki.caspel.dev/dev/quick-start.md) creates and serves a project.
