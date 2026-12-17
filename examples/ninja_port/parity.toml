@@ -1,0 +1,79 @@
+version = 1
+
+# `hinoki parity init --from-openapi openapi.json --output parity.toml` wrote the two
+# GET cases (the second one skipped: it needs a value for book_id). Everything else
+# was added by hand. The django-ninja profile reproduces the old answers, so no
+# divergence is listed.
+
+[headers]
+compare = ["content-type"]
+
+[[case]]
+id = "api_list_books"
+source = "GET /api/books"
+method = "GET"
+path = "/api/books"
+
+[[case]]
+id = "list-limit-out-of-range"
+source = "GET /api/books, limit below its minimum"
+method = "GET"
+path = "/api/books"
+query = { limit = "0" }
+
+[[case]]
+id = "list-page"
+source = "GET /api/books, an offset past the data"
+method = "GET"
+path = "/api/books"
+query = { limit = "5", offset = "5" }
+
+[[case]]
+id = "read-book"
+source = "GET /api/books/{book_id}"
+method = "GET"
+path = "/api/books/1"
+
+[[case]]
+id = "read-book-missing"
+source = "GET /api/books/{book_id}, the 404 of the OpenAPI document"
+method = "GET"
+path = "/api/books/99"
+
+[[case]]
+id = "read-book-not-an-integer"
+source = "GET /api/books/{book_id}, a malformed id"
+method = "GET"
+path = "/api/books/x"
+
+[[case]]
+id = "create-book-without-credentials"
+source = "POST /api/books, no Authorization header"
+method = "POST"
+path = "/api/books"
+json = { title = "Kokoro", pages = 300 }
+
+[[case]]
+id = "create-book-invalid"
+source = "POST /api/books, pages below its minimum"
+method = "POST"
+path = "/api/books"
+headers = { authorization = { env = "LIBRARY_TOKEN", prefix = "Bearer " } }
+json = { title = "Kokoro", pages = 0 }
+
+[[case]]
+id = "create-book-missing-field"
+source = "POST /api/books, pages missing"
+method = "POST"
+path = "/api/books"
+headers = { authorization = { env = "LIBRARY_TOKEN", prefix = "Bearer " } }
+json = { title = "Kokoro" }
+
+# Writes go last: the new book exists on each side only after this case.
+[[case]]
+id = "create-book"
+source = "POST /api/books"
+method = "POST"
+path = "/api/books"
+headers = { authorization = { env = "LIBRARY_TOKEN", prefix = "Bearer " } }
+json = { title = "Kokoro", pages = 300 }

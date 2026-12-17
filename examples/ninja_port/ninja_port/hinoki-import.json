@@ -1,0 +1,113 @@
+{
+  "files": {
+    "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "errors.py": "bda7dcd6badfecd44ca6ec9a66f78afed962d66b816b56abab6c44fec6f9cb1f",
+    "routes.py": "b5b39990aed2b3e9e7b713ec3797659ce88e7ac91c5ac2e36942f465950b963c",
+    "schemas.py": "077c1b65306e5668cfd25e66328317eb60b456f24cc131b0d7061c495f0b0146",
+    "security.py": "bdff76879c8b22f703132bdd150e5eb7a3be6b3e84b89a79c11c05b94ad03ebd"
+  },
+  "generator": "hinoki import openapi",
+  "names": {
+    "access": {
+      "[{\"HttpBearer\":[]}]": "http_bearer_access"
+    },
+    "class": {
+      "component:BookIn": "BookIn",
+      "component:BookOut": "BookOut",
+      "component:ErrorOut": "ErrorOut",
+      "component:PagedBookOut": "PagedBookOut",
+      "query:GET /api/books": "ApiListBooksQuery"
+    },
+    "error": {
+      "404": "Http404"
+    },
+    "field:ApiListBooksQuery": {
+      "limit": "limit",
+      "offset": "offset"
+    },
+    "field:BookIn": {
+      "pages": "pages",
+      "title": "title"
+    },
+    "field:BookOut": {
+      "id": "id",
+      "pages": "pages",
+      "title": "title"
+    },
+    "field:ErrorOut": {
+      "detail": "detail"
+    },
+    "field:PagedBookOut": {
+      "count": "count",
+      "items": "items"
+    },
+    "func:books": {
+      "GET /api/books": "api_list_books",
+      "GET /api/books/{book_id}": "api_read_book",
+      "POST /api/books": "api_create_book"
+    },
+    "module": {
+      "books": "books"
+    },
+    "param:GET /api/books/{book_id}": {
+      "book_id": "book_id"
+    },
+    "provider": {
+      "HttpBearer": "HttpBearer"
+    }
+  },
+  "operations": {
+    "GET /api/books": {
+      "excluded_statuses": [],
+      "function": "api_list_books",
+      "media": [],
+      "module": "books",
+      "not_bound": [],
+      "operation_id": "api_list_books",
+      "path": "/api/books",
+      "renames": {},
+      "skipped": "",
+      "statuses": [
+        200
+      ]
+    },
+    "GET /api/books/{book_id}": {
+      "excluded_statuses": [],
+      "function": "api_read_book",
+      "media": [],
+      "module": "books",
+      "not_bound": [],
+      "operation_id": "api_read_book",
+      "path": "/api/books/{book_id}",
+      "renames": {},
+      "skipped": "",
+      "statuses": [
+        200,
+        404
+      ]
+    },
+    "POST /api/books": {
+      "excluded_statuses": [],
+      "function": "api_create_book",
+      "media": [
+        "application/json"
+      ],
+      "module": "books",
+      "not_bound": [],
+      "operation_id": "api_create_book",
+      "path": "/api/books",
+      "renames": {},
+      "skipped": "",
+      "statuses": [
+        201
+      ]
+    }
+  },
+  "package": "ninja_port",
+  "spec_sha256": "8e4ef1d51b1823b34645c63b327a7548e39a3d93c1e4c73352594fc69b11ee23",
+  "todos": [
+    "TODO(contract): errors: no required string code field; no ErrorContract"
+  ],
+  "version": 1
+}

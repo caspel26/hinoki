@@ -1,0 +1,4 @@
+[project]
+application = "ninja_port.main:app"
+routes = "ninja_port.routes:routes"
+rules = ["ninja_port.rules:policy"]
