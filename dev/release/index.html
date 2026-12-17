@@ -253,7 +253,7 @@
           <h1 id="release-checklist">Release checklist<a class="headerlink" href="#release-checklist" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:18:18 UTC">December 17, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 03:11:24 UTC">December 17, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -387,10 +387,9 @@ same release:</p>
    GitHub release as a pre-release and approve the <code>pypi</code> environment. Then
    install with <code>pip install --pre hinoki-api</code> and run
    <code>scripts/smoke_wheel.py</code>.</li>
-<li>The tag also starts the documentation workflow. The <code>release</code> job of
-   <code>deploy-docs.yml</code> accepts only <code>vX.Y.Z</code> tags and fails the validation step
-   for <code>v0.1.0rc1</code>, so no versioned or <code>stable</code> documentation is published for a
-   candidate; the development documentation stays the reference.</li>
+<li>The documentation workflow starts only for <code>vX.Y.Z</code> tags, so a candidate
+   publishes no versioned or <code>stable</code> documentation; the development
+   documentation stays the reference.</li>
 </ol>
 <p>Fixes found in a candidate go to <code>main</code> by pull request; the next candidate
 increments the number (<code>0.1.0rc2</code>, <code>0.1.0-rc.2</code>). The final <code>0.1.0</code> follows the
@@ -453,7 +452,9 @@ tags and fails its validation step for a candidate tag (see
 release that already exists, run it by hand:</p>
 <div class="language-sh highlight"><pre><span></span><code>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>sign-release.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">tag</span><span class="o">=</span>TAG
 </code></pre></div>
-<p>It skips assets that already have a bundle and never replaces one. Verify a
+<p>It skips assets that already have a bundle and never replaces one. A release with
+no assets, such as a PyPI release whose files live on PyPI, ends with a notice
+instead of a failure. Verify a
 downloaded asset with <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a>:</p>
 <div class="language-sh highlight"><pre><span></span><code>cosign<span class="w"> </span>verify-blob<span class="w"> </span>ASSET<span class="w"> </span>--bundle<span class="w"> </span>ASSET.sigstore.json<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com<span class="w"> </span><span class="se">\</span>
@@ -499,7 +500,7 @@ later is still produced elsewhere.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:18:18 UTC">December 17, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 03:11:24 UTC">December 17, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/release.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
