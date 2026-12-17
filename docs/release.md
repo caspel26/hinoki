@@ -8,8 +8,8 @@ related:
 # Release checklist
 
 How a Hinoki release is prepared. Nothing here runs by itself: the release
-build workflow produces files, and publishing them is a manual decision of the
-owner.
+build workflow produces files, and publishing them happens only when the owner
+publishes a GitHub release and approves the `pypi` environment.
 
 ## What a release contains
 
@@ -53,7 +53,7 @@ default one. Measure a build before relying on its duration.
    release, also reword its Summary sentence and the intro of
    [Changelog](changelog.md), and drop the rule on fix entries from `CLAUDE.md`,
    `CONTRIBUTING.md` and the pull request template.
-6. Update [Status](status.md) and the `Pre-alpha, not released` notes in the
+6. Update [Status](status.md) and the status notes in the
    README if they no longer hold.
 7. Merge these changes by pull request.
 
@@ -63,15 +63,13 @@ When cutting `0.1.0`, update these files together (leaving historical
 benchmark/capture snapshots such as `docs/rust-crud-orientation.md`,
 `docs/getting-started.md`, and `theme/home.html` as-is unless re-recorded):
 
-- `pyproject.toml`: set `version = "0.1.0"`, update `description`, and change
-  `"Development Status :: 2 - Pre-Alpha"` to `"Development Status :: 3 - Alpha"`.
+- `pyproject.toml`: set `version = "0.1.0"`.
 - `Cargo.toml`: set `[workspace.package] version = "0.1.0"` (inherited by
   `crates/bindings/Cargo.toml`, `crates/orm/Cargo.toml`, `crates/kiso/Cargo.toml`,
   `crates/mail/Cargo.toml`, `crates/template/Cargo.toml`,
   `crates/ratelimit/Cargo.toml`, and `crates/outbound/Cargo.toml`).
 - `uv.lock`, `Cargo.lock`, and `fuzz/Cargo.lock`: refresh with the commands below.
-- `mkdocs.yml` (`copyright`), `theme/main.html` (remove the `pre-alpha` chip),
-  `README.md` (status badge and pre-alpha banner), `docs/status.md`, and
+- `mkdocs.yml` (`copyright`), `docs/status.md`, and
   `CHANGELOG.md` (`[Unreleased]` -> `[0.1.0] - YYYY-MM-DD`).
 
 Exact refresh and verification commands (tagging `v0.1.0` and publishing to PyPI
@@ -107,22 +105,20 @@ Steps:
 
 1. Run the checks of [Before the release](#before-the-release), steps 1 and 2,
    and set the two versions above. Refresh `uv.lock`, `Cargo.lock` and
-   `fuzz/Cargo.lock` with the commands of the version-bump plan. Do not change
-   the `Pre-Alpha` classifier, the `pre-alpha` chip or the README banner: those
-   change with `0.1.0`.
+   `fuzz/Cargo.lock` with the commands of the version-bump plan.
 2. Keep `CHANGELOG.md` at `Unreleased`; it becomes `[0.1.0]` only with the final
    release.
 3. Build and inspect the artifacts as in
    [Build and inspect the artifacts](#build-and-inspect-the-artifacts) and check
    that the wheel file name carries `0.1.0rc1`.
-4. Publish to PyPI as in [Publish](#publish), steps 1 and 2, and install with
-   `pip install --pre hinoki-api` to run `scripts/smoke_wheel.py`.
-5. Tag `v0.1.0rc1` only after the owner decides to. The tag starts both the
-   release build and the documentation workflow. The `release` job of
+4. Publish as in [Publish](#publish): create the tag `v0.1.0rc1`, publish the
+   GitHub release as a pre-release and approve the `pypi` environment. Then
+   install with `pip install --pre hinoki-api` and run
+   `scripts/smoke_wheel.py`.
+5. The tag also starts the documentation workflow. The `release` job of
    `deploy-docs.yml` accepts only `vX.Y.Z` tags and fails the validation step
    for `v0.1.0rc1`, so no versioned or `stable` documentation is published for a
    candidate; the development documentation stays the reference.
-6. Mark the GitHub release as a pre-release.
 
 Fixes found in a candidate go to `main` by pull request; the next candidate
 increments the number (`0.1.0rc2`, `0.1.0-rc.2`). The final `0.1.0` follows the
@@ -159,17 +155,34 @@ rm -rf "$TMP_WHEEL"
 
 ## Publish
 
-The repository has no automated publishing and no PyPI credentials. Publishing
-is the owner's action:
+`.github/workflows/publish.yml` publishes to PyPI when a GitHub release is
+published. It calls `release-build.yml` (wheels, sdist and their smoke tests),
+checks that the release tag is `v` plus `project.version`, and uploads the
+artifacts with PyPI trusted publishing: no token is stored in the repository.
 
-1. Upload `dist/*/*` to PyPI by the owner's chosen method (a project token or
-   trusted publishing configured for this repository).
-2. Install the published version in a clean environment and run
-   `python scripts/smoke_wheel.py` with that environment's interpreter.
-3. Tag the release `vX.Y.Z`. The tag must equal `project.version`: the
-   `release` job of `deploy-docs.yml` checks it and publishes the versioned
-   documentation (see [Documentation versions](documentation-versions.md)).
-   The development documentation must be published first.
+One-time setup by the owner:
+
+1. On PyPI, add a pending publisher for the project `hinoki-api` with owner
+   `caspel26`, repository `hinoki`, workflow `publish.yml` and environment
+   `pypi`.
+2. On GitHub, create the environment `pypi` (Settings, Environments) and add a
+   required reviewer, so every upload waits for an approval.
+
+For each release:
+
+1. Create the tag `vX.Y.Z` (or `vX.Y.ZrcN` for a candidate) and publish the
+   GitHub release from it. Mark a candidate as a pre-release. The tag must
+   equal `project.version`.
+2. Approve the `pypi` environment when the workflow waits for it.
+3. Install the published version in a clean environment (`pip install --pre
+   hinoki-api` for a candidate) and run `python scripts/smoke_wheel.py` with
+   that environment's interpreter.
+
+Pushing the tag also starts `release-build.yml` and `deploy-docs.yml` on their
+own; the build then runs a second time from the release event. The `release`
+job of `deploy-docs.yml` publishes versioned documentation only for `vX.Y.Z`
+tags and fails its validation step for a candidate tag (see
+[Release candidate](#release-candidate)).
 
 ## Signed release assets
 
