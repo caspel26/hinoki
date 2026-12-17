@@ -62,8 +62,12 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 
-# Hinoki local development databases of the examples
+# Hinoki local development databases
+.hinoki/
 examples/*/.hinoki/
+
+# macOS
+.DS_Store
 
 # Flask stuff:
 instance/
