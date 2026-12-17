@@ -289,7 +289,7 @@ def test_the_project_has_a_readme_with_the_commands(tmp_path: Path) -> None:
     readme = (create("shop", tmp_path) / "README.md").read_text()
     assert "uv run hinoki dev " in readme and "uv run pytest" in readme
     assert "main:app" not in readme
-    assert "not published on PyPI" in readme
+    assert "published on PyPI as `hinoki-api`" in readme
 
 
 def test_an_empty_existing_directory_is_used(tmp_path: Path) -> None:
