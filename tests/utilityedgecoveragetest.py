@@ -7,6 +7,7 @@ import asyncio
 import inspect
 import io
 import json
+import tomllib
 from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
@@ -48,7 +49,7 @@ from hinoki.runtime.management import modules_for_command
 from hinoki.runtime.requests import build_request, decode_params, header_map, read_body
 from hinoki.runtime.responses import HTTPError
 from hinoki.runtime.tasks import ManagedTasks
-from hinoki.scaffold import REPOSITORY, framework_source, git_source
+from hinoki.scaffold import files
 from hinoki.waivers import WaiverError, parse_waiver
 
 
@@ -281,12 +282,23 @@ def test_optional_upload_binding_caches_an_empty_request_body() -> None:
     assert data.body is not None and data.files == {}
 
 
-def test_scaffold_uses_repository_source_when_not_running_from_checkout(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("version", "specifier"),
+    [
+        ("0.1.0-rc.1", "~=0.1.0rc1"),
+        ("0.2.0-b.3", "~=0.2.0b3"),
+        ("0.1.4", "~=0.1.4"),
+    ],
+)
+def test_scaffold_installs_from_pypi_when_not_running_from_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str, specifier: str
 ) -> None:
     fake_package = tmp_path / "installed" / "lib" / "python" / "hinoki" / "__init__.py"
     monkeypatch.setattr("hinoki.__file__", str(fake_package))
-    assert framework_source() == git_source(REPOSITORY)
+    monkeypatch.setattr("hinoki.__version__", version)
+    config = tomllib.loads(files("shop")["pyproject.toml"])
+    assert config["project"]["dependencies"] == [f"hinoki-api[granian]{specifier}"]
+    assert "uv" not in config["tool"]
 
 
 def test_request_headers_preserve_mapping_iteration_contract() -> None:

@@ -2,6 +2,12 @@
 
 What each Hinoki release contains, newest first.
 
+## [Unreleased]
+
+### Fixed
+
+- `hinoki new` run from an installed package generates a project that installs `hinoki-api` from PyPI. It used to point the project at the repository's default branch, so `uv sync` needed Git and compiled the Rust extension from unreleased code.
+
 ## [0.1.0rc1] - 2026-12-17
 
 ### 🎯 Summary

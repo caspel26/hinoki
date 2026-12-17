@@ -15,6 +15,7 @@ import re
 import sys
 from pathlib import Path
 
+import hinoki
 from hinoki import jsontext
 from hinoki.ai.skills import skill_files
 
@@ -25,7 +26,7 @@ PYPROJECT = """[project]
 name = "{name}"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["hinoki-api[granian]"]
+dependencies = ["{requirement}"]
 
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio", "ruff", "mypy"]
@@ -197,9 +198,9 @@ uv run hinoki migrations apply      # initialize the local SQLite database
 uv run hinoki manage                # list project management commands
 ```
 
-Hinoki is pre-alpha and not published on PyPI: `pyproject.toml` names where `uv`
-finds it under `[tool.uv.sources]`. Change that entry to pin a revision or to use
-another checkout. `AGENTS.md` describes the conventions for people and agents.
+Hinoki is pre-alpha and published on PyPI as `hinoki-api`. To use a checkout or a
+Git revision instead, name it under `[tool.uv.sources]` in `pyproject.toml`
+(`hinoki new --hinoki` writes that entry). `AGENTS.md` describes the conventions for people and agents.
 In a project with `hinoki.toml`, migration commands root the implicit SQLite file
 and a relative SQLite path from the settings beside that manifest, even when they
 run from a subdirectory. Relative SQLite URLs given with `--database` or
@@ -291,10 +292,9 @@ def git_source(spec: str) -> str:
 
 
 def framework_source(source: str | None = None) -> str:
-    """Where ``uv sync`` finds ``hinoki-api``. It is not on PyPI yet, so the
-    project always names a source: the ``--hinoki`` value (a checkout path or a
-    git URL), else this checkout when Hinoki runs from a source tree, else the
-    public repository."""
+    """``[tool.uv.sources]`` for the project: the ``--hinoki`` value (a checkout
+    path or a git URL), else this checkout when Hinoki runs from a source tree.
+    Empty for any other installation, so ``uv sync`` installs from PyPI."""
     if source is not None:
         if "://" in source or source.startswith("git+"):
             return git_source(source)
@@ -302,12 +302,20 @@ def framework_source(source: str | None = None) -> str:
         if not (root / "pyproject.toml").is_file() or not (root / "crates").is_dir():
             raise ScaffoldError(f"{root} is not a Hinoki source checkout")
         return f"\n[tool.uv.sources]\nhinoki-api = {{ path = {jsontext.toml_value(str(root))}, editable = true }}\n"
-    import hinoki  # noqa: PLC0415 - only needed to find the checkout
-
     root = Path(hinoki.__file__).resolve().parents[2]
     if (root / "crates").is_dir() and (root / "pyproject.toml").is_file():
         return f"\n[tool.uv.sources]\nhinoki-api = {{ path = {jsontext.toml_value(str(root))}, editable = true }}\n"
-    return git_source(REPOSITORY)
+    return ""
+
+
+def framework_requirement(sources: str) -> str:
+    """The ``hinoki-api`` dependency. A named source decides the version itself;
+    from PyPI the project stays in the release line that created it."""
+    if sources:
+        return "hinoki-api[granian]"
+    # hinoki.__version__ is Cargo's spelling (0.1.0-rc.1); write the PEP 440 one.
+    version = re.sub(r"-(a|b|rc)\.", r"\1", hinoki.__version__)
+    return f"hinoki-api[granian]~={version}"
 
 
 class ScaffoldError(ValueError):
@@ -366,11 +374,13 @@ def files(
     if server not in SERVERS:
         raise ScaffoldError(f"the server must be one of {', '.join(SERVERS)}")
     title = name.capitalize()
+    sources = framework_source(source)
     values = {
         "name": name,
         "title": title,
         "upper": name.upper(),
-        "sources": framework_source(source),
+        "sources": sources,
+        "requirement": framework_requirement(sources),
         "mcp_docs_hint": " and the development MCP" if mcp else "",
         "check_subject": (
             "`check` and the MCP server build the app"
