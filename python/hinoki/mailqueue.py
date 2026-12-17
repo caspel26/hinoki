@@ -660,14 +660,8 @@ async def _acquire_unless_stopped(sem: asyncio.Semaphore, stop: asyncio.Event) -
     if acquiring.done():
         return True
     acquiring.cancel()
-    try:
-        await acquiring
-    except asyncio.CancelledError:
-        task = asyncio.current_task()
-        if task is not None and task.cancelling():
-            raise
-        return False
-    return True
+    await asyncio.wait({acquiring})
+    return not acquiring.cancelled()
 
 
 class EmailQueueWorker:

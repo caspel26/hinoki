@@ -32,6 +32,7 @@ pre-1.0 break policy.
 - OpenAPI 3.2 documents (3.1 with `docs.openapi_version`), with `QUERY` as the `query` operation (`x-query` in 3.1) and per-action `tags`, `deprecated`, `operation_id` and `include_in_schema`. See [OpenAPI](docs/openapi.md).
 - A CORS policy for the whole application that an action, a `RouteGroup` or `crud(...)` can replace. See [per-route CORS](docs/web-security.md#cors-per-route).
 - Prometheus metrics from a dedicated Kiso listener (off by default). See [metrics](docs/metrics.md).
+- One package, `hinoki-api` (import and CLI stay `hinoki`), with the admin built in and mounted explicitly. See [installation](docs/getting-started.md).
 - A [security policy](SECURITY.md) with private reporting, and scheduled fuzzing of Kiso's request-line, header, host, redirect, length and WebSocket handling.
 
 See the [documentation](https://hinoki.caspel.dev/) and runnable [examples](examples/) for current details. No performance claims are made without comparable retained measurements.
@@ -42,12 +43,9 @@ See the [documentation](https://hinoki.caspel.dev/) and runnable [examples](exam
 - Maintain `Schema` within its core web-API scope across both the Python and Rust lanes, with OpenAPI, rules, differential tests and documentation (see [ADR 0006](docs/adr/0006-schema-scope-and-parity.md)). Available: `dict[str, X]`, `date`, `time`, `timedelta`, `Decimal`, `bytes`, `Enum`, `StrEnum`, `IntEnum`, `Literal`, `set`, `frozenset`, `tuple`, plain unions and `Any`; `multiple_of` on `int` and `Decimal`; IP addresses and networks (also as `Model` columns) and the `Email`, `Url` and `Slug` annotations; `Secret` and `Path`; `TypedDict` and dataclass fields; `Field(strip=True)`, `Field(lower=True)` and `Field(upper=True)` for `str` fields; `pattern` on `bytes`; `Field(description=...)`, `examples` and `deprecated` for the OpenAPI document; `Schema.replace()` for a validated copy; `date`, `time`, `timedelta`, `Decimal` and `Enum` as `Model` columns; `@computed_field`; generic schemas (`class Envelope[T](Schema)` used as `Envelope[User]`); `@before_validate` to reshape raw input before validation (see [schemas](docs/schema-validation.md#reshape-input-with-before_validate)); `Decimal` model columns as `numeric` on PostgreSQL and `decimal(65,30)` on MySQL/MariaDB, filterable and orderable there (equality only on SQLite). Strings and dict keys containing NUL are refused with a 422. Custom validators (`field_check`, `field_normalize`, `object_check`) already exist and run on the Python lane by design (see [validation](docs/schema-validation.md#built-in-and-custom-validation)).
 - Validate the server integration, admin styles and generated typing contracts across real usage.
 - Cursor (keyset) pagination is available as `CursorPagination` for generated lists and handwritten routes (see [pagination](docs/pagination.md#cursor-keyset-pagination)); the admin lists keep page numbers.
-- Before the first release (`0.1.0`):
-    - a final audit of the public Python API surface (`hinoki`, `hinoki.http`, `hinoki.db`, `hinoki.orm`, `hinoki.admin`) before locking the `0.1.x` compatibility promise;
-    - a clean-wheel dry-run verifying packaging (quickstart, migrations, admin static assets and `hinoki serve` from a built wheel);
-    - a full review of the admin templates and styles across themes, viewports and interactive flows;
-    - end-to-end validation of Hinoki on a production-ready application project;
-    - a review of the security findings, and a review of the site and release process before publishing.
+- Toward the first release (`0.1.0`), a release candidate (`0.1.0rc1`) comes first so that the published wheels and the install path can be exercised; see [release](docs/release.md#release-candidate).
+    - Done: an audit of the public Python API surface (`hinoki`, `hinoki.http`, `hinoki.db`, `hinoki.orm`, `hinoki.admin`) and the `0.1.x` compatibility promise it locks; a dry-run of a clean wheel (quickstart, migrations, admin static assets and `hinoki serve`).
+    - Remaining, each needing a person: a full review of the admin templates and styles across themes, viewports and interactive flows; end-to-end validation of Hinoki on a production-ready application project; a final sign-off of the security findings; a review of the site and release process.
 
 ## Planned for 0.2.0
 
@@ -65,6 +63,5 @@ These are directions, not commitments, and none of them is available today.
 - Cursor pagination in the admin, and filters across relations on generated `crud(...)` lists.
 - General encryption-at-rest key rotation (signing key rings for CSRF, sessions and admin, plus `KeySet`/`JWKSSource` for JWTs, are available today).
 - Range filters and ordering for `Decimal` on SQLite.
-- Distributing as a single package, `hinoki-api` (import and CLI stay `hinoki`), with the admin remaining an optional built-in app of that package, activated explicitly, rather than a separate distribution.
 
 This roadmap is intentionally curated; detailed queue notes and owner decisions are maintained locally and are not part of the public repository.
