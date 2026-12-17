@@ -53,16 +53,16 @@
         <div class="hn-install" data-hn-tabs>
           <div class="hn-install__head">
             <div class="hn-install__tabs" role="tablist" aria-label="Start commands" data-slider>
-              <button type="button" role="tab" id="hn-it-0" aria-controls="hn-ip-0" aria-selected="true">Checkout</button>
+              <button type="button" role="tab" id="hn-it-0" aria-controls="hn-ip-0" aria-selected="true">Install</button>
               <button type="button" role="tab" id="hn-it-1" aria-controls="hn-ip-1" aria-selected="false" tabindex="-1">Example</button>
               <button type="button" role="tab" id="hn-it-2" aria-controls="hn-ip-2" aria-selected="false" tabindex="-1">Agent MCP</button>
             </div>
             <span class="hn-install__hint">uv · python 3.12+</span>
           </div>
           <div id="hn-ip-0" role="tabpanel" aria-labelledby="hn-it-0" class="hn-install__panel">
-            <pre class="hn-code"><span class="k">$</span> git clone https://github.com/caspel26/hinoki
-<span class="k">$</span> cd hinoki &amp;&amp; uv sync --locked</pre>
-            <button type="button" class="hn-copy" data-hn-copy data-copy-text="git clone https://github.com/caspel26/hinoki && cd hinoki && uv sync --locked">Copy</button>
+            <pre class="hn-code"><span class="k">$</span> uv tool install hinoki-api
+<span class="k">$</span> hinoki new blog &amp;&amp; cd blog &amp;&amp; hinoki dev</pre>
+            <button type="button" class="hn-copy" data-hn-copy data-copy-text="uv tool install hinoki-api && hinoki new blog && cd blog && hinoki dev">Copy</button>
           </div>
           <div id="hn-ip-1" role="tabpanel" aria-labelledby="hn-it-1" class="hn-install__panel" hidden>
             <pre class="hn-code"><span class="k">$</span> cd examples/notes
@@ -1012,7 +1012,7 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
             <p class="hn-lead">Open a section to browse its pages.</p>
           </div>
           {% macro pages(items, pn, secn) %}{% for i in items %}{% if i.children %}{{ pages(i.children, pn, secn) }}{% elif i.url %}{% set pn.i = pn.i + 1 %}<li><a href="{{ i.url | url }}"><i>{{ secn }}.{{ pn.i }}</i><span>{{ i.title }}</span></a></li>{% endif %}{% endfor %}{% endmacro %}
-          {% set summaries = {"Get started": "Install from a checkout and create your first project.", "Tutorial": "Follow a task tracker from models to access checks and tests.", "Guides": "One page for each part of an application.", "Concepts": "Request lifecycle, patterns and the vocabulary.", "Reference": "Public symbols, signatures and docstrings.", "Project": "Status, roadmap, troubleshooting and toolchain."} %}
+          {% set summaries = {"Get started": "Install Hinoki and create your first project.", "Tutorial": "Follow a task tracker from models to access checks and tests.", "Guides": "One page for each part of an application.", "Concepts": "Request lifecycle, patterns and the vocabulary.", "Reference": "Public symbols, signatures and docstrings.", "Project": "Status, roadmap, troubleshooting and toolchain."} %}
           {% set idx = namespace(i=0) %}
           <div class="hn-index" data-hn-index>
           {% for item in nav %}{% if not item.is_homepage and (item.children or item.url) %}{% set idx.i = idx.i + 1 %}{% set pn = namespace(i=0) %}

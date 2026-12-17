@@ -123,15 +123,13 @@ The router, request parsing and schema validation run in the Rust extension; you
 
 ## Quick start
 
-Hinoki runs from a source checkout. You need [uv](https://docs.astral.sh/uv/) and a stable Rust toolchain, because the native extension builds from source; CI tests Linux with Python 3.12–3.14.
+Install Hinoki from PyPI as `hinoki-api` with [uv](https://docs.astral.sh/uv/); wheels cover Linux and macOS, and CI tests Linux with Python 3.12–3.14. The [installation guide](docs/getting-started.md) also covers building from source.
 
 ```sh
-git clone https://github.com/caspel26/hinoki && cd hinoki
-uv sync --locked
-source .venv/bin/activate
-hinoki new blog --dir ..   # asks for database, server, agent files, MCP, skills, git, install and a first app
-cd ../blog
-hinoki dev                 # API docs at http://127.0.0.1:8000/docs
+uv tool install hinoki-api
+hinoki new blog   # asks for database, server, agent files, MCP, skills, git, install and a first app
+cd blog
+hinoki dev        # API docs at http://127.0.0.1:8000/docs
 ```
 
 From a second terminal, once `hinoki dev` reports that it is listening, `curl http://127.0.0.1:8000/health` returns `{"status":"ok"}`. The [Quick start](docs/quick-start.md) walks through the prompts.
