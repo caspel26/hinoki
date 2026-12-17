@@ -1,0 +1,4 @@
+[project]
+application = "fastapi_port.main:app"
+routes = "fastapi_port.routes:routes"
+rules = ["fastapi_port.rules:policy"]

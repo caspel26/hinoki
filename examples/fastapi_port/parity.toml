@@ -1,0 +1,111 @@
+version = 1
+
+# `hinoki parity init --from-openapi openapi.json --output parity.toml` wrote the two
+# GET cases (the second one skipped: it needs a value for item_id). Everything else
+# was added by hand.
+
+[headers]
+compare = ["content-type"]
+
+[[case]]
+id = "list_items_items_get"
+source = "GET /items"
+method = "GET"
+path = "/items"
+
+[[case]]
+id = "list-limit-out-of-range"
+source = "GET /items, limit below its minimum"
+method = "GET"
+path = "/items"
+query = { limit = "0" }
+
+[[case]]
+id = "read-item"
+source = "GET /items/{item_id}"
+method = "GET"
+path = "/items/1"
+
+[[case]]
+id = "read-item-missing"
+source = "GET /items/{item_id}, the 404 of the OpenAPI document"
+method = "GET"
+path = "/items/99"
+
+[[case]]
+id = "read-item-not-an-integer"
+source = "GET /items/{item_id}, the 422 of the OpenAPI document"
+method = "GET"
+path = "/items/x"
+
+[[case]]
+id = "create-item-without-credentials"
+source = "POST /items, no Authorization header"
+method = "POST"
+path = "/items"
+json = { name = "jam", qty = 3 }
+
+[[case]]
+id = "create-item-bad-token"
+source = "POST /items, a rejected token"
+method = "POST"
+path = "/items"
+headers = { authorization = { env = "PANTRY_BAD_TOKEN", prefix = "Bearer " } }
+json = { name = "jam", qty = 3 }
+
+[[case]]
+id = "create-item-invalid"
+source = "POST /items, qty below its minimum"
+method = "POST"
+path = "/items"
+headers = { authorization = { env = "PANTRY_TOKEN", prefix = "Bearer " } }
+json = { name = "jam", qty = 0 }
+
+[[case]]
+id = "create-item-missing-field"
+source = "POST /items, qty missing"
+method = "POST"
+path = "/items"
+headers = { authorization = { env = "PANTRY_TOKEN", prefix = "Bearer " } }
+json = { name = "jam" }
+
+# Writes go last: the new item exists on each side only after this case.
+[[case]]
+id = "create-item"
+source = "POST /items"
+method = "POST"
+path = "/items"
+headers = { authorization = { env = "PANTRY_TOKEN", prefix = "Bearer " } }
+json = { name = "jam", qty = 3 }
+
+# Differences the port accepts, each listed with its reason (porting profiles,
+# "Differences from FastAPI"). A listed difference that disappears exits 1 as `fixed`.
+[[divergence]]
+case = "list-limit-out-of-range"
+id = "no-input-key"
+reason = "pydantic echoes the rejected input in each 422 entry; Hinoki never does"
+aspects = ["body"]
+
+[[divergence]]
+case = "read-item-not-an-integer"
+id = "no-input-key"
+reason = "pydantic echoes the rejected input in each 422 entry; Hinoki never does"
+aspects = ["body"]
+
+[[divergence]]
+case = "create-item-invalid"
+id = "no-input-key"
+reason = "pydantic echoes the rejected input in each 422 entry; Hinoki never does"
+aspects = ["body"]
+
+[[divergence]]
+case = "create-item-missing-field"
+id = "no-input-key"
+reason = "pydantic echoes the rejected input in each 422 entry; Hinoki never does"
+aspects = ["body"]
+
+[[divergence]]
+case = "create-item-bad-token"
+id = "credential-text"
+reason = "a rejected credential keeps Hinoki's text, `Invalid credentials.`"
+aspects = ["body"]

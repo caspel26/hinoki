@@ -1,0 +1,109 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Library", "version": "1.0.0", "description": ""},
+  "paths": {
+    "/api/books": {
+      "get": {
+        "operationId": "api_list_books",
+        "summary": "List Books",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {"default": 100, "minimum": 1, "title": "Limit", "type": "integer"},
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {"default": 0, "minimum": 0, "title": "Offset", "type": "integer"},
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PagedBookOut"}}}
+          }
+        },
+        "tags": ["books"]
+      },
+      "post": {
+        "operationId": "api_create_book",
+        "summary": "Create Book",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookOut"}}}
+          }
+        },
+        "requestBody": {
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookIn"}}},
+          "required": true
+        },
+        "tags": ["books"],
+        "security": [{"HttpBearer": []}]
+      }
+    },
+    "/api/books/{book_id}": {
+      "get": {
+        "operationId": "api_read_book",
+        "summary": "Read Book",
+        "parameters": [
+          {"in": "path", "name": "book_id", "schema": {"title": "Book Id", "type": "integer"}, "required": true}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookOut"}}}
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorOut"}}}
+          }
+        },
+        "tags": ["books"]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BookOut": {
+        "properties": {
+          "id": {"title": "Id", "type": "integer"},
+          "title": {"maxLength": 80, "title": "Title", "type": "string"},
+          "pages": {"minimum": 1, "title": "Pages", "type": "integer"}
+        },
+        "required": ["id", "title", "pages"],
+        "title": "BookOut",
+        "type": "object"
+      },
+      "PagedBookOut": {
+        "properties": {
+          "items": {"items": {"$ref": "#/components/schemas/BookOut"}, "title": "Items", "type": "array"},
+          "count": {"title": "Count", "type": "integer"}
+        },
+        "required": ["items", "count"],
+        "title": "PagedBookOut",
+        "type": "object"
+      },
+      "BookIn": {
+        "properties": {
+          "title": {"maxLength": 80, "title": "Title", "type": "string"},
+          "pages": {"minimum": 1, "title": "Pages", "type": "integer"}
+        },
+        "required": ["title", "pages"],
+        "title": "BookIn",
+        "type": "object"
+      },
+      "ErrorOut": {
+        "properties": {"detail": {"title": "Detail", "type": "string"}},
+        "required": ["detail"],
+        "title": "ErrorOut",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {"HttpBearer": {"type": "http", "scheme": "bearer"}}
+  }
+}

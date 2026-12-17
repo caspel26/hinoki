@@ -1,0 +1,121 @@
+{
+  "files": {
+    "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "errors.py": "c75a54444d9bfda41f6f4ba141ed21bc34ed651beafca3d9a72c707da6d344bb",
+    "routes.py": "aafea91685cf9f49b527b07d2412053d62c46227f266470f8e4ebac44b6334f1",
+    "schemas.py": "8afdbc25ef45a624da3e60776dda72438f1dc67a64ab5de330f5d077f2fd1ae1",
+    "security.py": "b772b8d1a230f77f7de023ee6c34bb5f61807ea26543218590cf1771b7f5aac7"
+  },
+  "generator": "hinoki import openapi",
+  "names": {
+    "access": {
+      "[{\"HTTPBearer\":[]}]": "httpbearer_access"
+    },
+    "class": {
+      "component:HTTPValidationError": "HTTPValidationError",
+      "component:ItemIn": "ItemIn",
+      "component:ItemOut": "ItemOut",
+      "component:NotFoundBody": "NotFoundBody",
+      "component:ValidationError": "ValidationError",
+      "query:GET /items": "ListItemsItemsGetQuery"
+    },
+    "error": {
+      "404": "Http404",
+      "422": "Http422"
+    },
+    "field:HTTPValidationError": {
+      "detail": "detail"
+    },
+    "field:ItemIn": {
+      "name": "name",
+      "qty": "qty"
+    },
+    "field:ItemOut": {
+      "id": "id",
+      "name": "name",
+      "qty": "qty"
+    },
+    "field:ListItemsItemsGetQuery": {
+      "limit": "limit"
+    },
+    "field:NotFoundBody": {
+      "detail": "detail"
+    },
+    "field:ValidationError": {
+      "loc": "loc",
+      "msg": "msg",
+      "type": "type_"
+    },
+    "func:items": {
+      "GET /items": "list_items_items_get",
+      "GET /items/{item_id}": "read_item_items_item_id_get",
+      "POST /items": "create_item_items_post"
+    },
+    "module": {
+      "items": "items"
+    },
+    "param:GET /items/{item_id}": {
+      "item_id": "item_id"
+    },
+    "provider": {
+      "HTTPBearer": "HTTPBearer"
+    }
+  },
+  "operations": {
+    "GET /items": {
+      "excluded_statuses": [],
+      "function": "list_items_items_get",
+      "media": [],
+      "module": "items",
+      "not_bound": [],
+      "operation_id": "list_items_items_get",
+      "path": "/items",
+      "renames": {},
+      "skipped": "",
+      "statuses": [
+        200,
+        422
+      ]
+    },
+    "GET /items/{item_id}": {
+      "excluded_statuses": [],
+      "function": "read_item_items_item_id_get",
+      "media": [],
+      "module": "items",
+      "not_bound": [],
+      "operation_id": "read_item_items__item_id__get",
+      "path": "/items/{item_id}",
+      "renames": {},
+      "skipped": "",
+      "statuses": [
+        200,
+        404,
+        422
+      ]
+    },
+    "POST /items": {
+      "excluded_statuses": [],
+      "function": "create_item_items_post",
+      "media": [
+        "application/json"
+      ],
+      "module": "items",
+      "not_bound": [],
+      "operation_id": "create_item_items_post",
+      "path": "/items",
+      "renames": {},
+      "skipped": "",
+      "statuses": [
+        201,
+        422
+      ]
+    }
+  },
+  "package": "fastapi_port",
+  "spec_sha256": "3590c2bc8f99859299263fec7913aa61e2699b145dc2e52eb8f1b0bd39046e96",
+  "todos": [
+    "TODO(contract): errors: error bodies differ; no ErrorContract"
+  ],
+  "version": 1
+}

@@ -597,4 +597,6 @@ What `hinoki parity` typically reports on a ported ninja API, and what addresses
 
 ## See also
 
+A worked port you can run: the [Library example](https://github.com/caspel26/hinoki/tree/main/examples/ninja_port) goes from the exported document to a `hinoki parity` run.
+
 [Import an OpenAPI document](import-openapi.md), [compare two servers](parity.md), [errors](errors.md), [cookies](cookies.md), [pagination](pagination.md), [settings](settings.md), [use other libraries](ecosystem.md).

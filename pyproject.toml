@@ -137,6 +137,9 @@ max-branches = 8
 "python/hinoki/routing.py" = ["PLR0913"]  # each decorator mirrors the Options fields
 "tests/**" = ["S101", "PLR2004", "ARG001", "ARG002", "S104", "S603", "S310"]
 "examples/*/*_tests/**" = ["S101", "S105", "S106", "PLR2004", "ARG001", "ARG002"]
+"examples/*_port/*_port/**" = ["E501"]  # the header line `hinoki import openapi` writes
+"examples/*_port/old_app/*.py" = ["S105", "ARG001", "ARG002"]  # reference source: ninja views take `request`
+"examples/*_port/*_standin/*.py" = ["S105", "PLR2004", "ARG002"]  # a synthetic token, HTTP status literals, a handler hook
 [tool.ruff.lint.isort]
 known-first-party = ["hinoki", "examples", "tests"]
 
@@ -146,14 +149,14 @@ strict = true
 warn_unused_ignores = true
 files = ["python/hinoki", "tests", "examples", "docsite/llms.py"]
 # Playwright is a development tool run with uvx, not a project dependency.
-exclude = ["tests/browser/", "tests/mcpclient/"]
-mypy_path = "python:examples/notes:examples/tracker:examples/blog:examples/mailroom:examples/tracker/tracker_tests/support:examples/blog/blog_tests/support"
+exclude = ["tests/browser/", "tests/mcpclient/", "examples/[a-z_]+/old_app/"]
+mypy_path = "python:examples/notes:examples/tracker:examples/blog:examples/mailroom:examples/fastapi_port:examples/ninja_port:examples/tracker/tracker_tests/support:examples/blog/blog_tests/support"
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "examples/notes/notes_tests", "examples/tracker/tracker_tests", "examples/blog/blog_tests", "examples/mailroom/mailroom_tests"]
+testpaths = ["tests", "examples/notes/notes_tests", "examples/tracker/tracker_tests", "examples/blog/blog_tests", "examples/mailroom/mailroom_tests", "examples/fastapi_port/fastapi_port_tests", "examples/ninja_port/ninja_port_tests"]
 python_files = ["*test.py"]
-pythonpath = ["examples/notes", "examples/tracker", "examples/blog", "examples/mailroom", "examples/tracker/tracker_tests/support", "examples/blog/blog_tests/support"]
+pythonpath = ["examples/notes", "examples/tracker", "examples/blog", "examples/mailroom", "examples/fastapi_port", "examples/ninja_port", "examples/tracker/tracker_tests/support", "examples/blog/blog_tests/support"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers --ignore-glob=**/conftest.py"

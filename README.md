@@ -315,12 +315,14 @@ The list accepts `?title=...`, `?search=...` and `?ordering=title` from the `Fil
 
 ## Examples
 
-Four self-contained projects in [`examples/`](examples/README.md), each with its own `hinoki.toml`, tests and a README with a reading order:
+Six self-contained projects in [`examples/`](examples/README.md), each with its own `hinoki.toml`, tests and a README with a reading order:
 
 * [**Notes**](examples/notes/README.md) (easy): one app, one model and generated CRUD, in five minutes.
 * [**Tracker**](examples/tracker/README.md) (medium): several apps with explicit dependencies, access policies, transactions, a filtered list, events, and project-wide middleware and rules.
 * [**Blog**](examples/blog/README.md) (complete): tenant, login, admin, MCP, migrations, streaming, events, a rule waiver and metrics.
 * [**Mailroom**](examples/mailroom/README.md) (focused): outbound email from TOML templates with typed contexts, an API-key policy, CLI preview and the `EmailTemplatesMatch` rule, with no database.
+* [**Pantry**](examples/fastapi_port/README.md) (focused): a port from FastAPI, from the old OpenAPI document to a `hinoki parity` run.
+* [**Library**](examples/ninja_port/README.md) (focused): the same flow for a Django Ninja application.
 
 ## Interactive API docs
 
