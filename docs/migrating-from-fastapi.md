@@ -83,8 +83,7 @@ async def read(item_id: int, user: User = Depends(current_user)):
 
 
 @app.post("/items", response_model=ItemOut, status_code=201)
-async def create(data: ItemIn, user: User = Depends(current_user)):
-    ...
+async def create(data: ItemIn, user: User = Depends(current_user)): ...
 ```
 
 The same two endpoints in Hinoki, with the `fastapi` profile so that clients keep reading `{"detail": ...}` errors:
@@ -186,5 +185,7 @@ What `hinoki parity` typically reports on a ported FastAPI API, and what address
 | unknown keys and loose values in a request | `fastapi.Schema` and `fastapi.FilterSet` |
 
 ## See also
+
+A worked port you can run: the [Pantry example](https://github.com/caspel26/hinoki/tree/main/examples/fastapi_port) goes from the exported document to a `hinoki parity` run.
 
 [Porting profiles](porting-profiles.md), [import an OpenAPI document](import-openapi.md), [compare two servers](parity.md), [errors](errors.md), [authentication](authentication.md), [modules](modules.md), [use other libraries](ecosystem.md).
