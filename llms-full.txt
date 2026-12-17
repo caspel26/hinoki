@@ -2,13 +2,31 @@
 
 Source: https://hinoki.caspel.dev/dev/getting-started.md
 
-Hinoki is pre-alpha and installs from a source checkout. You need:
+Hinoki installs from PyPI as `hinoki-api`. You need Python 3.12 or newer and
+[uv](https://docs.astral.sh/uv/) 0.9 or newer. Release wheels exist for Linux
+(x86_64 and aarch64) and macOS (arm64 and x86_64); no Rust toolchain is needed
+for them.
 
-- Python 3.12 or newer
-- [uv](https://docs.astral.sh/uv/) 0.9 or newer
-- a stable Rust toolchain from [rustup](https://rustup.rs/)
+## Install from PyPI
+
+```sh
+uv tool install hinoki-api
+hinoki version
+```
+
+`uv tool install` puts the `hinoki` command on your `PATH`. To add Hinoki to an
+existing project instead, run `uv add hinoki-api` (`uv add 'hinoki-api[granian]'`
+also installs Granian). If `uv` does not pick a release candidate, add
+`--prerelease allow`.
+
+The `hinoki` name on PyPI belongs to an unrelated legacy package: install
+`hinoki-api`, never `hinoki`.
 
 ## Install from source
+
+To work on Hinoki itself, or on a platform without a wheel, build from a
+checkout. This needs a stable Rust toolchain from
+[rustup](https://rustup.rs/).
 
 ```sh
 git clone https://github.com/caspel26/hinoki
@@ -21,15 +39,8 @@ uv run hinoki version
 The last command confirms the installation:
 
 ```text
-hinoki 0.0.1
+hinoki 0.1.0-rc.1
 ```
-
-!!! warning "Not on PyPI yet"
-    Hinoki's package name is `hinoki-api` and it is not published yet. The
-    [`hinoki` name on PyPI](https://pypi.org/project/hinoki/) belongs to an
-    unrelated legacy package: do not install it. A project created with
-    `hinoki new` points `uv` at this checkout in `pyproject.toml`
-    (`[tool.uv.sources]`), so `uv sync` never fetches either package by name.
 
 Next: the [Quick start](https://hinoki.caspel.dev/dev/quick-start.md) creates and serves a project.
 
@@ -42,10 +53,11 @@ database is a SQLite file.
 
 ## Create a project
 
-From the Hinoki checkout:
+[Install Hinoki](https://hinoki.caspel.dev/dev/getting-started.md), then run, from the directory where the
+project should go:
 
 ```sh
-uv run hinoki new
+hinoki new
 ```
 
 `hinoki new` asks only what it needs. Give these answers and keep the other
@@ -54,7 +66,7 @@ defaults:
 | Prompt | Default | Answer |
 | --- | --- | --- |
 | Project name | | `notes` |
-| Parent directory | `.` | `..` (beside the checkout) |
+| Parent directory | `.` | `.` |
 | Database | `none` | `sqlite` |
 | Server | `kiso` | `kiso` |
 | Agent instructions (AGENTS.md, CLAUDE.md)? | yes | yes |
@@ -93,7 +105,7 @@ app now?** creates just the project. [Add another app](https://hinoki.caspel.dev
 how to add one later.
 
 !!! tip "Scripts and CI"
-    `uv run hinoki new notes --dir .. --no-input --database sqlite --git --install --app entries`
+    `hinoki new notes --no-input --database sqlite --git --install --app entries`
     gives the same answers without prompts. Plain `--no-input` uses the defaults
     instead: no database, no `git init`, no `uv sync` and no app. All options are
     in [`hinoki new`](https://hinoki.caspel.dev/dev/new-project.md).
@@ -101,7 +113,7 @@ how to add one later.
 ## Check and test it
 
 ```sh
-cd ../notes
+cd notes
 uv run hinoki check
 uv run pytest
 ```
@@ -19127,7 +19139,7 @@ No database is created or contacted. Create the tables with
 
 ## Where Hinoki comes from {#where-hinoki-comes-from}
 
-This repository's pre-alpha Hinoki framework (package `hinoki-api`) is not published on PyPI yet; the [`hinoki` name](https://pypi.org/project/hinoki/) belongs to an unrelated legacy package. The generated `pyproject.toml` therefore names this repository as the source under `[tool.uv.sources]`:
+The generated `pyproject.toml` names this repository as the source of Hinoki under `[tool.uv.sources]`, not PyPI; the [`hinoki` name on PyPI](https://pypi.org/project/hinoki/) belongs to an unrelated legacy package:
 
 | Given | Source written |
 | --- | --- |
