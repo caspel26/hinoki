@@ -23398,7 +23398,8 @@ The left column of every table names a FastAPI concept as the port starts from i
 
 The FastAPI side, as the port starts from it:
 
-```text
+<!-- doctest: skip reason="imports fastapi and pydantic, which Hinoki does not install" -->
+```python
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
