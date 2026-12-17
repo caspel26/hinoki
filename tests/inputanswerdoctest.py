@@ -10,7 +10,7 @@ import pytest
 from hinoki import Hinoki
 from tests.inputerrorstest import LANES, call
 
-GUIDE = Path(__file__).parent.parent / "docs" / "errors.md"
+GUIDE = Path(__file__).parent.parent / "docs" / "errors-validation.md"
 HEADING = "### Decide the answer from all the problems"
 
 
