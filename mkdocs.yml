@@ -39,7 +39,7 @@ extra:
 repo_url: https://github.com/caspel26/hinoki
 repo_name: caspel26/hinoki
 edit_uri: edit/main/docs/
-copyright: hinoki v0.0.1 · pre-alpha · MIT · &copy; 2026 caspel26
+copyright: hinoki v0.0.1 · MIT · &copy; 2026 caspel26
 
 markdown_extensions:
   - admonition

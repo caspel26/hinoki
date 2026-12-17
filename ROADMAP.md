@@ -1,6 +1,6 @@
 # Hinoki roadmap
 
-Hinoki is pre-alpha. This is a short public view of the work; implementation status may change as the project develops.
+This is a short public view of the work; implementation status may change as the project develops.
 
 For the planned `0.1.x` line, documented Python, CLI, settings and runtime
 contracts, plus migration files, stay compatible across patch releases. The

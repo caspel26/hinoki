@@ -1,0 +1,57 @@
+name: Publish
+
+# Publishes the wheels and the sdist built by release-build.yml to PyPI when a
+# GitHub release is published. PyPI trusts this workflow file and the `pypi`
+# environment (trusted publishing), so no token is stored in the repository.
+# The `pypi` environment should require a reviewer: the upload waits for that
+# approval.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/release-build.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/hinoki-api/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the tag is the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python3 - "$TAG" <<'PY'
+          import sys
+          import tomllib
+
+          tag = sys.argv[1]
+          with open("pyproject.toml", "rb") as handle:
+              version = tomllib.load(handle)["project"]["version"]
+          if tag != f"v{version}":
+              raise SystemExit(f"tag {tag} must be v{version} (project.version)")
+          PY
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List the files to upload
+        run: ls -l dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist

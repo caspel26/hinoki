@@ -48,7 +48,7 @@
             <span class="hn-kpi__sub">AGENTS.md · skills · check</span>
           </a>
         </div>
-        <p class="hn-kpi__note">Pre-alpha. <a href="{{ 'benchmarks/' | url }}">Retained benchmark report with its limits ↗</a></p>
+        <p class="hn-kpi__note"><a href="{{ 'benchmarks/' | url }}">Retained benchmark report with its limits ↗</a></p>
 
         <div class="hn-install" data-hn-tabs>
           <div class="hn-install__head">
@@ -533,7 +533,7 @@
             </div>
 
             <div class="hn-bench-card__foot">
-              <span>AMD EPYC-Milan (8 logical CPUs), Linux, PostgreSQL, warm data, loopback, median of 2 samples. The two servers were measured in separate runs and the host load was not controlled. Pre-alpha, not a production claim. All 7 request types of the report are shown; the other stacks are in the report.</span>
+              <span>AMD EPYC-Milan (8 logical CPUs), Linux, PostgreSQL, warm data, loopback, median of 2 samples. The two servers were measured in separate runs and the host load was not controlled. Not a production claim. All 7 request types of the report are shown; the other stacks are in the report.</span>
               <a class="hn-link" href="{{ 'benchmarks/' | url }}">Full report: methodology, latency, all request types</a>
             </div>
           </div>
@@ -953,52 +953,16 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
         </div>
       </section>
 
-      {# ----- 06 · PRE-ALPHA SCOPE ----- #}
-      <section class="hn-sec reveal" aria-labelledby="hn-s6-title" id="scope">
+      {# ----- 06 · NEXT STEP ----- #}
+      <section class="hn-sec reveal" aria-labelledby="hn-s6-title" id="start">
         <div class="hn-sec__rail" aria-hidden="true">
           <span class="hn-sec__marker"><i class="hn-sec__dot"></i><span class="hn-sec__num">06</span></span>
           <span class="hn-sec__line"></span>
         </div>
         <div class="hn-sec__body">
           <div class="hn-sec__head">
-            <p class="hn-kicker">Pre-alpha scope</p>
-            <h2 id="hn-s6-title">What's ready today and what's not there yet.</h2>
-            <p class="hn-lead">Hinoki is pre-alpha. Public APIs and migration formats can still change; the <a href="{{ 'status/' | url }}">status page</a> tracks every boundary.</p>
-          </div>
-
-          <div class="hn-fit">
-            <div class="hn-fit__col hn-fit__col--yes hn-surface">
-              <h3><i class="hn-fit__sq" aria-hidden="true"></i>A fit today</h3>
-              <ul>
-                <li>Evaluating a typed Python API with Kiso and SQLite, PostgreSQL, MySQL or MariaDB.</li>
-                <li>Turning architectural promises into automated CI checks with <code>hinoki check</code>.</li>
-                <li>Building with coding agents via <code>hinoki mcp</code>, <code>AGENTS.md</code> and <code>expose_as_mcp</code>.</li>
-                <li>Using the optional admin, OpenAPI diffing and reviewed SQL migrations.</li>
-              </ul>
-            </div>
-            <div class="hn-fit__col hn-fit__col--no hn-surface">
-              <h3><i class="hn-fit__sq" aria-hidden="true"></i>Not yet</h3>
-              <ul>
-                <li>Production deployments: public APIs and migration state format may still change.</li>
-                <li>PyPI distribution: not published yet; the <code>hinoki</code> name on PyPI is unrelated.</li>
-                <li>Container images or built-in health routes: you bring your own deployment wrapper.</li>
-                <li>SQL Server, Oracle, or implicit many-to-many relations.</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {# ----- 07 · NEXT STEP ----- #}
-      <section class="hn-sec reveal" aria-labelledby="hn-s7-title" id="start">
-        <div class="hn-sec__rail" aria-hidden="true">
-          <span class="hn-sec__marker"><i class="hn-sec__dot"></i><span class="hn-sec__num">07</span></span>
-          <span class="hn-sec__line"></span>
-        </div>
-        <div class="hn-sec__body">
-          <div class="hn-sec__head">
             <p class="hn-kicker">Next step</p>
-            <h2 id="hn-s7-title">Pick your path.</h2>
+            <h2 id="hn-s6-title">Pick your path.</h2>
           </div>
 
           <ul class="hn-paths" role="list">
@@ -1035,16 +999,16 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
         </div>
       </section>
 
-      {# ----- 08 · THE MANUAL ----- #}
-      <section class="hn-sec reveal" aria-labelledby="hn-s8-title" id="manual">
+      {# ----- 07 · THE MANUAL ----- #}
+      <section class="hn-sec reveal" aria-labelledby="hn-s7-title" id="manual">
         <div class="hn-sec__rail" aria-hidden="true">
-          <span class="hn-sec__marker"><i class="hn-sec__dot"></i><span class="hn-sec__num">08</span></span>
+          <span class="hn-sec__marker"><i class="hn-sec__dot"></i><span class="hn-sec__num">07</span></span>
           <span class="hn-sec__line"></span>
         </div>
         <div class="hn-sec__body">
           <div class="hn-sec__head">
             <p class="hn-kicker">The manual</p>
-            <h2 id="hn-s8-title">Everything, in six sections.</h2>
+            <h2 id="hn-s7-title">Everything, in six sections.</h2>
             <p class="hn-lead">Open a section to browse its pages.</p>
           </div>
           {% macro pages(items, pn, secn) %}{% for i in items %}{% if i.children %}{{ pages(i.children, pn, secn) }}{% elif i.url %}{% set pn.i = pn.i + 1 %}<li><a href="{{ i.url | url }}"><i>{{ secn }}.{{ pn.i }}</i><span>{{ i.title }}</span></a></li>{% endif %}{% endfor %}{% endmacro %}

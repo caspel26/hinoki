@@ -20,7 +20,6 @@
   <a href="https://scorecard.dev/viewer/?uri=github.com/caspel26/hinoki"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/caspel26/hinoki/badge"></a>
   <a href="https://www.bestpractices.dev/projects/16941"><img alt="OpenSSF Best Practices" src="https://www.bestpractices.dev/projects/16941/badge"></a>
   <img alt="Python 3.12, 3.13 and 3.14" src="https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-7a55c4?labelColor=1d1a24">
-  <a href="https://hinoki.caspel.dev/dev/status/"><img alt="Status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-e3c29b?labelColor=1d1a24"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-7a55c4?labelColor=1d1a24"></a>
 </p>
 
@@ -41,8 +40,8 @@
 </p>
 <p align="center"><sub>Real CLI output recorded by <a href="scripts/readme_demo.py"><code>scripts/readme_demo.py</code></a> in a drawn editor window; waits are shortened, the fix typed in the editor is saved to disk before the second check, and the posts app's other files and migrations are written off screen.</sub></p>
 
-> [!WARNING]
-> **Pre-alpha, not released.** Hinoki is not on PyPI yet: evaluate it from a source checkout, with disposable data and migrations you review. The package will be named `hinoki-api`; the [`hinoki` package on PyPI](https://pypi.org/project/hinoki/) is an unrelated project. The [status page](https://hinoki.caspel.dev/dev/status/) states the compatibility policy for the planned `0.1.x` line and lists what is not available yet.
+> [!NOTE]
+> The package is named `hinoki-api`; the [`hinoki` package on PyPI](https://pypi.org/project/hinoki/) is an unrelated project. Review migrations and test against disposable data before you apply them. The [status page](https://hinoki.caspel.dev/dev/status/) states the compatibility policy for the `0.1.x` line and lists what is not available yet.
 
 Apps run on **Kiso**, Hinoki's own HTTP server, written in Rust on hyper, tokio and rustls; `--server granian` runs [Granian](https://github.com/emmett-framework/granian) instead. You declare schemas, access policies and `atomic` writes in plain Python, and `hinoki check` turns architecture rules into findings with a file, a line and a fix. Projects are agent-ready out of the box, with built-in application and development MCP servers and a generated `AGENTS.md`.
 
@@ -359,7 +358,7 @@ The optional admin is mounted explicitly, and installing or importing it never t
 
 ## Status
 
-Pre-alpha, tested in CI on Linux with Python 3.12–3.14. The [status page](https://hinoki.caspel.dev/dev/status/) lists what is not available yet.
+Tested in CI on Linux with Python 3.12–3.14. The [status page](https://hinoki.caspel.dev/dev/status/) lists what is not available yet.
 
 The [benchmark report](docs/benchmarks.md) publishes retained measurements for 9 stack setups across 7 request types, backed by PostgreSQL on one Linux host, with the full method, the correctness checks each stack passed and the limits of the results. They cover warm loopback data on that machine and are not a general ranking or production claim.
 

@@ -2,14 +2,15 @@ name: Release build
 
 # Builds the sdist and the wheels for Linux (x86_64, aarch64) and macOS (arm64,
 # x86_64), smoke-tests each wheel in a clean environment and keeps them as
-# workflow artifacts. It never publishes: uploading to PyPI is a manual step in
-# docs/release.md. Windows is not built: the extension needs Unix sockets, so
+# workflow artifacts. It never publishes: publish.yml calls it and uploads the
+# artifacts to PyPI when a release is published. Windows is not built: the extension needs Unix sockets, so
 # Windows users run Hinoki inside WSL2.
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: release-${{ github.ref }}
