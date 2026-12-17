@@ -2,7 +2,7 @@
 
 What each Hinoki release contains, newest first.
 
-## [Unreleased]
+## [0.1.0rc2] - 2026-12-17
 
 ### Fixed
 
