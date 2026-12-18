@@ -126,7 +126,7 @@ The router, request parsing and schema validation run in the Rust extension; you
 
 ## Quick start
 
-Install Hinoki from PyPI as `hinoki-api` with [uv](https://docs.astral.sh/uv/); wheels cover Linux and macOS, and CI tests Linux with Python 3.12–3.14. The [installation guide](docs/getting-started.md) also covers building from source.
+Install Hinoki from PyPI as `hinoki-api` with [uv](https://docs.astral.sh/uv/); wheels cover Linux and macOS only (on Windows, use WSL), and CI tests Linux with Python 3.12–3.14. The [installation guide](docs/getting-started.md) also covers building from source.
 
 ```sh
 uv tool install hinoki-api

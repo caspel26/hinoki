@@ -8,7 +8,7 @@ related:
 
 # Quick start
 
-Create a project, run its tests and serve it. Everything runs locally; the
+Create a project, run its tests, add a model with generated routes and serve it. Everything runs locally; the
 database is a SQLite file.
 
 ## Create a project
@@ -60,7 +60,9 @@ notes/
 ```
 
 The generated project serves `/health`. The `entries` app starts with an empty
-route list and space for its models and migrations. Choosing no at **Create an
+route list and space for its models and migrations;
+[Add a model and generated routes](#add-a-model-and-generated-routes) fills them
+in. Choosing no at **Create an
 app now?** creates just the project. [Add another app](#add-another-app) shows
 how to add one later.
 
@@ -179,8 +181,135 @@ NOTES_DATABASE__URL=sqlite://./.hinoki/notes.sqlite3
 
 [Configure a database](databases.md) covers PostgreSQL, MySQL and MariaDB, and
 connection fields instead of a URL. The project has no models yet; add them in
-the app, as [the next section](#your-first-app) and the
+the app, as [the next section](#add-a-model-and-generated-routes) and the
 [tutorial](tutorial/index.md) show.
+
+## Add a model and generated routes
+
+The project serves only `/health` so far. Give `entries` a table and the routes
+for it. Replace `notes/apps/entries/models.py`:
+
+```python
+# notes/apps/entries/models.py
+from uuid import UUID, uuid4
+
+from hinoki import db
+from hinoki.orm import Model, field, pk
+
+
+@db.ordered_by("title")
+@db.table("entries")
+class Entry(Model):
+    id: UUID = pk(default_factory=uuid4)
+    title: str = field(max_length=80, index=True)
+    body: str = ""
+```
+
+Create `notes/apps/entries/schemas.py` with what a client sends and receives:
+
+```python
+# notes/apps/entries/schemas.py
+from typing import Annotated
+from uuid import UUID
+
+from hinoki import Field, Schema
+
+
+class EntryIn(Schema):
+    title: Annotated[str, Field(min_length=1, max_length=80, strip=True)]
+    body: Annotated[str, Field(max_length=10_000)] = ""
+
+
+class EntryOut(Schema):
+    id: UUID
+    title: str
+    body: str
+```
+
+Replace `notes/apps/entries/routes.py`. One `crud(...)` value generates the
+list, retrieve and create routes:
+
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+```python
+# notes/apps/entries/routes.py
+from hinoki import Includable, Public, crud
+
+from .models import Entry
+from .schemas import EntryIn, EntryOut
+
+routes: list[Includable] = [
+    crud(
+        Entry,
+        path="/entries",
+        read=EntryOut,
+        create=EntryIn,
+        access=Public("the quick start has no sign-in"),
+    )
+]
+```
+
+`hinoki check` refuses an action with no access policy, so the quick start
+names the public choice and its reason. A real application passes an `Access`
+policy; see [CRUD generation](crud.md). Add the routes to the project's route
+map. `crud(...)` already carries its `/entries` path, so spread the list
+instead of mounting it under a prefix:
+
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+```python
+# notes/routes.py
+from hinoki import Includable
+
+from notes.api import health
+from notes.apps.entries.routes import routes as entries_routes
+
+routes: list[Includable] = [health, *entries_routes]
+```
+
+Plan the migration and apply it. `plan` writes
+`notes/apps/entries/migrations/0001-create-table-entries.sql`, which you should
+read; `apply` creates `.hinoki/local.sqlite3`. The application never migrates at
+startup.
+
+```sh
+uv run hinoki migrations plan
+uv run hinoki migrations apply
+```
+
+```text
+create table entries
+wrote notes/apps/entries/migrations/0001-create-table-entries.sql
+entries: 0001-create-table-entries
+```
+
+Each command also prints a `database:` line naming the SQLite file. List the
+routes, then serve:
+
+```sh
+uv run hinoki routes
+uv run hinoki dev
+```
+
+```text
+GET     /entries            public                   notes.apps.entries.routes.EntryCrud.list
+POST    /entries            public                   notes.apps.entries.routes.EntryCrud.create
+GET     /entries/{item_id}  public                   notes.apps.entries.routes.EntryCrud.retrieve
+GET     /health             public                   notes.api.health
+```
+
+In another terminal, create an entry and list the entries:
+
+```sh
+curl -X POST http://127.0.0.1:8000/entries -H 'content-type: application/json' -d '{"title":"First entry","body":"Hello"}'
+curl http://127.0.0.1:8000/entries
+```
+
+```text
+{"id":"a3d27e8f-7728-4460-9cb8-82899cf3053a","title":"First entry","body":"Hello"}
+{"items":[{"id":"a3d27e8f-7728-4460-9cb8-82899cf3053a","title":"First entry","body":"Hello"}],"page":1,"page_size":20,"total":1,"pages":1}
+```
+
+The `id` differs on every run. Add `update=` and `delete=True` to `crud(...)` for
+the other two routes; [CRUD generation](crud.md) lists every option.
 
 ## Your first app
 
@@ -190,7 +319,7 @@ when you answered the last question:
 ```text
 notes/apps/entries/
 ├── api.py         starter for the app’s endpoints
-├── routes.py      empty app route list
+├── routes.py      the app’s route list
 ├── models.py      starter for the app’s models
 └── migrations/    migration package
 ```
@@ -205,8 +334,12 @@ migrations = "notes.apps.entries.migrations"
 requires = []
 ```
 
-After adding an endpoint or a group to the app's own route list, mount that list
-in the project's route map:
+There are two ways to wire an app's route list into `notes/routes.py`:
+
+- Spread a list whose entries already carry absolute paths, as `*entries_routes`
+  does above for `crud(..., path="/entries")`.
+- Mount a list whose endpoints declare relative paths under a URL prefix with
+  `Mount` — for example, for a second app such as `billing` created below:
 
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
@@ -214,12 +347,13 @@ in the project's route map:
 from hinoki import Includable, Mount
 
 from notes.api import health
+from notes.apps.billing.routes import routes as billing_routes
 from notes.apps.entries.routes import routes as entries_routes
 
-routes: list[Includable] = [health, Mount("/entries", entries_routes)]
+routes: list[Includable] = [health, *entries_routes, Mount("/billing", billing_routes)]
 ```
 
-Endpoints inside the app declare paths relative to the `/entries` prefix.
+Endpoints inside `billing` then declare paths relative to the `/billing` prefix.
 
 App names are lower-case letters and digits with single underscores between words
 (for example `api_v1`), starting with a letter. Define the
