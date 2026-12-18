@@ -233,13 +233,13 @@
           <h1 id="quick-start">Quick start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:18:18 UTC">December 17, 2026</span></span>
-            <span>4 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 13:04:38 UTC">December 18, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
         
-<p>Create a project, run its tests and serve it. Everything runs locally; the
+<p>Create a project, run its tests, add a model with generated routes and serve it. Everything runs locally; the
 database is a SQLite file.</p>
 <h2 id="create-a-project">Create a project<a class="headerlink" href="#create-a-project" title="Permanent link">&para;</a></h2>
 <p><a href="../getting-started/">Install Hinoki</a>, then run, from the directory where the
@@ -334,7 +334,9 @@ prints the next commands. The files that matter:</p>
 └── AGENTS.md          agent instructions
 </code></pre></div>
 <p>The generated project serves <code>/health</code>. The <code>entries</code> app starts with an empty
-route list and space for its models and migrations. Choosing no at <strong>Create an
+route list and space for its models and migrations;
+<a href="#add-a-model-and-generated-routes">Add a model and generated routes</a> fills them
+in. Choosing no at <strong>Create an
 app now?</strong> creates just the project. <a href="#add-another-app">Add another app</a> shows
 how to add one later.</p>
 <div class="admonition tip">
@@ -420,14 +422,112 @@ its value came from. To use another file:</p>
 </code></pre></div>
 <p><a href="../databases/">Configure a database</a> covers PostgreSQL, MySQL and MariaDB, and
 connection fields instead of a URL. The project has no models yet; add them in
-the app, as <a href="#your-first-app">the next section</a> and the
+the app, as <a href="#add-a-model-and-generated-routes">the next section</a> and the
 <a href="../tutorial/">tutorial</a> show.</p>
+<h2 id="add-a-model-and-generated-routes">Add a model and generated routes<a class="headerlink" href="#add-a-model-and-generated-routes" title="Permanent link">&para;</a></h2>
+<p>The project serves only <code>/health</code> so far. Give <code>entries</code> a table and the routes
+for it. Replace <code>notes/apps/entries/models.py</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/entries/models.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span><span class="p">,</span> <span class="n">uuid4</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">db</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">pk</span>
+
+
+<span class="nd">@db</span><span class="o">.</span><span class="n">ordered_by</span><span class="p">(</span><span class="s2">"title"</span><span class="p">)</span>
+<span class="nd">@db</span><span class="o">.</span><span class="n">table</span><span class="p">(</span><span class="s2">"entries"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Entry</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">body</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span>
+</code></pre></div>
+<p>Create <code>notes/apps/entries/schemas.py</code> with what a client sends and receives:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/entries/schemas.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Schema</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">EntryIn</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="n">title</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span> <span class="n">strip</span><span class="o">=</span><span class="kc">True</span><span class="p">)]</span>
+    <span class="n">body</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">10_000</span><span class="p">)]</span> <span class="o">=</span> <span class="s2">""</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">EntryOut</span><span class="p">(</span><span class="n">Schema</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">body</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+<p>Replace <code>notes/apps/entries/routes.py</code>. One <code>crud(...)</code> value generates the
+list, retrieve and create routes:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/entries/routes.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">Public</span><span class="p">,</span> <span class="n">crud</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Entry</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.schemas</span><span class="w"> </span><span class="kn">import</span> <span class="n">EntryIn</span><span class="p">,</span> <span class="n">EntryOut</span>
+
+<span class="n">routes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Includable</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">crud</span><span class="p">(</span>
+        <span class="n">Entry</span><span class="p">,</span>
+        <span class="n">path</span><span class="o">=</span><span class="s2">"/entries"</span><span class="p">,</span>
+        <span class="n">read</span><span class="o">=</span><span class="n">EntryOut</span><span class="p">,</span>
+        <span class="n">create</span><span class="o">=</span><span class="n">EntryIn</span><span class="p">,</span>
+        <span class="n">access</span><span class="o">=</span><span class="n">Public</span><span class="p">(</span><span class="s2">"the quick start has no sign-in"</span><span class="p">),</span>
+    <span class="p">)</span>
+<span class="p">]</span>
+</code></pre></div>
+<p><code>hinoki check</code> refuses an action with no access policy, so the quick start
+names the public choice and its reason. A real application passes an <code>Access</code>
+policy; see <a href="../crud/">CRUD generation</a>. Add the routes to the project's route
+map. <code>crud(...)</code> already carries its <code>/entries</code> path, so spread the list
+instead of mounting it under a prefix:</p>
+<!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
+<div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/routes.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.api</span><span class="w"> </span><span class="kn">import</span> <span class="n">health</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.entries.routes</span><span class="w"> </span><span class="kn">import</span> <span class="n">routes</span> <span class="k">as</span> <span class="n">entries_routes</span>
+
+<span class="n">routes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Includable</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">health</span><span class="p">,</span> <span class="o">*</span><span class="n">entries_routes</span><span class="p">]</span>
+</code></pre></div>
+<p>Plan the migration and apply it. <code>plan</code> writes
+<code>notes/apps/entries/migrations/0001-create-table-entries.sql</code>, which you should
+read; <code>apply</code> creates <code>.hinoki/local.sqlite3</code>. The application never migrates at
+startup.</p>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>migrations<span class="w"> </span>plan
+uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>migrations<span class="w"> </span>apply
+</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code>create table entries
+wrote notes/apps/entries/migrations/0001-create-table-entries.sql
+entries: 0001-create-table-entries
+</code></pre></div>
+<p>Each command also prints a <code>database:</code> line naming the SQLite file. List the
+routes, then serve:</p>
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>routes
+uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>dev
+</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code>GET     /entries            public                   notes.apps.entries.routes.EntryCrud.list
+POST    /entries            public                   notes.apps.entries.routes.EntryCrud.create
+GET     /entries/{item_id}  public                   notes.apps.entries.routes.EntryCrud.retrieve
+GET     /health             public                   notes.api.health
+</code></pre></div>
+<p>In another terminal, create an entry and list the entries:</p>
+<div class="language-sh highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://127.0.0.1:8000/entries<span class="w"> </span>-H<span class="w"> </span><span class="s1">'content-type: application/json'</span><span class="w"> </span>-d<span class="w"> </span><span class="s1">'{"title":"First entry","body":"Hello"}'</span>
+curl<span class="w"> </span>http://127.0.0.1:8000/entries
+</code></pre></div>
+<div class="language-text highlight"><pre><span></span><code>{"id":"a3d27e8f-7728-4460-9cb8-82899cf3053a","title":"First entry","body":"Hello"}
+{"items":[{"id":"a3d27e8f-7728-4460-9cb8-82899cf3053a","title":"First entry","body":"Hello"}],"page":1,"page_size":20,"total":1,"pages":1}
+</code></pre></div>
+<p>The <code>id</code> differs on every run. Add <code>update=</code> and <code>delete=True</code> to <code>crud(...)</code> for
+the other two routes; <a href="../crud/">CRUD generation</a> lists every option.</p>
 <h2 id="your-first-app">Your first app<a class="headerlink" href="#your-first-app" title="Permanent link">&para;</a></h2>
 <p>Models live in apps, not in the project package. <code>hinoki new</code> created <code>entries</code>
 when you answered the last question:</p>
 <div class="language-text highlight"><pre><span></span><code>notes/apps/entries/
 ├── api.py         starter for the app’s endpoints
-├── routes.py      empty app route list
+├── routes.py      the app’s route list
 ├── models.py      starter for the app’s models
 └── migrations/    migration package
 </code></pre></div>
@@ -438,18 +538,24 @@ when you answered the last question:</p>
 <span class="n">migrations</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"notes.apps.entries.migrations"</span>
 <span class="n">requires</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[]</span>
 </code></pre></div>
-<p>After adding an endpoint or a group to the app's own route list, mount that list
-in the project's route map:</p>
+<p>There are two ways to wire an app's route list into <code>notes/routes.py</code>:</p>
+<ul>
+<li>Spread a list whose entries already carry absolute paths, as <code>*entries_routes</code>
+  does above for <code>crud(..., path="/entries")</code>.</li>
+<li>Mount a list whose endpoints declare relative paths under a URL prefix with
+  <code>Mount</code> — for example, for a second app such as <code>billing</code> created below:</li>
+</ul>
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/routes.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">Includable</span><span class="p">,</span> <span class="n">Mount</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.api</span><span class="w"> </span><span class="kn">import</span> <span class="n">health</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.billing.routes</span><span class="w"> </span><span class="kn">import</span> <span class="n">routes</span> <span class="k">as</span> <span class="n">billing_routes</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">notes.apps.entries.routes</span><span class="w"> </span><span class="kn">import</span> <span class="n">routes</span> <span class="k">as</span> <span class="n">entries_routes</span>
 
-<span class="n">routes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Includable</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">health</span><span class="p">,</span> <span class="n">Mount</span><span class="p">(</span><span class="s2">"/entries"</span><span class="p">,</span> <span class="n">entries_routes</span><span class="p">)]</span>
+<span class="n">routes</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Includable</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">health</span><span class="p">,</span> <span class="o">*</span><span class="n">entries_routes</span><span class="p">,</span> <span class="n">Mount</span><span class="p">(</span><span class="s2">"/billing"</span><span class="p">,</span> <span class="n">billing_routes</span><span class="p">)]</span>
 </code></pre></div>
-<p>Endpoints inside the app declare paths relative to the <code>/entries</code> prefix.</p>
+<p>Endpoints inside <code>billing</code> then declare paths relative to the <code>/billing</code> prefix.</p>
 <p>App names are lower-case letters and digits with single underscores between words
 (for example <code>api_v1</code>), starting with a letter. Define the
 app's models in <code>notes/apps/entries/models.py</code>, then
@@ -489,7 +595,7 @@ walks through it.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#create-a-project">Create a project</a></li><li><a href="#check-and-test-it">Check and test it</a></li><li><a href="#serve-it">Serve it</a></li><li><a href="#what-the-manifest-does">What the manifest does</a></li><li><a href="#where-the-database-is-configured">Where the database is configured</a></li><li><a href="#your-first-app">Your first app</a>
+            <ul><li><a href="#create-a-project">Create a project</a></li><li><a href="#check-and-test-it">Check and test it</a></li><li><a href="#serve-it">Serve it</a></li><li><a href="#what-the-manifest-does">What the manifest does</a></li><li><a href="#where-the-database-is-configured">Where the database is configured</a></li><li><a href="#add-a-model-and-generated-routes">Add a model and generated routes</a></li><li><a href="#your-first-app">Your first app</a>
             <ul><li><a href="#add-another-app">Add another app</a></li></ul>
           </li><li><a href="#next">Next</a></li></ul>
           
@@ -497,7 +603,7 @@ walks through it.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:18:18 UTC">December 17, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 13:04:38 UTC">December 18, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/quick-start.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
