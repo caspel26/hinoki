@@ -10,7 +10,8 @@ related:
 Hinoki installs from PyPI as `hinoki-api`. You need Python 3.12 or newer and
 [uv](https://docs.astral.sh/uv/) 0.9 or newer. Release wheels exist for Linux
 (x86_64 and aarch64) and macOS (arm64 and x86_64); no Rust toolchain is needed
-for them.
+for them. There is no Windows wheel: on Windows, use
+[WSL](https://learn.microsoft.com/windows/wsl/).
 
 ## Install from PyPI
 
