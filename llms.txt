@@ -44,7 +44,7 @@ assert "/greeting" in app.openapi()["paths"]
 ## Get started
 
 - [Installation](https://hinoki.caspel.dev/dev/getting-started.md): Hinoki installs from PyPI as `hinoki-api`.
-- [Quick start](https://hinoki.caspel.dev/dev/quick-start.md): Create a project, run its tests and serve it.
+- [Quick start](https://hinoki.caspel.dev/dev/quick-start.md): Create a project, run its tests, add a model with generated routes and serve it.
 
 ## Tutorial
 
