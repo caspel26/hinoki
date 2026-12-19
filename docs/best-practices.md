@@ -257,7 +257,7 @@ See [inspect an application](inspect.md#routes) and [Kiso server](kiso.md#the-na
 replicas × (server.workers + 1) × database.max_size <= database max connections
 ```
 
-Keep `server.runtime_threads` (default `1`) small unless profiling shows the Rust runtime threads are saturated, and measure changes against a baseline instead of guessing ([settings](settings.md#8-database-connection-ownership)).
+Kiso runs `server.runtime_threads` at `2` unless you set it (Granian and WSGI keep `1`). On a Kiso JSON route a worker with one thread was limited by its Rust thread; the second thread roughly doubled throughput with one worker and cost nothing on database routes. Change it only against a measured baseline ([settings](settings.md#8-database-connection-ownership)).
 
 ## 6. Testing
 

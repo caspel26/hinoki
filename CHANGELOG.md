@@ -6,6 +6,7 @@ What each Hinoki release contains, newest first.
 
 ### Added
 
+- The Kiso server runs two Tokio threads per worker by default (`server.runtime_threads`, unset means `2`; Granian and WSGI keep `1`). On one worker with eight cores for the load generator on the same host, JSON routes served about 1.3 to 2 times as many requests per second as with one thread and database routes were within 3%; the same held with the server limited to two CPUs. Set `server.runtime_threads = 1` to restore the single thread.
 - Projected reads (`aget_as`, `aget_or_none_as`) on a primary-key equality with one or two `prefetch_related` relations run the prefetch queries in the same pipelined PostgreSQL round trip as the main query, holding the pooled connection for one round trip instead of two.
 
 ## [0.1.0rc2] - 2026-12-17
