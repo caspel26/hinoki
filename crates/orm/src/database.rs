@@ -386,6 +386,66 @@ async fn run_fetch_pg_pair(
     ))
 }
 
+async fn run_fetch_pg_trio(
+    conn: &Object,
+    a: (&str, &[Value]),
+    b: (&str, &[Value]),
+    c: (&str, &[Value]),
+) -> Result<(PgRows, PgRows, PgRows), DbError> {
+    let stmt_a = conn
+        .prepare_cached(a.0)
+        .await
+        .map_err(|e| DbError::from_driver(&e))?;
+    let stmt_b = conn
+        .prepare_cached(b.0)
+        .await
+        .map_err(|e| DbError::from_driver(&e))?;
+    let stmt_c = conn
+        .prepare_cached(c.0)
+        .await
+        .map_err(|e| DbError::from_driver(&e))?;
+    let pa = params(a.1);
+    let pb = params(b.1);
+    let pc = params(c.1);
+    // Use `tokio::join!` (not `try_join!`) so all pipelined responses drain to
+    // ReadyForQuery on the wire before inspecting errors. If the outer future is
+    // dropped/cancelled mid-flight, `Lease::drop` cancels and discards the conn.
+    let (res_a, res_b, res_c) = tokio::join!(
+        conn.query(&stmt_a, &pa),
+        conn.query(&stmt_b, &pb),
+        conn.query(&stmt_c, &pc)
+    );
+    let err_a = res_a.as_ref().err().map(DbError::from_driver);
+    let err_b = res_b.as_ref().err().map(DbError::from_driver);
+    let err_c = res_c.as_ref().err().map(DbError::from_driver);
+    let stale_a = err_a.as_ref().is_some_and(is_stale_plan);
+    let stale_b = err_b.as_ref().is_some_and(is_stale_plan);
+    let stale_c = err_c.as_ref().is_some_and(is_stale_plan);
+    if stale_a || stale_b || stale_c {
+        if stale_a {
+            conn.statement_cache.remove(a.0, &[]);
+        }
+        if stale_b {
+            conn.statement_cache.remove(b.0, &[]);
+        }
+        if stale_c {
+            conn.statement_cache.remove(c.0, &[]);
+        }
+        let rows_a = fetch_pg_with_recovery(conn, a.0, a.1).await?;
+        let rows_b = fetch_pg_with_recovery(conn, b.0, b.1).await?;
+        let rows_c = fetch_pg_with_recovery(conn, c.0, c.1).await?;
+        return Ok((rows_a, rows_b, rows_c));
+    }
+    if let Some(err) = err_a.or_else(|| err_b.or(err_c)) {
+        return Err(err);
+    }
+    Ok((
+        PgRows::new(res_a.unwrap_or_default()),
+        PgRows::new(res_b.unwrap_or_default()),
+        PgRows::new(res_c.unwrap_or_default()),
+    ))
+}
+
 /// One pooled PostgreSQL connection held for a multi-query read operation
 /// (such as a paginated page plus its prefetches).
 ///
@@ -417,6 +477,21 @@ impl PgSession {
             self.trace.record("fetch", b.0, b.1);
         }
         run_fetch_pg_pair(self.lease.get()?, a, b).await
+    }
+
+    pub async fn fetch_pg_trio(
+        &self,
+        a: (&str, &[Value]),
+        b: (&str, &[Value]),
+        c: (&str, &[Value]),
+    ) -> Result<(PgRows, PgRows, PgRows), DbError> {
+        #[cfg(feature = "sql-trace")]
+        {
+            self.trace.record("fetch", a.0, a.1);
+            self.trace.record("fetch", b.0, b.1);
+            self.trace.record("fetch", c.0, c.1);
+        }
+        run_fetch_pg_trio(self.lease.get()?, a, b, c).await
     }
 
     pub async fn fetch_pg_page(

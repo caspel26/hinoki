@@ -9,6 +9,7 @@ import types
 import weakref
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any, SupportsIndex, cast, overload
+from uuid import UUID
 
 from hinoki import core
 from hinoki.errors import MultipleObjectsReturned
@@ -1170,6 +1171,36 @@ async def project_model_one[S: Schema](
     return _finish_model_one(model, schema, result, allow_none=allow_none)
 
 
+_OWNER_HINT_TYPES = (int, str, UUID)
+
+
+def _owner_hint(query: QuerySet[Any]) -> int | str | UUID | None:
+    """The key of a top-level ``pk = value`` filter, or ``None``.
+
+    Only a hint: the engine runs the prefetches alongside the main query on it
+    and keeps them only when the row read back has exactly this key."""
+    key = query.model.__primary_key__
+    for column, operator, values in query.filters:
+        if column == key and operator == "eq" and len(values) == 1:
+            value = values[0]
+            if type(value) in _OWNER_HINT_TYPES:
+                return cast("int | str | UUID", value)
+    return None
+
+
+def _fetch_one(
+    fetch_one: Callable[..., Any],
+    query: QuerySet[Any],
+    sql: str,
+    params: list[Any],
+    plan: Any,
+) -> Any:
+    hint = _owner_hint(query)
+    if hint is None:
+        return fetch_one(sql, params, plan)
+    return fetch_one(sql, params, plan, hint)
+
+
 async def project_one[S: Schema](
     query: QuerySet[Any],
     schema: type[S],
@@ -1192,7 +1223,7 @@ async def project_one[S: Schema](
             if compiled is not None
             else query.limit(2).compile(dialect=database.dialect)
         )
-        result = await fetch_one(sql, params, plan)
+        result = await _fetch_one(fetch_one, query, sql, params, plan)
         if result is None:
             if allow_none:
                 return None

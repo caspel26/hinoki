@@ -364,14 +364,17 @@ class Database(Resource):
         sql: str,
         params: list[Any],
         plan: _RowPlan,
+        owner: Any = None,
     ) -> Awaitable[_ProjectedRows | list[Row] | str | None]:
         """Fetch one row pre-encoded to JSON by Rust, ``None`` if empty,
-        ``"multiple"`` if >1 row, or raw rows on fallback."""
+        ``"multiple"`` if >1 row, or raw rows on fallback. ``owner`` is the
+        primary key the query names, if any, so the engine can read the
+        prefetches in the same round trip."""
         active = self.active()
         target = active.native if active else self.engine
         journal.note_sql(sql, len(params))
         return target.fetch_projected_one(
-            sql, params if type(params) is list else list(params), plan
+            sql, params if type(params) is list else list(params), plan, owner
         )
 
     def fetch_projected_page(

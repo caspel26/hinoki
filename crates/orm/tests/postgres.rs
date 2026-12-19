@@ -392,3 +392,45 @@ async fn execute_scalar_returns_the_first_returning_value() {
         .unwrap();
     assert_eq!(miss, None);
 }
+
+#[tokio::test]
+async fn pipelined_trio_returns_each_result_in_order_and_survives_a_schema_change() {
+    let Some(db) = database("rt_trio", 2).await else {
+        return;
+    };
+    let id = Uuid::new_v4();
+    db.execute(
+        &insert("rt_trio"),
+        &[Value::Uuid(id), Value::Text("a".into()), Value::Int(1)],
+    )
+    .await
+    .unwrap();
+    let by_slug = "SELECT slug FROM rt_trio WHERE id = $1";
+    let by_n = "SELECT n FROM rt_trio WHERE id = $1";
+    let none = "SELECT slug FROM rt_trio WHERE id = $1 AND n = 99";
+    let args = [Value::Uuid(id)];
+    let session = db.acquire_pg().await.unwrap().unwrap();
+    let (a, b, c) = session
+        .fetch_pg_trio((by_slug, &args), (by_n, &args), (none, &args))
+        .await
+        .unwrap();
+    assert_eq!((a.len(), b.len(), c.len()), (1, 1, 0));
+    session.release();
+
+    // A cached plan that no longer matches the table is recovered, not surfaced.
+    db.execute("ALTER TABLE rt_trio ADD COLUMN extra int", &[])
+        .await
+        .unwrap();
+    let star = "SELECT * FROM rt_trio WHERE id = $1";
+    let session = db.acquire_pg().await.unwrap().unwrap();
+    session.fetch_pg(star, &args).await.unwrap();
+    db.execute("ALTER TABLE rt_trio DROP COLUMN extra", &[])
+        .await
+        .unwrap();
+    let (a, b, _) = session
+        .fetch_pg_trio((star, &args), (by_n, &args), (none, &args))
+        .await
+        .unwrap();
+    assert_eq!((a.len(), b.len()), (1, 1));
+    session.release();
+}

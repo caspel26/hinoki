@@ -2,6 +2,12 @@
 
 What each Hinoki release contains, newest first.
 
+## [Unreleased]
+
+### Added
+
+- Projected reads (`aget_as`, `aget_or_none_as`) on a primary-key equality with one or two `prefetch_related` relations run the prefetch queries in the same pipelined PostgreSQL round trip as the main query, holding the pooled connection for one round trip instead of two.
+
 ## [0.1.0rc2] - 2026-12-17
 
 ### Fixed
