@@ -3271,7 +3271,7 @@ does. `aproject` / `project`, `apaginate_as` / `paginate_as`, `aget_as` /
 `select_related`, and 1-level `prefetch_related` (reverse foreign keys and
 many-to-many) schemas directly from Rust rows, materializing Python `Schema`
 instances lazily from the owned rows if inspected and falling back transparently
-when hooks, computed fields, validators, or scoped prefetches are present. A projected item passes `isinstance`, `dataclasses.is_dataclass`, `dataclasses.asdict`, `dataclasses.replace` and `copy.replace` as the `Schema` itself. `dataclasses.fields(type(item))` sees no fields (the class of a projected item is not the `Schema`); use `dataclasses.fields(item)`.
+when hooks, computed fields, validators, or scoped prefetches are present. On PostgreSQL, `aget_as` on a primary-key equality (`Article.filter(id=7)`) with one or two prefetches sends the main query and the prefetch queries in one pipelined round trip; the prefetch rows are used only when the main query returns exactly that row, so the result and the errors are the same as when they run one after the other. A projected item passes `isinstance`, `dataclasses.is_dataclass`, `dataclasses.asdict`, `dataclasses.replace` and `copy.replace` as the `Schema` itself. `dataclasses.fields(type(item))` sees no fields (the class of a projected item is not the `Schema`); use `dataclasses.fields(item)`.
 
 `order_by("author__name")` sorts by a column of a forward relation with a `LEFT JOIN`, so a row with no related row sorts as `NULL` instead of dropping out; `"-author__name"` is descending. An unknown relation (or a reverse or many-to-many one) or column raises `FieldError`.
 
