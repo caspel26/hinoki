@@ -609,8 +609,8 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 14:22:36 UTC">December 19, 2026</span></span>
+            <span>12 min read</span>
           </p>
           
         </header>
@@ -664,7 +664,7 @@ does. <code>aproject</code> / <code>project</code>, <code>apaginate_as</code> / 
 <code>select_related</code>, and 1-level <code>prefetch_related</code> (reverse foreign keys and
 many-to-many) schemas directly from Rust rows, materializing Python <code>Schema</code>
 instances lazily from the owned rows if inspected and falling back transparently
-when hooks, computed fields, validators, or scoped prefetches are present. A projected item passes <code>isinstance</code>, <code>dataclasses.is_dataclass</code>, <code>dataclasses.asdict</code>, <code>dataclasses.replace</code> and <code>copy.replace</code> as the <code>Schema</code> itself. <code>dataclasses.fields(type(item))</code> sees no fields (the class of a projected item is not the <code>Schema</code>); use <code>dataclasses.fields(item)</code>.</p>
+when hooks, computed fields, validators, or scoped prefetches are present. On PostgreSQL, <code>aget_as</code> on a primary-key equality (<code>Article.filter(id=7)</code>) with one or two prefetches sends the main query and the prefetch queries in one pipelined round trip; the prefetch rows are used only when the main query returns exactly that row, so the result and the errors are the same as when they run one after the other. A projected item passes <code>isinstance</code>, <code>dataclasses.is_dataclass</code>, <code>dataclasses.asdict</code>, <code>dataclasses.replace</code> and <code>copy.replace</code> as the <code>Schema</code> itself. <code>dataclasses.fields(type(item))</code> sees no fields (the class of a projected item is not the <code>Schema</code>); use <code>dataclasses.fields(item)</code>.</p>
 <p><code>order_by("author__name")</code> sorts by a column of a forward relation with a <code>LEFT JOIN</code>, so a row with no related row sorts as <code>NULL</code> instead of dropping out; <code>"-author__name"</code> is descending. An unknown relation (or a reverse or many-to-many one) or column raises <code>FieldError</code>.</p>
 <h2 id="query-methods">Query methods<a class="headerlink" href="#query-methods" title="Permanent link">&para;</a></h2>
 <p>Every read and write entry point has an async form (<code>a*</code>) for <code>async def</code>
@@ -1274,7 +1274,7 @@ refused so outer rows never multiply. Nesting is bounded to 16 levels.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 14:22:36 UTC">December 19, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

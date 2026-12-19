@@ -706,14 +706,19 @@ operations may need backend-specific SQL.</p>
 
 <a href="#hinoki.db.Database.fetch_projected_one" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">fetch_projected_one</span><span class="p">(</span>
-    <span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">params</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="n">plan</span><span class="p">:</span> <span class="n">_RowPlan</span>
+    <span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">params</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span>
+    <span class="n">plan</span><span class="p">:</span> <span class="n">_RowPlan</span><span class="p">,</span>
+    <span class="n">owner</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">_ProjectedRows</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Fetch one row pre-encoded to JSON by Rust, <code>None</code> if empty,
-<code>"multiple"</code> if &gt;1 row, or raw rows on fallback.</p>
+<code>"multiple"</code> if &gt;1 row, or raw rows on fallback. <code>owner</code> is the
+primary key the query names, if any, so the engine can read the
+prefetches in the same round trip.</p>
 
 
     </div>
