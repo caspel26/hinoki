@@ -159,7 +159,37 @@ def test_runtime_threads_must_be_positive(capsys: pytest.CaptureFixture[str]) ->
 def test_runtime_threads_are_kiso_only(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         run.arguments(["--runtime-threads", "2"])
-    assert "only available with --server-mode kiso" in capsys.readouterr().err
+    assert (
+        "only available with --server-mode kiso or session" in capsys.readouterr().err
+    )
+
+
+def test_a_session_covers_the_python_stacks_and_kiso_in_one_run() -> None:
+    modes = run.server_modes(runtime_threads=2)
+    session = modes["session"]
+
+    assert set(session) == {*modes["documented"], "hinoki-kiso"}
+    assert session["hinoki-kiso"] == modes["kiso"]["hinoki-kiso"]
+    assert session["hinoki-kiso"][1]["BENCH_SERVER__RUNTIME_THREADS"] == "2"
+
+
+def test_a_session_goes_round_by_round_and_rotates_the_stack_order() -> None:
+    plan = run.measurement_plan(["a", "b", "c"], 3, "session")
+
+    assert plan == [
+        (1, "a"), (1, "b"), (1, "c"),
+        (2, "b"), (2, "c"), (2, "a"),
+        (3, "c"), (3, "a"), (3, "b"),
+    ]  # fmt: skip
+    for name in "abc":
+        assert [r for r, n in plan if n == name] == [1, 2, 3]
+        assert {i % 3 for i, (_, n) in enumerate(plan) if n == name} == {0, 1, 2}
+
+
+def test_the_other_modes_keep_every_start_of_a_stack_together() -> None:
+    assert run.measurement_plan(["a", "b"], 2, "documented") == [
+        (1, "a"), (2, "a"), (1, "b"), (2, "b"),
+    ]  # fmt: skip
 
 
 def test_git_source_state_records_commit_and_dirty_status(tmp_path: Path) -> None:
