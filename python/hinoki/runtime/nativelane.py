@@ -29,7 +29,7 @@ import threading
 import types
 from collections.abc import Awaitable, Callable, Generator
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from urllib.parse import unquote
 
 from hinoki import context, core
@@ -560,6 +560,41 @@ class NativeLane:
             self._direct_error,
             fallback,
         )
+
+    async def constant_pages(self) -> list[tuple[int, int, bytes]]:
+        """``(action, status, body)`` of every ``constant=True`` route: its
+        handler runs once and the checked, shaped JSON is what Rust serves.
+        A constant route the lane cannot answer this way fails startup."""
+        pages = []
+        for action, binding in enumerate(self.pipeline.bindings):
+            if not binding.route.constant:
+                continue
+            route = binding.route
+            if action not in self.direct or binding.native_defaults:
+                raise RuntimeError(
+                    f"{route.method} {route.path}: constant=True needs a plain "
+                    "async handler without arguments, access policy, transaction "
+                    "or other request data"
+                )
+            pages.append(
+                (action, int(route.status), await self._constant_body(binding))
+            )
+        return pages
+
+    async def _constant_body(self, binding: Binding) -> bytes:
+        route = binding.route
+        value = await cast("Callable[[], Awaitable[Any]]", route.handler)()
+        if (
+            value is None
+            or route.status in BODYLESS
+            or isinstance(value, Answer | HandlerResponse | SparseResult)
+        ):
+            raise RuntimeError(
+                f"{route.method} {route.path}: constant=True needs a handler that "
+                "returns a JSON value"
+            )
+        shaped = shape_result(binding, value, enforce_response(binding, value))
+        return bytes(core.encode_json(shaped))
 
     def _direct_checked(
         self,

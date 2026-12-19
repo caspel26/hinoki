@@ -8,6 +8,19 @@ use pyo3::types::{PyBytes, PyList};
 
 pub type Reply = Answer;
 
+/// A fast answer with its headers as plain bytes.
+pub(crate) fn whole_of(fast: FastAnswer) -> Reply {
+    Reply {
+        status: fast.status,
+        headers: fast
+            .headers
+            .iter()
+            .map(|(n, v)| (n.as_str().as_bytes().to_vec(), v.as_bytes().to_vec()))
+            .collect(),
+        body: fast.body,
+    }
+}
+
 /// What a request is finally answered with: the whole answer, or a head whose
 /// body follows from a `ResponseSink`, or a file the connection opens itself.
 pub(crate) enum Sent {

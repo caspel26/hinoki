@@ -24,7 +24,7 @@ pub use self::prepared::{BodyReadError, PreparedRequest, Submission};
 pub(crate) use self::prepared::{NativeBody, NativeBodyError, NativeFailure, NativeRows};
 #[allow(unused_imports)]
 pub use self::reply::Reply;
-pub(crate) use self::reply::{FileReply, Sent};
+pub(crate) use self::reply::{whole_of, FileReply, Sent};
 pub(crate) use self::routes::Outcome;
 pub use self::routes::{Asked, Head, RequestHeaders, RequestMethod, RequestUri};
 

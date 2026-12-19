@@ -259,6 +259,8 @@ pub struct Head {
 pub(crate) enum Outcome {
     /// Answered without Python.
     Early(Reply),
+    /// The answer of a `constant=True` route, with its headers already built.
+    Constant(Box<kiso::FastAnswer>),
     /// Queued for the pipeline. `wake` says the queue went from empty to
     /// non-empty, so the consumer must be woken; `asked` lets the caller still
     /// answer natively if the request is dropped without a reply.
@@ -465,6 +467,9 @@ impl Core {
             action.and_then(|n| self.authenticate(n, &head, &mut native_input))
         {
             return self.answer(&asked, early, extra);
+        }
+        if let Some(answer) = action.and_then(|n| self.constant_answer(n, &asked, &native_input)) {
+            return Ok(Outcome::Constant(Box::new(answer)));
         }
         let prepared_path_params =
             (!native_input.enabled).then(|| prepare_python_path_params(&params));
@@ -816,6 +821,46 @@ impl Core {
                 Resolved::Missing(..) => None,
             });
         own.or_else(|| self.cors.as_ref().map(|cors| (None, cors)))
+    }
+
+    /// The answer of a route declared `constant=True`, or `None` when the
+    /// request takes the ordinary path: anything the headers of the fixed
+    /// answer cannot reproduce (a CORS header, a request id that was replaced)
+    /// or a request that carries arguments.
+    fn constant_answer(
+        &self,
+        action: u32,
+        asked: &Asked,
+        input: &NativeInput,
+    ) -> Option<kiso::FastAnswer> {
+        let page = self.constants.get()?.get(&action)?;
+        if !input.enabled
+            || input.error.is_some()
+            || !input.args.is_empty()
+            || asked.id_ignored
+            || !self.cors_headers(asked).is_empty()
+        {
+            return None;
+        }
+        let policy = self
+            .request_policy(Some(action), asked.https)
+            .at(page.status);
+        let headers = kiso::headers::final_json_header_map(
+            policy.compiled_policy.as_deref()?,
+            policy.compiled_id_name.as_ref()?,
+            policy.send_request_id.then(|| asked.request_id.as_bytes()),
+            page.status,
+            page.body.len(),
+        )?;
+        Some(kiso::FastAnswer {
+            status: page.status,
+            headers,
+            body: if asked.head_only {
+                bytes::Bytes::new()
+            } else {
+                page.body.clone()
+            },
+        })
     }
 
     /// The CORS policy of an answer: its route's own, else the application's.
