@@ -323,6 +323,8 @@ class KisoWorker:
                 if self.lane is not None
                 else None
             )
+            if self.lane is not None:
+                self.core._set_constants(await self.lane.constant_pages())
             if self.inline_dispatch and self.lane is not None and self.lane.direct:
                 self.core._set_inline_lane(self.lane, sorted(self.lane.direct))
             if self.listener_fd is None:

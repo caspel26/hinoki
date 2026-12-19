@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 use hinoki_orm::Database;
@@ -491,6 +491,9 @@ pub struct Core {
     pub(super) read_forwarded: bool,
     pub(super) python_paths: Vec<String>,
     pub(super) static_pages: Vec<StaticPage>,
+    /// JSON answers that never change, by action, set once at startup: a
+    /// request for one is answered by the connection without Python.
+    pub(super) constants: OnceLock<HashMap<u32, ConstantPage>>,
     pub(super) route_auth: HashMap<u32, RouteAuth>,
     pub(super) startup_probe: Option<StartupProbe>,
     pub(super) ws_router: Router,
@@ -597,6 +600,13 @@ impl Core {
                 body: bytes::Bytes::new(),
             })
     }
+}
+
+/// The status and body of a route declared `constant=True`, after the handler
+/// ran once at startup; the headers are built per request from the policy.
+pub(super) struct ConstantPage {
+    pub(super) status: u16,
+    pub(super) body: bytes::Bytes,
 }
 
 pub(super) struct StartupProbe {
@@ -814,6 +824,7 @@ impl ServerCore {
                 host_exempt: host_exempt.into_iter().collect(),
                 headless: headless.into_iter().collect(),
                 python_paths,
+                constants: OnceLock::new(),
                 static_pages: static_pages
                     .into_iter()
                     .map(|(path, headers, body)| StaticPage {
@@ -856,6 +867,27 @@ impl ServerCore {
             .parse()
             .map_err(|_| PyValueError::new_err(format!("not an IP address: {address:?}")))?;
         Ok(self.core.proxies.contains(ip))
+    }
+
+    /// Install the `(action, status, body)` of every constant route; only the
+    /// first call does, and it is made before the listener is bound.
+    fn _set_constants(&self, pages: Vec<(u32, u16, Vec<u8>)>) -> PyResult<()> {
+        let pages = pages
+            .into_iter()
+            .map(|(action, status, body)| {
+                (
+                    action,
+                    ConstantPage {
+                        status,
+                        body: bytes::Bytes::from(body),
+                    },
+                )
+            })
+            .collect();
+        self.core
+            .constants
+            .set(pages)
+            .map_err(|_| PyRuntimeError::new_err("the constant routes are already set"))
     }
 
     fn set_ready(&self, ready: bool) {
@@ -1046,6 +1078,12 @@ impl ServerCore {
             .classify(head, false, None)
             .map_err(PyRuntimeError::new_err)?;
         Ok(match outcome {
+            Outcome::Constant(fast) => Submission {
+                early: Some(super::reply::whole_of(*fast)),
+                wake: false,
+                receiver: Mutex::new(None),
+                delivered: Mutex::new(None),
+            },
             Outcome::Early(reply) => Submission {
                 early: Some(reply),
                 wake: false,

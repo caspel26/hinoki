@@ -30,7 +30,7 @@ use crate::crudplan::CrudPlan;
 use crate::filelocate::Place;
 use crate::nativecrud::{NativeRead, NativeWrite};
 use crate::server::{
-    Asked, Core, FileReply, Head, NativeFailure, NativeRows, Outcome, PreparedRequest,
+    whole_of, Asked, Core, FileReply, Head, NativeFailure, NativeRows, Outcome, PreparedRequest,
     RequestHeaders, RequestMethod, RequestUri, Sent, ServerCore,
 };
 use crate::staticfiles::{self, Ask as StaticAsk, Entry as StaticEntry, Served};
@@ -89,6 +89,7 @@ impl CoreBackend {
                 ask,
                 place,
             } => self.static_delivery(&asked, entry, ask, place).await,
+            Outcome::Constant(fast) => Delivery::Fast(*fast),
             other => Delivery::Whole(self.reply_of(other).await),
         }
     }
@@ -255,7 +256,9 @@ impl CoreBackend {
             trace.set(match outcome {
                 Outcome::Early(_) => Lane::Early,
                 Outcome::Queued { .. } | Outcome::Inline { .. } => Lane::Python,
-                Outcome::NativeCrud { .. } | Outcome::NativeStatic { .. } => Lane::Native,
+                Outcome::Constant(_)
+                | Outcome::NativeCrud { .. }
+                | Outcome::NativeStatic { .. } => Lane::Native,
             });
         }
         Some(outcome)
@@ -264,6 +267,7 @@ impl CoreBackend {
     async fn reply_of(&self, outcome: Outcome) -> Answer {
         match outcome {
             Outcome::Early(reply) => reply,
+            Outcome::Constant(fast) => whole_of(*fast),
             Outcome::Queued {
                 wake,
                 receiver,
@@ -591,15 +595,7 @@ impl Backend for CoreBackend {
 fn whole(sent: Sent) -> Answer {
     match sent {
         Sent::Whole(reply) => reply,
-        Sent::Fast(fast) => Answer {
-            status: fast.status,
-            headers: fast
-                .headers
-                .iter()
-                .map(|(n, v)| (n.as_str().as_bytes().to_vec(), v.as_bytes().to_vec()))
-                .collect(),
-            body: fast.body,
-        },
+        Sent::Fast(fast) => whole_of(*fast),
         Sent::Streamed(_) | Sent::File(_) | Sent::Upgrade(_) => internal_error(),
     }
 }

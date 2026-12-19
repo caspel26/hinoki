@@ -195,6 +195,9 @@ class Route:
     responses: tuple[tuple[int, ResponseSpec], ...] = ()
     # Declarative redirect used when no renderer fits the request's ``Accept``.
     on_not_acceptable: NotAcceptableAction | None = None
+    # A GET whose JSON answer never changes: Kiso may call the handler once at
+    # startup and serve that answer without running Python per request.
+    constant: bool = False
 
     @property
     def is_async(self) -> bool:
@@ -238,6 +241,7 @@ class Options:
     query_coerce: Coerce | None = None
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None
     on_not_acceptable: NotAcceptableAction | None = None
+    constant: bool = False
 
     @property
     def explicit(self) -> frozenset[str]:
@@ -577,11 +581,24 @@ class RouteDeclaration:
             query_coerce=check_query_coerce(options.query_coerce),
             responses=_check_responses(fn, options),
             on_not_acceptable=check_not_acceptable(options.on_not_acceptable),
+            constant=_check_constant(options),
         )
         if self.defaults is not None:
             route = apply_defaults(route, self.defaults)
         setattr(fn, ROUTE_ATTR, route)
         return fn
+
+
+def _check_constant(options: Options) -> bool:
+    """``constant=`` is a flag, and a guarded or wrapped action cannot be one:
+    the answer is served without running its guards."""
+    if not check_flag("constant", options.constant):
+        return False
+    if options.rate_limit is not None or options.middleware or options.pagination:
+        raise ValueError(
+            "constant=True cannot be combined with rate_limit, middleware or pagination"
+        )
+    return True
 
 
 def check_flag(name: str, value: object) -> bool:
@@ -741,6 +758,7 @@ def get(
     query_coerce: Coerce | None = None,
     responses: Mapping[int, type[Schema] | ResponseSpec | None] | None = None,
     on_not_acceptable: NotAcceptableAction | None = None,
+    constant: bool = False,
 ) -> RouteDeclaration:
     """Declare a GET action. ``errors`` lists the ``APIError`` subclasses the
     action may raise; each carries its own status and code, which OpenAPI and the
@@ -752,7 +770,11 @@ def get(
     ``request_id=False`` drops the request-id header; both are for machine-read
     probes and apply only once the action is chosen. A GET also answers ``HEAD``
     by running the handler; ``head=False`` answers ``HEAD`` 405 instead, for a
-    handler that writes or spends something."""
+    handler that writes or spends something. ``constant=True`` declares that the
+    handler takes no arguments and always returns the same JSON value for the
+    life of the process: Kiso calls it once at startup and answers every
+    request from that snapshot without running Python, other servers call it per
+    request. Startup fails when the action cannot be answered that way."""
     resolved_access, access_explicit, public_reason = _resolve_access(access)
     options = Options(
         status,
@@ -782,6 +804,7 @@ def get(
         query_coerce=query_coerce,
         responses=responses,
         on_not_acceptable=on_not_acceptable,
+        constant=constant,
     )
     return RouteDeclaration("GET", path, options)
 
