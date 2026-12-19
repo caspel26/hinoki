@@ -21,7 +21,7 @@ use crate::modelrows::{models_to_py, PyModelRows};
 use crate::rows::{
     encode_item_pg_with, encode_list_pg_with, encode_page_pg_with, group_prefetch_rows,
     group_prefetch_rows_pg, group_prefetch_rows_pg_single, group_prefetch_rows_single,
-    PageWireResult, PrefetchPlan, PrefetchSlot, PrefetchedJson, PrefetchedRows,
+    PageWireResult, PrefetchPlan, PrefetchSlot, PrefetchSql, PrefetchedJson, PrefetchedRows,
     ProjectedListResult, ProjectedOneResult, ProjectedPageResult, PyProjectedRows, PyRowPlan,
     RowPlan,
 };
@@ -516,19 +516,29 @@ impl PyDatabase {
         bridge!(py, fut, |py2, result| projected_list_to_py(py2, result))
     }
 
-    #[pyo3(signature = (sql, params, plan))]
+    #[pyo3(signature = (sql, params, plan, owner=None))]
     fn fetch_projected_one<'py>(
         &self,
         py: Python<'py>,
         sql: String,
         params: &Bound<'py, PyList>,
         plan: PyRef<'py, PyRowPlan>,
+        owner: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let (db, values, plan) = (self.inner.clone(), to_values(params)?, plan.inner.clone());
+        let hint = owner.map(to_value).transpose()?;
         let fut = async move {
             if let Some(session) = db.acquire_pg().await? {
-                let rows = session.fetch_pg(&sql, &values).await?;
-                let result = finish_projected_one_pg(&session, rows, &plan).await?;
+                let result = match speculative_owner(&plan, hint.as_ref()) {
+                    Some(key) => {
+                        finish_projected_one_pg_speculative(&session, &sql, &values, &plan, &key)
+                            .await?
+                    }
+                    None => {
+                        let rows = session.fetch_pg(&sql, &values).await?;
+                        finish_projected_one_pg(&session, rows, &plan).await?
+                    }
+                };
                 session.release();
                 return Ok(result);
             }
@@ -877,10 +887,98 @@ async fn finish_projected_one_pg(
     let Some((encoded, retained)) = load_prefetches_pg(session, plan, &rows).await? else {
         return Ok(ProjectedOneResult::Fallback(rows.to_row_set()?));
     };
+    encode_one_pg(rows, plan, encoded, retained)
+}
+
+fn encode_one_pg(
+    rows: PgRows,
+    plan: &RowPlan,
+    encoded: PrefetchedJson,
+    retained: PrefetchedRows,
+) -> Result<ProjectedOneResult, DbError> {
     Ok(match encode_item_pg_with(&rows, plan, &encoded) {
         Some(json) => ProjectedOneResult::Encoded(json, RawRows::Postgres(rows), retained),
         None => ProjectedOneResult::Fallback(rows.to_row_set()?),
     })
+}
+
+/// The key a primary-key read names, when the plan can pipeline its
+/// prefetches with the main query: one or two prefetches and a hint whose
+/// type fits the plan's key column.
+fn speculative_owner(plan: &RowPlan, hint: Option<&Value>) -> Option<Canon> {
+    if !(1..=2).contains(&plan.prefetches().len()) {
+        return None;
+    }
+    plan.key_kind().read(hint?)
+}
+
+fn compile_owner_chunk<'a>(
+    prefetch: &'a PrefetchPlan,
+    owner: &Value,
+) -> Result<(PrefetchSql<'a>, Vec<Value>), DbError> {
+    prefetch
+        .compile_chunk(std::slice::from_ref(owner))
+        .map_err(|e| DbError::new(ErrorKind::Other, e.to_string()))
+}
+
+/// Run the main query and the prefetches for `hint` in one pipelined round
+/// trip. The prefetch rows are only used when the main query returned exactly
+/// the row `hint` names; anything else falls back to the sequential path, so
+/// the hint never decides the result.
+async fn finish_projected_one_pg_speculative(
+    session: &PgSession,
+    sql: &str,
+    values: &[Value],
+    plan: &RowPlan,
+    hint: &Canon,
+) -> Result<ProjectedOneResult, DbError> {
+    let Ok((rows, raw)) = pipelined_one_pg(session, sql, values, plan, hint).await else {
+        let rows = session.fetch_pg(sql, values).await?;
+        return finish_projected_one_pg(session, rows, plan).await;
+    };
+    let names_hint = rows.len() == 1
+        && plan
+            .owner_values_pg(&rows)
+            .and_then(|(_, single)| single)
+            .as_ref()
+            == Some(hint);
+    if !names_hint {
+        return finish_projected_one_pg(session, rows, plan).await;
+    }
+    match group_all_prefetches_pg(plan, raw, Some(hint)) {
+        Some((encoded, retained)) => encode_one_pg(rows, plan, encoded, retained),
+        None => Ok(ProjectedOneResult::Fallback(rows.to_row_set()?)),
+    }
+}
+
+/// The main rows and the prefetch rows for `hint`, read in one round trip.
+/// Any error is left to the caller, which repeats the read sequentially so
+/// the error is the one the sequential path would report.
+async fn pipelined_one_pg(
+    session: &PgSession,
+    sql: &str,
+    values: &[Value],
+    plan: &RowPlan,
+    hint: &Canon,
+) -> Result<(PgRows, Vec<PgRows>), DbError> {
+    let owner = hint.to_value();
+    let main = (sql, values);
+    match plan.prefetches() {
+        [only] => {
+            let (sql_a, params_a) = compile_owner_chunk(only, &owner)?;
+            let (rows, a) = session.fetch_pg_pair(main, (&sql_a, &params_a)).await?;
+            Ok((rows, vec![a]))
+        }
+        [first, second] => {
+            let (sql_a, params_a) = compile_owner_chunk(first, &owner)?;
+            let (sql_b, params_b) = compile_owner_chunk(second, &owner)?;
+            let (rows, a, b) = session
+                .fetch_pg_trio(main, (&sql_a, &params_a), (&sql_b, &params_b))
+                .await?;
+            Ok((rows, vec![a, b]))
+        }
+        _ => Err(DbError::new(ErrorKind::Other, "not a speculative plan")),
+    }
 }
 
 async fn finish_projected_page_pg(
@@ -1291,14 +1389,16 @@ impl PyTransaction {
         bridge!(py, fut, |py2, result| projected_list_to_py(py2, result))
     }
 
-    #[pyo3(signature = (sql, params, plan))]
+    #[pyo3(signature = (sql, params, plan, owner=None))]
     fn fetch_projected_one<'py>(
         &self,
         py: Python<'py>,
         sql: String,
         params: &Bound<'py, PyList>,
         plan: PyRef<'py, PyRowPlan>,
+        owner: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        let _ = owner;
         let (inner, values, plan) = (self.inner.clone(), to_values(params)?, plan.inner.clone());
         let fut = async move {
             let guard = inner.try_lock_owned().map_err(|_| busy_error())?;

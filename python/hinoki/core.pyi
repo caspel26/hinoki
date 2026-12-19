@@ -534,6 +534,7 @@ class Transaction:
         sql: str,
         params: list[Param],
         plan: _RowPlan,
+        owner: Param | None = None,
     ) -> _ProjectedRows | list[Row] | str | None: ...
     async def fetch_projected_page(
         self,
@@ -613,6 +614,7 @@ class Database:
         sql: str,
         params: list[Param],
         plan: _RowPlan,
+        owner: Param | None = None,
     ) -> _ProjectedRows | list[Row] | str | None: ...
     async def fetch_projected_page(
         self,
