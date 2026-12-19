@@ -306,8 +306,8 @@ def test_the_python_table_puts_kiso_first_and_compares_every_stack_with_it() -> 
     ]
     assert "vs Hinoki (Kiso)" in panel
     assert ">reference<" in rows[0]
-    assert f">1.5{X} slower<" in rows[1]  # 100 against 150
-    assert f">2.5{X} slower<" in rows[2]  # 60 against 150
+    assert f">1.5{X} slower (1.5\u20131.5{X})<" in rows[1]  # 100 against 150
+    assert f">2.5{X} slower (2.4\u20132.6{X})<" in rows[2]  # 60 against 150
     assert "Django Bolt (Actix" not in panel
 
 
@@ -869,13 +869,19 @@ def test_a_ratio_is_worded_in_the_direction_it_points() -> None:
 
     assert report.standing(row(240.0, 239.0, 241.0), base) == (
         "higher",
-        f"2.4{X} faster",
+        f"2.4{X} faster (2.4\u20132.4{X})",
     )
     assert report.standing(base, row(140.0, 139.0, 141.0)) == (
         "lower",
-        f"1.4{X} slower",
+        f"1.4{X} slower (1.4\u20131.4{X})",
     )
-    assert report.standing(row(3200.0, 3190.0, 3210.0), base)[1] == f"32{X} faster"
+    assert (
+        report.standing(row(3200.0, 3190.0, 3210.0), base)[1]
+        == f"32{X} faster (32\u201332{X})"
+    )
+    assert report.standing(row(240.0, 200.0, 280.0), row(100.0, 90.0, 110.0))[1] == (
+        f"2.4{X} faster (1.8\u20133.1{X})"
+    )
     assert report.standing(row(95.0, 94.0, 96.0), base) == ("tie", "tie (within 10%)")
     assert report.standing(row(150.0, 90.0, 160.0), base) == (
         "unsettled",
@@ -899,8 +905,11 @@ def test_the_summary_shows_where_kiso_is_not_ahead_and_the_data_it_comes_from() 
     assert (
         ">150</b> req/s" in summary
     )  # the median of the Kiso samples, not a typed number
-    assert f"1.3{X} slower than Django Bolt (Actix, native server)" in text
-    assert f"2.5{X} faster than Litestar (Uvicorn)" in text
+    assert (
+        f"1.3{X} slower (1.3\u20131.3{X}) than Django Bolt (Actix, native server)"
+        in text
+    )
+    assert f"2.5{X} faster (2.4\u20132.6{X}) than Litestar (Uvicorn)" in text
     assert text.count("1 worker, 100 connections") == 1
     assert re.search(r'class="bench-cmp is-lower"[^>]*>(?:(?!</td>).)*Bolt', summary)
     assert re.search(
