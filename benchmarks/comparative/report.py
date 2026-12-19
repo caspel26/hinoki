@@ -372,21 +372,33 @@ def exclusion_note(stack: str, workers: int) -> str:
     )
 
 
+def ratio_number(ratio: float) -> str:
+    return f"{ratio:.1f}" if ratio < 10 else f"{ratio:.0f}"
+
+
 def ratio_text(ratio: float) -> str:
-    return f"{ratio:.1f}{TIMES}" if ratio < 10 else f"{ratio:.0f}{TIMES}"
+    return f"{ratio_number(ratio)}{TIMES}"
+
+
+def ratio_range_text(ahead: JSONData, behind: JSONData) -> str:
+    """The ratio's spread: the lowest and highest samples of `ahead` over `behind`'s."""
+    worst = ahead["low"] / behind["high"] if behind["high"] else 0.0
+    best = ahead["high"] / behind["low"] if behind["low"] else 0.0
+    return f"{ratio_number(worst)}\u2013{ratio_text(best)}"
 
 
 def standing(first: JSONData, second: JSONData) -> tuple[str, str]:
     """How `first` stands against `second`: the verdict and a short phrase.
 
     The ratio is of medians and always at least 1, worded in the direction it
-    points ("2.4x faster", "1.4x slower").
+    points ("2.4x faster", "1.4x slower"), followed by the ratio of the
+    extreme samples (lowest over highest, highest over lowest).
     """
     verdict = compare(first, second)
     gap = first["median"] / second["median"] if second["median"] else 0.0
     return verdict, {
-        "higher": f"{ratio_text(gap)} faster",
-        "lower": f"{ratio_text(1 / gap if gap else 0.0)} slower",
+        "higher": f"{ratio_text(gap)} faster ({ratio_range_text(first, second)})",
+        "lower": f"{ratio_text(1 / gap if gap else 0.0)} slower ({ratio_range_text(second, first)})",
         "tie": f"tie (within {TIE_PCT}%)",
         "unsettled": "not settled",
     }[verdict]
@@ -602,7 +614,7 @@ OTHER_RUNTIMES_NOTE = (
 READING_NOTES = (
     "**Requests per second and latency are one measurement.** Every sample keeps the stated number of connections busy, so higher latency means fewer requests per second; the two do not confirm each other.",
     "**Bars start at 0 and show the median requests per second.** Within a request table every stack shares one scale, and the reference stack comes first, then the others in a fixed order, so the page is not sorted into a ranking. The lowest to highest sample is in the last column.",
-    "**The comparison column is the ratio of two medians**, always at least 1 and worded in the direction it points (`2.4\u00d7 faster`, `1.4\u00d7 slower`). It is computed from the same raw samples as the medians.",
+    "**The comparison column is the ratio of two medians**, always at least 1 and worded in the direction it points (`2.4\u00d7 faster (2.3\u20132.5\u00d7)`), followed in brackets by the lowest sample over the other stack's highest and the highest over its lowest, so the spread of every sample is shown next to the ratio. It is computed from the same raw samples as the medians.",
     "**8 workers and 1 worker are separate runs.** Each stack is started with that many server processes (and the same pool per process); the two groups are not added together and a 1-worker number says nothing about scaling.",
     "**Samples are pooled, none is discarded.** A stack is started several times; the median, the range and the CV are computed over every sample of every start, and an unstable result lists them all. "
     "The exact tables also give the upper median, `sorted(samples)[len // 2]`, the statistic Django Bolt's comparison publishes; with an even number of samples it is the higher middle sample.",
@@ -887,7 +899,7 @@ def lead(groups: dict[int, list[Path]], rows: Rows) -> str:
         f"with {worker_list(list(groups))}. "
         f"<b>Where:</b> {html.escape(machine_text(first))}, {dates}, "
         f"{settings['concurrency']} concurrent connections, median of {total_samples(settings)} samples per cell.</p>"
-        '<p class="bench-lead__caveat">Pre-alpha software, one host, warm data, loopback network: '
+        '<p class="bench-lead__caveat">Release candidate software, one host, warm data, loopback network: '
         "this is not a ranking and not a production claim.</p></div>"
     )
 
