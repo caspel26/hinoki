@@ -518,6 +518,7 @@ def environment(args: argparse.Namespace, source: dict[str, str | bool]) -> dict
             "concurrency": CONCURRENCY,
             **sample_stop(args),
             "restarts": args.restarts,
+            "verify_attempts": args.verify_attempts,
             "warmup": dict(WARMUP),
             "cooldown_s": args.cooldown,
             "max_load": args.max_load,
@@ -554,6 +555,12 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help="server starts per framework; every sample of every start is kept",
     )
     parser.add_argument("--run-offset", type=int, default=0)
+    parser.add_argument(
+        "--verify-attempts",
+        type=int,
+        default=1,
+        help="server starts allowed per start when verification fails (all kept)",
+    )
     parser.add_argument("--scenario", choices=tuple(SCENARIOS), nargs="+")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument(
@@ -593,6 +600,8 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
         )
     if args.runtime_threads is None:
         args.runtime_threads = 1
+    if args.verify_attempts < 1:
+        parser.error("--verify-attempts must be at least 1")
     if args.runtime_threads < 1:
         parser.error("--runtime-threads must be at least 1")
     SERVER_MODES.update(server_modes(args.workers, args.pool, args.runtime_threads))
@@ -610,7 +619,8 @@ def selected_stacks(args: argparse.Namespace) -> list[str]:
     return names
 
 
-def verify_stack(name: str, output: Path, restart: int = 1) -> None:
+def verify_stack(name: str, output: Path, restart: int = 1, attempt: int = 1) -> bool:
+    """Run the verifier against the live server; keep its output, attempts included."""
     verified = subprocess.run(
         check=False,
         args=[
@@ -624,12 +634,12 @@ def verify_stack(name: str, output: Path, restart: int = 1) -> None:
         cwd=HERE,
     )
     path = output / f"{name}-verify.txt"
-    text = f"# start {restart}\n{verified.stdout}{verified.stderr}"
-    with path.open("w" if restart == 1 else "a") as handle:
+    again = f" attempt {attempt}" if attempt > 1 else ""
+    text = f"# start {restart}{again}\n{verified.stdout}{verified.stderr}"
+    with path.open("w" if restart == 1 and attempt == 1 else "a") as handle:
         handle.write(text)
     print(verified.stdout, verified.stderr[-1500:])
-    if verified.returncode != 0:
-        raise SystemExit(f"{name} failed verification; no measurement taken")
+    return verified.returncode == 0
 
 
 def record_worker_cpu(process: subprocess.Popen, output: Path) -> None:
@@ -679,20 +689,42 @@ def measure_scenario(
         bombardier(url, **stop_rule, out=args.out / f"{label}.json", headers=headers)
 
 
-def measure_start(name: str, args: argparse.Namespace, restart: int) -> None:
+def measure_attempt(
+    name: str, args: argparse.Namespace, restart: int, attempt: int
+) -> bool:
+    """One server start: verify, then measure. False when verification failed."""
     require_free_port()
     reset_db()
-    process = start(name, args.out / f"{name}-server-r{restart}.log")
+    tag = f"-a{attempt}" if attempt > 1 else ""
+    process = start(name, args.out / f"{name}-server-r{restart}{tag}.log")
     try:
         wait_ready(process)
-        verify_stack(name, args.out, restart)
+        if not verify_stack(name, args.out, restart, attempt):
+            return False
         if args.smoke:
-            return
+            return True
         for scenario in args.scenario or list(SCENARIOS):
             measure_scenario(name, scenario, args, restart)
         record_worker_cpu(process, args.out / f"{name}-workers-r{restart}.txt")
+        return True
     finally:
         stop(process)
+
+
+def measure_start(name: str, args: argparse.Namespace, restart: int) -> None:
+    """Start a stack and measure it; a failed verification may be retried.
+
+    A failed attempt measures nothing and its verifier output stays in
+    ``{name}-verify.txt``; ``verify-retries.txt`` lists every retry.
+    """
+    for attempt in range(1, args.verify_attempts + 1):
+        if measure_attempt(name, args, restart, attempt):
+            return
+        with (args.out / "verify-retries.txt").open("a") as log:
+            log.write(f"{name} r{restart} attempt {attempt} failed verification\n")
+    raise SystemExit(
+        f"{name} failed verification {args.verify_attempts} time(s); no measurement taken"
+    )
 
 
 def measurement_plan(
