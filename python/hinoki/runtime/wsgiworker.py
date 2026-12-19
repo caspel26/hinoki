@@ -145,7 +145,7 @@ def run(  # noqa: PLR0913 - the metrics listener and slot ride along
     ready_fd: int | None = None,
 ) -> int:
     """Serve ``target`` until a stop signal, then drain and close it."""
-    core.configure_runtime(settings.runtime_threads)
+    core.configure_runtime(settings.runtime_thread_count(1))
     if isinstance(target, WSGIAdapter):
         target.start()  # startup errors stop the worker before it listens
     try:

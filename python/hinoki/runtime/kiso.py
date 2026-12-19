@@ -67,7 +67,12 @@ from hinoki.runtime.servercore import (
 )
 from hinoki.runtime.streaming import SourceReader, keepalive_of, pump_sink
 from hinoki.serve import load_target, settings_of
-from hinoki.settings import RUST_ONLY, AppSettings, ServerSettings
+from hinoki.settings import (
+    KISO_RUNTIME_THREADS,
+    RUST_ONLY,
+    AppSettings,
+    ServerSettings,
+)
 
 if TYPE_CHECKING:
     from hinoki.app import Hinoki
@@ -1177,7 +1182,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     found, is_factory = load_target(args.target)
     app = found() if is_factory else found
     settings = settings_of(app)
-    core.configure_runtime(settings.runtime_threads)
+    core.configure_runtime(settings.runtime_thread_count(KISO_RUNTIME_THREADS))
     worker = build_worker(
         app,
         host,
