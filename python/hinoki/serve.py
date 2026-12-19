@@ -43,7 +43,13 @@ from hinoki.runtime.listener import (
     open_listener,
     supports_reuse_port,
 )
-from hinoki.settings import MAX_WORKERS, AppSettings, ServerSettings, SettingsError
+from hinoki.settings import (
+    KISO_RUNTIME_THREADS,
+    MAX_WORKERS,
+    AppSettings,
+    ServerSettings,
+    SettingsError,
+)
 from hinoki.target import load_target as import_target
 from hinoki.wsgi import WSGIAdapter
 
@@ -262,7 +268,7 @@ def run_inline(app: Hinoki, address: tuple[str, int], settings: ServerSettings) 
     # Imported here: kiso imports this module for ``load_target``.
     from hinoki.runtime import kiso  # noqa: PLC0415
 
-    core.configure_runtime(settings.runtime_threads)
+    core.configure_runtime(settings.runtime_thread_count(KISO_RUNTIME_THREADS))
     return asyncio.run(kiso.build_worker(app, *address, settings).run())
 
 
@@ -454,7 +460,7 @@ def run_granian(
         port=args.port or settings.port,
         interface=Interfaces.WSGI if interface == "wsgi" else Interfaces.ASGI,
         workers=1 if reload else (getattr(args, "workers", None) or settings.workers),
-        runtime_threads=settings.runtime_threads,
+        runtime_threads=settings.runtime_thread_count(1),
         backlog=settings.backlog,
         log_access=settings.logs_access(reload),
         factory=is_factory,

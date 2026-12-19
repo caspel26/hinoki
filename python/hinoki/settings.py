@@ -50,6 +50,8 @@ MAX_SYNC_WORKERS = 1024
 MAX_PORT = 65536
 MIN_CURSOR_SECRET = 32  # bytes; the Rust codec enforces the same floor
 MAX_WORKERS = 256
+# Tokio threads per Kiso worker when ``server.runtime_threads`` is unset.
+KISO_RUNTIME_THREADS = 2
 MAX_CONNECTIONS = 1_000_000
 MAX_READ_TIMEOUT = 3600
 RUST_ONLY = (
@@ -1310,12 +1312,14 @@ class ServerSettings(Settings):
     ``native_dispatch`` (unset means on)
     lets the Rust server run the ``async def`` handlers it can prove safe
     without an asyncio task; ``False`` keeps every handler in one.
+    ``runtime_threads`` sizes the Tokio runtime of each worker; unset means 2 on
+    Kiso and 1 under Granian and WSGI.
     """
 
     host: str = "127.0.0.1"
     port: int = 8000
     workers: int = 1
-    runtime_threads: int = 1
+    runtime_threads: int | None = None
     backlog: int = 1024
     access_log: bool | None = None
     access_log_format: Literal["pretty", "plain", "json", "logger"] | None = None
@@ -1342,10 +1346,16 @@ class ServerSettings(Settings):
     http2: bool = False
     native_dispatch: bool | None = None
 
+    def runtime_thread_count(self, default: int) -> int:
+        """``runtime_threads``, or ``default`` (the server's own) when unset."""
+        return default if self.runtime_threads is None else self.runtime_threads
+
     def validate(self) -> None:
         if not 0 < self.port < MAX_PORT:
             raise ValueError("port must be 1 to 65535")
-        if not 0 < self.workers <= MAX_WORKERS or self.runtime_threads < 1:
+        if not 0 < self.workers <= MAX_WORKERS or (
+            self.runtime_threads is not None and self.runtime_threads < 1
+        ):
             raise ValueError(f"workers 1 to {MAX_WORKERS}, runtime_threads >= 1")
         if self.backlog < 1:
             raise ValueError("backlog must be positive")

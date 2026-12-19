@@ -850,6 +850,13 @@ def test_execution_and_server_settings_enforce_resource_bounds() -> None:
         ServerSettings(runtime_threads=0).validate()
     with pytest.raises(ValueError, match="backlog"):
         ServerSettings(backlog=0).validate()
+
+
+def test_runtime_threads_unset_follows_the_server() -> None:
+    assert ServerSettings().runtime_thread_count(2) == 2
+    assert ServerSettings().runtime_thread_count(1) == 1
+    assert ServerSettings(runtime_threads=4).runtime_thread_count(2) == 4
+    ServerSettings().validate()
     with pytest.raises(ValueError, match="max_size"):
         DatabaseSettings(max_size=0).validate()
 
