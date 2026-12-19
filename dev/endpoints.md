@@ -302,6 +302,21 @@ All declared files require `multipart/form-data`. A missing file is a `422` vali
 
 Return a value matching the declared response type, or return `Response` (`from hinoki.http import Response`) when the handler must set a status, headers or body that a typed result cannot express, annotated as `InvoiceOut | Response`. Declare expected `APIError` subclasses in `errors=(...)`; their status, stable code and message feed the OpenAPI document and the strict test client ([errors](https://hinoki.caspel.dev/dev/errors.md)). Paginated actions are described in [pagination](https://hinoki.caspel.dev/dev/pagination.md). `http.Redirect`, `http.HTML` and the cookie methods of `Response` are in [cookies, redirects and HTML pages](https://hinoki.caspel.dev/dev/cookies.md); a handler may be annotated `-> http.Redirect` or `-> http.HTML`.
 
+### Serve a fixed answer
+
+A `GET` action whose answer never changes can opt in with `constant=True`. The Kiso server runs the handler once at startup, encodes the JSON answer, and serves every later `GET` and `HEAD` from Rust without calling Python. Status and headers match the ordinary answer.
+
+```python
+from hinoki import http
+
+
+@http.get("/limits", constant=True)
+async def limits() -> dict[str, int]:
+    return {"max_items": 100}
+```
+
+The handler does not run per request, so its side effects (logging, counters) do not happen and its result is frozen until the worker restarts. Use it only for static data. Startup fails with a clear error when the action cannot be answered this way: a handler that is not an `async def` without parameters, one that returns `None` or a `Response`, or an action with an `access` policy. `rate_limit=`, `middleware=` and `pagination` are refused at declaration. With CORS configured, and on servers other than Kiso, the action runs normally on each request.
+
 ### Rate limit an action
 
 `RedisRateLimit` counts the same budget in Redis instead of a table: see [Redis](https://hinoki.caspel.dev/dev/redis.md#rate-limits).

@@ -609,8 +609,8 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:24:33 UTC">December 16, 2026</span></span>
-            <span>26 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 19:57:04 UTC">December 19, 2026</span></span>
+            <span>27 min read</span>
           </p>
           
         </header>
@@ -915,6 +915,16 @@ allow: GET
 </div>
 <h2 id="responses">Responses<a class="headerlink" href="#responses" title="Permanent link">&para;</a></h2>
 <p>Return a value matching the declared response type, or return <code>Response</code> (<code>from hinoki.http import Response</code>) when the handler must set a status, headers or body that a typed result cannot express, annotated as <code>InvoiceOut | Response</code>. Declare expected <code>APIError</code> subclasses in <code>errors=(...)</code>; their status, stable code and message feed the OpenAPI document and the strict test client (<a href="../errors/">errors</a>). Paginated actions are described in <a href="../pagination/">pagination</a>. <code>http.Redirect</code>, <code>http.HTML</code> and the cookie methods of <code>Response</code> are in <a href="../cookies/">cookies, redirects and HTML pages</a>; a handler may be annotated <code>-&gt; http.Redirect</code> or <code>-&gt; http.HTML</code>.</p>
+<h3 id="serve-a-fixed-answer">Serve a fixed answer<a class="headerlink" href="#serve-a-fixed-answer" title="Permanent link">&para;</a></h3>
+<p>A <code>GET</code> action whose answer never changes can opt in with <code>constant=True</code>. The Kiso server runs the handler once at startup, encodes the JSON answer, and serves every later <code>GET</code> and <code>HEAD</code> from Rust without calling Python. Status and headers match the ordinary answer.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">http</span>
+
+
+<span class="nd">@http</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/limits"</span><span class="p">,</span> <span class="n">constant</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">limits</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"max_items"</span><span class="p">:</span> <span class="mi">100</span><span class="p">}</span>
+</code></pre></div>
+<p>The handler does not run per request, so its side effects (logging, counters) do not happen and its result is frozen until the worker restarts. Use it only for static data. Startup fails with a clear error when the action cannot be answered this way: a handler that is not an <code>async def</code> without parameters, one that returns <code>None</code> or a <code>Response</code>, or an action with an <code>access</code> policy. <code>rate_limit=</code>, <code>middleware=</code> and <code>pagination</code> are refused at declaration. With CORS configured, and on servers other than Kiso, the action runs normally on each request.</p>
 <h3 id="rate-limit-an-action">Rate limit an action<a class="headerlink" href="#rate-limit-an-action" title="Permanent link">&para;</a></h3>
 <p><code>RedisRateLimit</code> counts the same budget in Redis instead of a table: see <a href="../redis/#rate-limits">Redis</a>.</p>
 <p><code>RateLimit(limit, window)</code> admits <code>limit</code> requests per <code>window</code> seconds for one key. Its counters live in a database table that every worker and host shares, so the limit holds across workers and after a restart. A route names it with <code>rate_limit=</code>:</p>
@@ -1098,14 +1108,14 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
             <ul><li><a href="#declare-an-action">Declare an action</a></li><li><a href="#turn-off-head">Turn off HEAD</a></li><li><a href="#read-with-a-body-httpquery">Read with a body: @http.query</a></li><li><a href="#bind-request-values">Bind request values</a></li><li><a href="#query-strings-as-a-schema">Query strings as a Schema</a></li><li><a href="#optional-and-constrained-query-parameters">Optional and constrained query parameters</a>
             <ul><li><a href="#read-loose-query-parameters">Read loose query parameters</a></li><li><a href="#refuse-specific-query-keys">Refuse specific query keys</a></li></ul>
           </li><li><a href="#form-bodies">Form bodies</a></li><li><a href="#xml-bodies">XML bodies</a></li><li><a href="#upload-files">Upload files</a></li><li><a href="#responses">Responses</a>
-            <ul><li><a href="#rate-limit-an-action">Rate limit an action</a></li><li><a href="#the-response-is-checked-against-the-annotation">The response is checked against the annotation</a></li><li><a href="#answer-several-statuses">Answer several statuses</a></li></ul>
+            <ul><li><a href="#serve-a-fixed-answer">Serve a fixed answer</a></li><li><a href="#rate-limit-an-action">Rate limit an action</a></li><li><a href="#the-response-is-checked-against-the-annotation">The response is checked against the annotation</a></li><li><a href="#answer-several-statuses">Answer several statuses</a></li></ul>
           </li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:24:33 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 19:57:04 UTC">December 19, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
