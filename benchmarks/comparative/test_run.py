@@ -1,3 +1,4 @@
+import argparse
 import importlib
 import json
 import logging
@@ -6,6 +7,7 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import jwt
 import loadtool  # type: ignore[import-not-found]
@@ -543,3 +545,52 @@ def test_bolt_settings_disable_access_logging_and_compression(
     assert loggers["django.server"]["propagate"] is False
     assert loggers["django_bolt"]["propagate"] is False
     assert levels[settings.LOGGING["root"]["level"]] >= logging.WARNING
+
+
+def retry_args(tmp_path: Path, attempts: int) -> Any:
+    return argparse.Namespace(
+        out=tmp_path, verify_attempts=attempts, smoke=True, scenario=None
+    )
+
+
+def fake_start(monkeypatch: pytest.MonkeyPatch, verdicts: list[bool]) -> list[str]:
+    events: list[str] = []
+    monkeypatch.setattr(run, "require_free_port", lambda: None)
+    monkeypatch.setattr(run, "reset_db", lambda: events.append("reset"))
+    monkeypatch.setattr(run, "start", lambda *_: events.append("start"))
+    monkeypatch.setattr(run, "wait_ready", lambda *_: None)
+    monkeypatch.setattr(run, "stop", lambda *_: events.append("stop"))
+    monkeypatch.setattr(
+        run, "verify_stack", lambda *_: events.append("verify") or verdicts.pop(0)
+    )
+    return events
+
+
+def test_a_failed_verification_is_retried_on_a_fresh_start_and_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = fake_start(monkeypatch, [False, True])
+
+    run.measure_start("fastapi", retry_args(tmp_path, 2), 2)
+
+    assert events == ["reset", "start", "verify", "stop"] * 2
+    assert (tmp_path / "verify-retries.txt").read_text() == (
+        "fastapi r2 attempt 1 failed verification\n"
+    )
+
+
+def test_a_stack_that_keeps_failing_verification_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_start(monkeypatch, [False, False])
+
+    with pytest.raises(SystemExit, match="failed verification 2 time"):
+        run.measure_start("fastapi", retry_args(tmp_path, 2), 1)
+
+
+def test_verification_output_keeps_every_attempt(tmp_path: Path) -> None:
+    for attempt in (1, 2):
+        run.verify_stack("nonexistent-stack", tmp_path, 1, attempt)
+
+    text = (tmp_path / "nonexistent-stack-verify.txt").read_text()
+    assert text.count("# start 1") == 2 and "# start 1 attempt 2" in text
