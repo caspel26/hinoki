@@ -737,7 +737,7 @@ def test_main_checks_parent_and_runs_loaded_factory_with_inherited_socket(
     )
     monkeypatch.setattr(
         "hinoki.runtime.kiso.settings_of",
-        lambda _target: SimpleNamespace(runtime_threads=2),
+        lambda _target: ServerSettings(runtime_threads=2),
     )
     monkeypatch.setattr(
         kiso,
