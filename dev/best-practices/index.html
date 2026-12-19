@@ -609,8 +609,8 @@
           <h1 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:25:52 UTC">December 16, 2026</span></span>
-            <span>13 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 17:48:01 UTC">December 19, 2026</span></span>
+            <span>14 min read</span>
           </p>
           
         </header>
@@ -819,7 +819,7 @@
 </ul>
 <div class="language-text highlight"><pre><span></span><code>replicas × (server.workers + 1) × database.max_size &lt;= database max connections
 </code></pre></div>
-<p>Keep <code>server.runtime_threads</code> (default <code>1</code>) small unless profiling shows the Rust runtime threads are saturated, and measure changes against a baseline instead of guessing (<a href="../settings/#8-database-connection-ownership">settings</a>).</p>
+<p>Kiso runs <code>server.runtime_threads</code> at <code>2</code> unless you set it (Granian and WSGI keep <code>1</code>). On a Kiso JSON route a worker with one thread was limited by its Rust thread; the second thread roughly doubled throughput with one worker and cost nothing on database routes. Change it only against a measured baseline (<a href="../settings/#8-database-connection-ownership">settings</a>).</p>
 <h2 id="6-testing">6. Testing<a class="headerlink" href="#6-testing" title="Permanent link">&para;</a></h2>
 <h3 id="use-disposable-databases-synthetic-fixtures-and-asgiclient">Use disposable databases, synthetic fixtures and <code>ASGIClient</code><a class="headerlink" href="#use-disposable-databases-synthetic-fixtures-and-asgiclient" title="Permanent link">&para;</a></h3>
 <p>Tests must never touch production data, real accounts or external mail servers. Point test settings at a throwaway database (an isolated per-test SQLite file migrated with <code>migrator.apply</code>, or disposable PostgreSQL/MySQL/MariaDB servers via <code>HINOKI_TEST_DATABASE_URL</code>, <code>HINOKI_TEST_MYSQL_URL</code> and <code>HINOKI_TEST_MARIADB_URL</code>) and drive requests in-process through <code>ASGIClient</code> (or <code>SyncClient</code> for synchronous tests) from <code>hinoki.testing</code>:</p>
@@ -937,7 +937,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:25:52 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 17:48:01 UTC">December 19, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/best-practices.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

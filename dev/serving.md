@@ -80,7 +80,7 @@ They come from the application's `server` settings group; flags override them:
 | `server.host` | `NOTES_SERVER__HOST` | `127.0.0.1` | `--host` |
 | `server.port` | `NOTES_SERVER__PORT` | `8000` | `--port` |
 | `server.workers` | `NOTES_SERVER__WORKERS` | `1` | `--workers` (serve) |
-| `server.runtime_threads` | `NOTES_SERVER__RUNTIME_THREADS` | `1` | |
+| `server.runtime_threads` | `NOTES_SERVER__RUNTIME_THREADS` | unset | Tokio threads per worker. Unset means `2` on Kiso and `1` under Granian and WSGI |
 | `server.backlog` | `NOTES_SERVER__BACKLOG` | `1024` | |
 | `server.access_log` | `NOTES_SERVER__ACCESS_LOG` | unset | Unset logs in `hinoki dev` only (or whenever `access_log_format` is set); `true` or `false` decides for both |
 | `server.access_log_skip` | `NOTES_SERVER__ACCESS_LOG_SKIP` | unset | Kiso only: comma-separated paths the log leaves out (health checks); exact, or a prefix when the entry ends with `*` |

@@ -2353,7 +2353,9 @@ setting the chosen server cannot honour. <code>tls_cert_file</code> and
 <code>http2</code> adds HTTP/2 to it (ALPN <code>h2</code>, TLS only, off by default).
 <code>native_dispatch</code> (unset means on)
 lets the Rust server run the <code>async def</code> handlers it can prove safe
-without an asyncio task; <code>False</code> keeps every handler in one.</p>
+without an asyncio task; <code>False</code> keeps every handler in one.
+<code>runtime_threads</code> sizes the Tokio runtime of each worker; unset means 2 on
+Kiso and 1 under Granian and WSGI.</p>
 
 
 
@@ -2479,7 +2481,7 @@ without an asyncio task; <code>False</code> keeps every handler in one.</p>
   </span>
 
 <a href="#hinoki.settings.ServerSettings.runtime_threads" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">runtime_threads</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">runtime_threads</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">

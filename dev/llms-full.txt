@@ -17532,7 +17532,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `server` | `host` | `127.0.0.1` | Bind address used by `hinoki dev/serve` |
 | `server` | `port` | `8000` | `1` to `65535` |
 | `server` | `workers` | `1` | `1` to `256`; `dev` uses one worker for reload |
-| `server` | `runtime_threads` | `1` | Must be positive |
+| `server` | `runtime_threads` | unset | Tokio threads per worker; positive. Unset means `2` on Kiso and `1` under Granian and WSGI |
 | `server` | `backlog` | `1024` | Must be positive |
 | `server` | `access_log` | unset | One line per request on either server. Unset logs in `hinoki dev` only (or whenever `access_log_format` is set); `true` or `false` decides for `dev` and `serve` |
 | `server` | `access_log_skip` | unset | Kiso only: paths the log leaves out, exact or a `*` prefix; failures are still logged |
@@ -17889,7 +17889,7 @@ They come from the application's `server` settings group; flags override them:
 | `server.host` | `NOTES_SERVER__HOST` | `127.0.0.1` | `--host` |
 | `server.port` | `NOTES_SERVER__PORT` | `8000` | `--port` |
 | `server.workers` | `NOTES_SERVER__WORKERS` | `1` | `--workers` (serve) |
-| `server.runtime_threads` | `NOTES_SERVER__RUNTIME_THREADS` | `1` | |
+| `server.runtime_threads` | `NOTES_SERVER__RUNTIME_THREADS` | unset | Tokio threads per worker. Unset means `2` on Kiso and `1` under Granian and WSGI |
 | `server.backlog` | `NOTES_SERVER__BACKLOG` | `1024` | |
 | `server.access_log` | `NOTES_SERVER__ACCESS_LOG` | unset | Unset logs in `hinoki dev` only (or whenever `access_log_format` is set); `true` or `false` decides for both |
 | `server.access_log_skip` | `NOTES_SERVER__ACCESS_LOG_SKIP` | unset | Kiso only: comma-separated paths the log leaves out (health checks); exact, or a prefix when the entry ends with `*` |
@@ -22335,7 +22335,7 @@ See [inspect an application](https://hinoki.caspel.dev/dev/inspect.md#routes) an
 replicas × (server.workers + 1) × database.max_size <= database max connections
 ```
 
-Keep `server.runtime_threads` (default `1`) small unless profiling shows the Rust runtime threads are saturated, and measure changes against a baseline instead of guessing ([settings](https://hinoki.caspel.dev/dev/settings.md#8-database-connection-ownership)).
+Kiso runs `server.runtime_threads` at `2` unless you set it (Granian and WSGI keep `1`). On a Kiso JSON route a worker with one thread was limited by its Rust thread; the second thread roughly doubled throughput with one worker and cost nothing on database routes. Change it only against a measured baseline ([settings](https://hinoki.caspel.dev/dev/settings.md#8-database-connection-ownership)).
 
 ## 6. Testing
 

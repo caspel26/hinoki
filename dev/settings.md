@@ -82,7 +82,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `server` | `host` | `127.0.0.1` | Bind address used by `hinoki dev/serve` |
 | `server` | `port` | `8000` | `1` to `65535` |
 | `server` | `workers` | `1` | `1` to `256`; `dev` uses one worker for reload |
-| `server` | `runtime_threads` | `1` | Must be positive |
+| `server` | `runtime_threads` | unset | Tokio threads per worker; positive. Unset means `2` on Kiso and `1` under Granian and WSGI |
 | `server` | `backlog` | `1024` | Must be positive |
 | `server` | `access_log` | unset | One line per request on either server. Unset logs in `hinoki dev` only (or whenever `access_log_format` is set); `true` or `false` decides for `dev` and `serve` |
 | `server` | `access_log_skip` | unset | Kiso only: paths the log leaves out, exact or a `*` prefix; failures are still logged |
