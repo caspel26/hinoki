@@ -3,6 +3,7 @@
     uv run python run.py --framework hinoki --out results/2026-11-14
     uv run python run.py --framework all --smoke        # correctness only
     uv run python run.py --server-mode javascript --workers 8 --out results/x/js-8
+    uv run python run.py --server-mode session --restarts 5 --out results/x/session
 
 Every stack serves the seven routes of Django Bolt's published comparison with
 Litestar and FastAPI, over the same database (parity_seed.py), and is measured
@@ -17,6 +18,12 @@ fixed count instead) over 100 connections with ``bombardier``, keeping each raw
 JSON result. The server is stopped (SIGTERM, then SIGKILL after a grace period)
 and the port must be free again before the next start, so a previous server is
 never measured by mistake. Stacks are separated by a ``--cooldown`` of 20 s.
+
+``--server-mode session`` measures the Python stacks and Hinoki on Kiso in one
+invocation. Starts go round by round (one start of every stack, then the next
+round) and the stack order rotates by one place each round, so every stack
+meets the same host conditions and none is always first or last; the samples of
+a cell are those of its ``--restarts`` rounds.
 """
 
 import argparse
@@ -128,21 +135,23 @@ def server_modes(
         "fastapi": (["uvicorn", "parity_fastapi:app", *uvicorn], sqla),
         "ninja": (["uvicorn", "parity_ninja:application", *uvicorn], ninja),
     }  # fmt: skip
+    kiso = {
+        "hinoki-kiso": (
+            ["hinoki", "serve", "parity_hinoki:app", "--server", "kiso",
+             "--workers", w, "--host", "127.0.0.1", "--port", port],
+            hinoki_kiso,
+        ),
+    }  # fmt: skip
     return {
         "documented": documented,
+        "session": {**documented, **kiso},
         "same-granian": {
             "hinoki-granian": documented["hinoki"],
             "litestar-granian": (granian("parity_litestar:app"), sqla),
             "fastapi-granian": (granian("parity_fastapi:app"), sqla),
             "ninja-granian": (granian("parity_ninja:application"), ninja),
         },
-        "kiso": {
-            "hinoki-kiso": (
-                ["hinoki", "serve", "parity_hinoki:app", "--server", "kiso",
-                 "--workers", w, "--host", "127.0.0.1", "--port", port],
-                hinoki_kiso,
-            ),
-        },
+        "kiso": kiso,
         # The three JavaScript servers of Django Bolt's comparison, in its order.
         "javascript": {
             "elysia-bun": (["bun", "js/elysia_app.js"], js),
@@ -153,6 +162,7 @@ def server_modes(
 
 
 SERVER_MODES = server_modes()
+KISO_MODES = ("kiso", "session")
 LABELS = {
     "hinoki": "Hinoki · Granian",
     "bolt": "Django Bolt · Actix",
@@ -503,7 +513,7 @@ def environment(args: argparse.Namespace, source: dict[str, str | bool]) -> dict
             "workers": args.workers,
             "pool_per_worker": args.pool,
             "runtime_threads": (
-                args.runtime_threads if args.server_mode == "kiso" else None
+                args.runtime_threads if args.server_mode in KISO_MODES else None
             ),
             "concurrency": CONCURRENCY,
             **sample_stop(args),
@@ -577,8 +587,10 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help="wait before every sample until the one-minute load average is at most this",
     )
     args = parser.parse_args(argv)
-    if args.runtime_threads is not None and args.server_mode != "kiso":
-        parser.error("--runtime-threads is only available with --server-mode kiso")
+    if args.runtime_threads is not None and args.server_mode not in KISO_MODES:
+        parser.error(
+            "--runtime-threads is only available with --server-mode kiso or session"
+        )
     if args.runtime_threads is None:
         args.runtime_threads = 1
     if args.runtime_threads < 1:
@@ -683,6 +695,23 @@ def measure_start(name: str, args: argparse.Namespace, restart: int) -> None:
         stop(process)
 
 
+def measurement_plan(
+    names: list[str], restarts: int, mode: str
+) -> list[tuple[int, str]]:
+    """The ``(start, stack)`` pairs in run order.
+
+    A session goes round by round and rotates the stack order each round; the
+    other modes run every start of a stack before the next stack.
+    """
+    if mode != "session":
+        return [(restart, name) for name in names for restart in range(1, restarts + 1)]
+    plan = []
+    for restart in range(1, restarts + 1):
+        shift = (restart - 1) % len(names)
+        plan.extend((restart, name) for name in names[shift:] + names[:shift])
+    return plan
+
+
 def main() -> None:
     args = arguments()
     names = selected_stacks(args)
@@ -695,11 +724,14 @@ def main() -> None:
             stamp = time.strftime("%H%M%S")
             metadata = args.out / f"environment-{args.server_mode}-{stamp}.json"
         metadata.write_text(json.dumps(environment(args, source), indent=2))
-    for index, name in enumerate(names):
-        if index and args.cooldown and not args.smoke:
+    plan = measurement_plan(names, 1 if args.smoke else args.restarts, args.server_mode)
+    for index, (restart, name) in enumerate(plan):
+        new_stack = args.server_mode == "session" or restart == 1
+        if index and new_stack and args.cooldown and not args.smoke:
             time.sleep(args.cooldown)
-        for restart in range(1, 2 if args.smoke else args.restarts + 1):
-            measure_start(name, args, restart)
+        with (args.out / "starts.txt").open("a") as order:
+            order.write(f"{time.strftime('%H:%M:%S')} r{restart} {name}\n")
+        measure_start(name, args, restart)
 
 
 if __name__ == "__main__":
