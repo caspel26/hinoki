@@ -4,8 +4,7 @@ Every number on the page is computed here from the raw samples of the results
 directories given on the command line; none is written by hand. The first
 directories (any mode except ``same-granian``) feed the overview, where every
 stack sits on one scale; ``documented`` and ``same-granian`` directories are
-also shown as expert views. A ``session`` directory holds every Python stack,
-Kiso included, measured in one run.
+also shown as expert views.
 
 The request types are Django Bolt's seven routes. Results are ``bombardier``
 documents (``{stack}-{scenario}-r{start}-{n}.json``); ``oha`` documents
@@ -653,9 +652,6 @@ def run_command(directory: Path, settings: JSONData, multi: bool = False) -> str
         for flag, key in (("workers", "workers"), ("pool", "pool_per_worker"))
         if key in settings
     )
-    threads = settings.get("runtime_threads")
-    if threads:
-        sizing += f" --runtime-threads {threads}"
     return (
         f"{base}{sizing} --restarts {settings['restarts']} --runs {settings['runs']} "
         f"{stop} --out {out_dir(mode, settings.get('workers', 1), multi)}"
@@ -871,32 +867,16 @@ def collapsed(title: str, body: str) -> str:
 def session_note(directories: list[Path]) -> str:
     """Which stacks were measured in which run, when the runs differ."""
     runs: dict[str, list[str]] = {}
-    sessions = [d for d in directories if server_mode(d) == "session"]
     for directory in directories:
         env = read_environment(directory)
         labels = [stack_label(s) for s in stack_names(directory, env["settings"])]
         runs.setdefault(str(env["date"])[:16], []).extend(labels)
-    if sessions:
-        return session_text(sessions)
     if len(runs) < 2:
         return ""
     parts = "; ".join(f"{when}: {', '.join(labels)}" for when, labels in runs.items())
     return (
         f"The stacks were measured in {len(runs)} separate runs on the same machine ({parts}). "
         "The host load was not controlled between runs, so read a difference between stacks from different runs with that in mind."
-    )
-
-
-def session_text(sessions: list[Path]) -> str:
-    """One run held every stack: the rounds and the rotation."""
-    settings = read_environment(sessions[0])["settings"]
-    return (
-        "Every stack was measured in one session on the same machine: "
-        f"{settings.get('restarts', 1)} rounds, each starting every stack once with "
-        "the order rotated by one place per round, so each stack meets the same host "
-        "conditions and none is always first or last. "
-        f"Each cell holds {total_samples(settings)} samples, shown from lowest to "
-        "highest next to every ratio."
     )
 
 
@@ -1050,9 +1030,9 @@ def worker_views(dirs: list[Path], workers: int) -> str:
     """The summary and the three views (Python, same server, other runtimes) of one worker count."""
     group = f"w{workers}"
     settings = read_environment(dirs[0])["settings"]
-    python = dirs_with(dirs, "documented", "kiso", "session")
+    python = dirs_with(dirs, "documented", "kiso")
     same = dirs_with(dirs, "same-granian")
-    other = [*dirs_with(dirs, "kiso", "session"), *dirs_with(dirs, "javascript")]
+    other = [*dirs_with(dirs, "kiso"), *dirs_with(dirs, "javascript")]
     parts = []
     if python:
         rows, notes = collect(python)

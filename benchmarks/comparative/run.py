@@ -3,7 +3,6 @@
     uv run python run.py --framework hinoki --out results/2026-11-14
     uv run python run.py --framework all --smoke        # correctness only
     uv run python run.py --server-mode javascript --workers 8 --out results/x/js-8
-    uv run python run.py --server-mode session --restarts 5 --out results/x/session
 
 Every stack serves the seven routes of Django Bolt's published comparison with
 Litestar and FastAPI, over the same database (parity_seed.py), and is measured
@@ -18,12 +17,6 @@ fixed count instead) over 100 connections with ``bombardier``, keeping each raw
 JSON result. The server is stopped (SIGTERM, then SIGKILL after a grace period)
 and the port must be free again before the next start, so a previous server is
 never measured by mistake. Stacks are separated by a ``--cooldown`` of 20 s.
-
-``--server-mode session`` measures the Python stacks and Hinoki on Kiso in one
-invocation. Starts go round by round (one start of every stack, then the next
-round) and the stack order rotates by one place each round, so every stack
-meets the same host conditions and none is always first or last; the samples of
-a cell are those of its ``--restarts`` rounds.
 """
 
 import argparse
@@ -135,23 +128,21 @@ def server_modes(
         "fastapi": (["uvicorn", "parity_fastapi:app", *uvicorn], sqla),
         "ninja": (["uvicorn", "parity_ninja:application", *uvicorn], ninja),
     }  # fmt: skip
-    kiso = {
-        "hinoki-kiso": (
-            ["hinoki", "serve", "parity_hinoki:app", "--server", "kiso",
-             "--workers", w, "--host", "127.0.0.1", "--port", port],
-            hinoki_kiso,
-        ),
-    }  # fmt: skip
     return {
         "documented": documented,
-        "session": {**documented, **kiso},
         "same-granian": {
             "hinoki-granian": documented["hinoki"],
             "litestar-granian": (granian("parity_litestar:app"), sqla),
             "fastapi-granian": (granian("parity_fastapi:app"), sqla),
             "ninja-granian": (granian("parity_ninja:application"), ninja),
         },
-        "kiso": kiso,
+        "kiso": {
+            "hinoki-kiso": (
+                ["hinoki", "serve", "parity_hinoki:app", "--server", "kiso",
+                 "--workers", w, "--host", "127.0.0.1", "--port", port],
+                hinoki_kiso,
+            ),
+        },
         # The three JavaScript servers of Django Bolt's comparison, in its order.
         "javascript": {
             "elysia-bun": (["bun", "js/elysia_app.js"], js),
@@ -162,7 +153,6 @@ def server_modes(
 
 
 SERVER_MODES = server_modes()
-KISO_MODES = ("kiso", "session")
 LABELS = {
     "hinoki": "Hinoki · Granian",
     "bolt": "Django Bolt · Actix",
@@ -513,12 +503,11 @@ def environment(args: argparse.Namespace, source: dict[str, str | bool]) -> dict
             "workers": args.workers,
             "pool_per_worker": args.pool,
             "runtime_threads": (
-                args.runtime_threads if args.server_mode in KISO_MODES else None
+                args.runtime_threads if args.server_mode == "kiso" else None
             ),
             "concurrency": CONCURRENCY,
             **sample_stop(args),
             "restarts": args.restarts,
-            "verify_attempts": args.verify_attempts,
             "warmup": dict(WARMUP),
             "cooldown_s": args.cooldown,
             "max_load": args.max_load,
@@ -555,12 +544,6 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help="server starts per framework; every sample of every start is kept",
     )
     parser.add_argument("--run-offset", type=int, default=0)
-    parser.add_argument(
-        "--verify-attempts",
-        type=int,
-        default=1,
-        help="server starts allowed per start when verification fails (all kept)",
-    )
     parser.add_argument("--scenario", choices=tuple(SCENARIOS), nargs="+")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument(
@@ -594,14 +577,10 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help="wait before every sample until the one-minute load average is at most this",
     )
     args = parser.parse_args(argv)
-    if args.runtime_threads is not None and args.server_mode not in KISO_MODES:
-        parser.error(
-            "--runtime-threads is only available with --server-mode kiso or session"
-        )
+    if args.runtime_threads is not None and args.server_mode != "kiso":
+        parser.error("--runtime-threads is only available with --server-mode kiso")
     if args.runtime_threads is None:
         args.runtime_threads = 1
-    if args.verify_attempts < 1:
-        parser.error("--verify-attempts must be at least 1")
     if args.runtime_threads < 1:
         parser.error("--runtime-threads must be at least 1")
     SERVER_MODES.update(server_modes(args.workers, args.pool, args.runtime_threads))
@@ -619,8 +598,7 @@ def selected_stacks(args: argparse.Namespace) -> list[str]:
     return names
 
 
-def verify_stack(name: str, output: Path, restart: int = 1, attempt: int = 1) -> bool:
-    """Run the verifier against the live server; keep its output, attempts included."""
+def verify_stack(name: str, output: Path, restart: int = 1) -> None:
     verified = subprocess.run(
         check=False,
         args=[
@@ -634,12 +612,12 @@ def verify_stack(name: str, output: Path, restart: int = 1, attempt: int = 1) ->
         cwd=HERE,
     )
     path = output / f"{name}-verify.txt"
-    again = f" attempt {attempt}" if attempt > 1 else ""
-    text = f"# start {restart}{again}\n{verified.stdout}{verified.stderr}"
-    with path.open("w" if restart == 1 and attempt == 1 else "a") as handle:
+    text = f"# start {restart}\n{verified.stdout}{verified.stderr}"
+    with path.open("w" if restart == 1 else "a") as handle:
         handle.write(text)
     print(verified.stdout, verified.stderr[-1500:])
-    return verified.returncode == 0
+    if verified.returncode != 0:
+        raise SystemExit(f"{name} failed verification; no measurement taken")
 
 
 def record_worker_cpu(process: subprocess.Popen, output: Path) -> None:
@@ -689,59 +667,20 @@ def measure_scenario(
         bombardier(url, **stop_rule, out=args.out / f"{label}.json", headers=headers)
 
 
-def measure_attempt(
-    name: str, args: argparse.Namespace, restart: int, attempt: int
-) -> bool:
-    """One server start: verify, then measure. False when verification failed."""
+def measure_start(name: str, args: argparse.Namespace, restart: int) -> None:
     require_free_port()
     reset_db()
-    tag = f"-a{attempt}" if attempt > 1 else ""
-    process = start(name, args.out / f"{name}-server-r{restart}{tag}.log")
+    process = start(name, args.out / f"{name}-server-r{restart}.log")
     try:
         wait_ready(process)
-        if not verify_stack(name, args.out, restart, attempt):
-            return False
+        verify_stack(name, args.out, restart)
         if args.smoke:
-            return True
+            return
         for scenario in args.scenario or list(SCENARIOS):
             measure_scenario(name, scenario, args, restart)
         record_worker_cpu(process, args.out / f"{name}-workers-r{restart}.txt")
-        return True
     finally:
         stop(process)
-
-
-def measure_start(name: str, args: argparse.Namespace, restart: int) -> None:
-    """Start a stack and measure it; a failed verification may be retried.
-
-    A failed attempt measures nothing and its verifier output stays in
-    ``{name}-verify.txt``; ``verify-retries.txt`` lists every retry.
-    """
-    for attempt in range(1, args.verify_attempts + 1):
-        if measure_attempt(name, args, restart, attempt):
-            return
-        with (args.out / "verify-retries.txt").open("a") as log:
-            log.write(f"{name} r{restart} attempt {attempt} failed verification\n")
-    raise SystemExit(
-        f"{name} failed verification {args.verify_attempts} time(s); no measurement taken"
-    )
-
-
-def measurement_plan(
-    names: list[str], restarts: int, mode: str
-) -> list[tuple[int, str]]:
-    """The ``(start, stack)`` pairs in run order.
-
-    A session goes round by round and rotates the stack order each round; the
-    other modes run every start of a stack before the next stack.
-    """
-    if mode != "session":
-        return [(restart, name) for name in names for restart in range(1, restarts + 1)]
-    plan = []
-    for restart in range(1, restarts + 1):
-        shift = (restart - 1) % len(names)
-        plan.extend((restart, name) for name in names[shift:] + names[:shift])
-    return plan
 
 
 def main() -> None:
@@ -756,14 +695,11 @@ def main() -> None:
             stamp = time.strftime("%H%M%S")
             metadata = args.out / f"environment-{args.server_mode}-{stamp}.json"
         metadata.write_text(json.dumps(environment(args, source), indent=2))
-    plan = measurement_plan(names, 1 if args.smoke else args.restarts, args.server_mode)
-    for index, (restart, name) in enumerate(plan):
-        new_stack = args.server_mode == "session" or restart == 1
-        if index and new_stack and args.cooldown and not args.smoke:
+    for index, name in enumerate(names):
+        if index and args.cooldown and not args.smoke:
             time.sleep(args.cooldown)
-        with (args.out / "starts.txt").open("a") as order:
-            order.write(f"{time.strftime('%H:%M:%S')} r{restart} {name}\n")
-        measure_start(name, args, restart)
+        for restart in range(1, 2 if args.smoke else args.restarts + 1):
+            measure_start(name, args, restart)
 
 
 if __name__ == "__main__":

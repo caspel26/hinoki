@@ -473,43 +473,6 @@ def test_the_measurement_sessions_are_listed_when_they_differ() -> None:
     assert "19:56" in page
 
 
-SESSION_RATES = {
-    "hinoki": (100.0, 101.0, 99.0, 100.0, 102.0),
-    "fastapi": (60.0, 61.0, 59.0, 60.0, 58.0),
-    "hinoki-kiso": (150.0, 151.0, 149.0, 150.0, 152.0),
-}
-
-
-def test_a_session_run_is_one_run_with_every_stack_and_says_so() -> None:
-    with results_root() as root:
-        session = root / "session"
-        write_results(session, "session", SESSION_RATES, restarts=5, runs=1)
-        page = page_of(session)
-
-    assert "Every stack was measured in one session" in page
-    assert "5 rounds" in page
-    assert "rotated by one place" in page
-    assert "5 samples" in page
-    assert "stacks were measured in" not in page
-    labels = " ".join(route_rows(panel_of(page, "json-1k")))
-    for stack in SESSION_RATES:
-        assert report.stack_label(stack) in labels
-    assert "\u2013" in page  # the lowest and highest sample next to each ratio
-
-
-def test_the_reproduce_command_of_a_session_carries_the_runtime_threads() -> None:
-    with results_root() as root:
-        session = root / "session"
-        write_results(session, "session", SESSION_RATES, restarts=5, runs=1)
-        settings = report.read_environment(session)["settings"]
-        settings["runtime_threads"] = 2
-        command = report.run_command(session, settings)
-
-    assert "--server-mode session" in command
-    assert "--runtime-threads 2" in command
-    assert "--restarts 5" in command
-
-
 def test_the_conditions_state_where_servers_and_load_generator_ran() -> None:
     with results_root() as root:
         page = page_of(*full_session(root))
