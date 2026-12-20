@@ -4,6 +4,11 @@ import re
 from pathlib import Path
 
 ARCHIVED_RESULTS = {
+    "2026-12-20": (
+        "[the archived raw results](https://github.com/caspel26/hinoki/releases/download/bench-2026-12-20/bench-2026-12-20.tar.gz) "
+        "(SHA-256: `4ce41f97f14897d0f5fcf07e06bb4a27465e3eeba9c486c14901b4cf6725d318`; "
+        "[checksum file](https://github.com/caspel26/hinoki/releases/download/bench-2026-12-20/bench-2026-12-20.tar.gz.sha256))"
+    ),
     "2026-12-18": (
         "[the archived raw results](https://github.com/caspel26/hinoki/releases/download/bench-2026-12-18/bench-2026-12-18.tar.gz) "
         "(SHA-256: `30b71061bb91514fda9c8630a2ce87687eae17697308f5042da5d56a758ad235`; "
