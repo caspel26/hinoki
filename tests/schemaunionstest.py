@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, Union
 
 import pytest
 from openapi_spec_validator import validate
@@ -357,3 +357,21 @@ class Scalars(Schema):
 
 def test_a_large_valid_union_list_is_not_refused_for_its_size() -> None:
     assert len(Scalars.validate({"values": ["a"] * 100_000}).values) == 100_000
+
+
+def test_many_failing_variants_do_not_refuse_a_large_valid_list() -> None:
+    fields = {f"f{number}": int for number in range(10)}
+    variants: list[Any] = [
+        type(
+            f"V{index}",
+            (Schema,),
+            {"__annotations__": {**fields, "tag": Literal[f"t{index}"]}},
+        )
+        for index in range(15)
+    ]
+    union: Any = Union.__getitem__((*variants, str))
+    wide: Any = type(
+        "Wide", (Schema,), {"__annotations__": {"items": list.__class_getitem__(union)}}
+    )
+    item = {**dict.fromkeys(fields, 1), "tag": "t14"}
+    assert len(wide.validate({"items": [item] * 3000}).items) == 3000

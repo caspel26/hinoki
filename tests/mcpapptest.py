@@ -459,6 +459,8 @@ async def test_a_path_argument_cannot_reach_a_sibling_or_be_decoded_twice() -> N
         name = (await call(client, rpc("tools/list"))).body["result"]["tools"][0][
             "name"
         ]
+        empty = await tool(client, name, note_id="")
+        assert empty["isError"] is True
         for value in ("special", "a%2Fb", "a b/c"):
             got = await tool(client, name, note_id=value)
             assert got["structuredContent"]["title"] == value

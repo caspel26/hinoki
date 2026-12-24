@@ -8,6 +8,7 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -43,6 +44,7 @@ from hinoki.orm.migrator import (
 from hinoki.orm.migrator import (
     ensure_ledger,
 )
+from hinoki.schema import field_check
 from hinoki.tracing import (
     MemorySpanExporter,
     TraceContext,
@@ -798,6 +800,7 @@ async def test_jobs_migration_and_large_payload_on_postgres_and_mariadb() -> Non
         url
         for url in (
             os.environ.get("HINOKI_TEST_DATABASE_URL"),
+            os.environ.get("HINOKI_TEST_MYSQL_URL"),
             os.environ.get("HINOKI_TEST_MARIADB_URL"),
         )
         if url
@@ -806,3 +809,99 @@ async def test_jobs_migration_and_large_payload_on_postgres_and_mariadb() -> Non
         pytest.skip("no HINOKI_TEST_DATABASE_URL or HINOKI_TEST_MARIADB_URL set")
     for url in urls:
         await _verify_jobs_upgrade_on_server(url, migrations_dir)
+
+
+class HookedPayload(Schema):
+    invoice_id: str
+
+    @field_check("invoice_id")
+    def known_prefix(cls, value: str) -> str | None:
+        return None if value.startswith("inv-") else "unknown prefix"
+
+
+async def test_a_payload_with_checks_reaches_the_handler(jobs_db: Database) -> None:
+    seen: list[str] = []
+
+    class HookedJob(Job[HookedPayload]):
+        max_attempts = 1
+
+        async def arun(self, payload: HookedPayload, ctx: JobContext) -> None:
+            seen.append(payload.invoice_id)
+
+    backend = DatabaseJobBackend(database=jobs_db)
+    registry = JobRegistry()
+    registry.register(HookedJob)
+    await HookedJob.aenqueue(HookedPayload(invoice_id="inv-1"))
+    bad_id = await HookedJob.aenqueue(HookedPayload(invoice_id="inv-2"))
+    await jobs_db.aexecute(
+        "UPDATE hinoki_jobs SET payload_json = ? WHERE id = ?",
+        '{"invoice_id": "x"}',
+        bad_id.id,
+    )
+    worker = JobWorker(backend, registry, poll_interval=0.02)
+    stop = asyncio.Event()
+    task = asyncio.create_task(worker.run(stop))
+    await asyncio.sleep(0.5)
+    stop.set()
+    await task
+    assert seen == ["inv-1"]
+    bad = await jobs_db.afetch_one(
+        "SELECT status FROM hinoki_jobs WHERE id = ?", bad_id.id
+    )
+    assert bad is not None and bad["status"] == "dead"
+
+
+@pytest.mark.parametrize(
+    "variable", ["HINOKI_TEST_MYSQL_URL", "HINOKI_TEST_MARIADB_URL"]
+)
+async def test_mysql_leases_and_idempotency_inside_a_transaction(
+    variable: str,
+) -> None:
+    url = os.environ.get(variable)
+    if not url:
+        pytest.skip(f"{variable} is not set")
+    table = "jobs_review_probe"
+    database = await Database.connect(url, max_size=3)
+    other = await Database.connect(url, max_size=1)
+    try:
+        await database.aexecute(f"DROP TABLE IF EXISTS {table}")
+        dialect = database.dialect
+        await database.aexecute(create_table_sql(table, table_state(JobRow), dialect))
+        await database.aexecute(
+            f"CREATE UNIQUE INDEX uq_probe ON {table} (job_name, idempotency_key)"
+        )
+        record = JobRecord(
+            id="a",
+            queue="mail",
+            job_name="send",
+            priority=0,
+            payload_json="{}",
+            status="pending",
+            attempt=0,
+            max_attempts=2,
+            available_at=0,
+            idempotency_key="key",
+            traceparent=None,
+            locked_until=None,
+            worker_id=None,
+            last_error=None,
+            created_at=0,
+            updated_at=0,
+        )
+        first = DatabaseJobBackend(table, database=database)
+        second = DatabaseJobBackend(table, database=other)
+        async with database.atomic():
+            await database.afetch_one(f"SELECT COUNT(*) AS n FROM {table}")  # noqa: S608
+            await second.enqueue(record)
+            found = await first.enqueue(replace(record, id="b"))
+            assert found.id == "a"
+        claimed = await first.claim(["mail"], "worker", 1)
+        assert claimed is not None
+        with patch("time.time", return_value=1000.0):
+            assert await first.renew("a", "worker", 1, attempt=1) is True
+            assert await first.renew("a", "worker", 1, attempt=1) is True
+            assert await first.renew("a", "other", 1, attempt=1) is False
+        await database.aexecute(f"DROP TABLE {table}")
+    finally:
+        database.close()
+        other.close()

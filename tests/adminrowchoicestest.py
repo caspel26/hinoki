@@ -170,6 +170,7 @@ def test_a_masked_column_cannot_be_reachable(option: str, value: object) -> None
     "options",
     [
         {"filters": ("person__email",)},
+        {"search": ("person__email",)},
         {
             "columns": ("person__email",),
             "sort_fields": {"person__email": "person__email"},
