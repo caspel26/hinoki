@@ -593,9 +593,11 @@ class KisoWorker:
     def _spawn_safe(self, request: core.PreparedRequest) -> None:
         try:
             self._spawn(request)
-        except Exception:
+        except BaseException as exc:
+            # A ``SystemExit`` would leave the loop's callback and end the worker.
             log.exception("request %s could not be started", request.request_id)
             self._fail(request)
+            handler_error(exc, cancelled=False)  # raises an interrupt
 
     def _spawn(self, request: core.PreparedRequest) -> None:
         if request.method == "WS":

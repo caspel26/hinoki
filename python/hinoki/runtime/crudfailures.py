@@ -25,6 +25,7 @@ from hinoki.resources import (
     answer_problem,
 )
 from hinoki.routing import Route
+from hinoki.runtime.endings import handler_error
 from hinoki.runtime.responses import MAPPED_CAUSE
 
 log = logging.getLogger("hinoki.runtime")
@@ -106,7 +107,10 @@ class CrudErrorPlan:
                         error=error,
                     )
                 )
-        except Exception as exc:
+        except BaseException as exc:
+            # Raises what is not the function's own failure. A plain function is
+            # never cancelled, so a ``CancelledError`` is its own.
+            handler_error(exc, cancelled=False)
             self._refused(kind, f"raised {type(exc).__name__}")
             return None
         if answer is None:

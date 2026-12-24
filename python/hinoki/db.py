@@ -47,7 +47,7 @@ from hinoki.core import (
 from hinoki.errors import APIError
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.routing import NoTransaction
-from hinoki.runtime.endings import handler_error
+from hinoki.runtime.endings import isolated_error
 from hinoki.runtime.hookthreads import HookThreads
 
 if TYPE_CHECKING:
@@ -643,7 +643,7 @@ class AtomicScope:
             if inspect.isawaitable(handled):
                 await handled
         except BaseException as failure:
-            handler_error(failure, cancelled=True)  # raises a cancellation
+            isolated_error(failure)  # raises a cancellation that was asked for
             log.exception("an after_commit on_error handler failed")
 
     @staticmethod
@@ -654,9 +654,7 @@ class AtomicScope:
                 if inspect.isawaitable(result):
                     await result
             except BaseException as exc:
-                # A cancellation passes: without a task nothing here can tell
-                # whether the driver of this coroutine asked for it.
-                error = handler_error(exc, cancelled=True)
+                error = isolated_error(exc)  # raises a requested cancellation
                 await AtomicScope._handle_commit_error(error, on_error)
 
     @staticmethod

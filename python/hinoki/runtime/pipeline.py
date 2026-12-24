@@ -93,7 +93,7 @@ from hinoki.runtime.binding import (
 )
 from hinoki.runtime.crudfailures import crud_error_plan
 from hinoki.runtime.deprecation import Reminders
-from hinoki.runtime.endings import handler_error
+from hinoki.runtime.endings import handler_error, unwinding
 from hinoki.runtime.executor import ExecutorSaturated, SyncExecutor
 from hinoki.runtime.inline import RequestDeadline, run_inline
 from hinoki.runtime.inputerrors import input_answer
@@ -1275,7 +1275,11 @@ class Pipeline:
         self, rid: str, work: Awaitable[Response], reason: str
     ) -> Response:
         try:
-            return await work
+            token = unwinding.set(True)
+            try:
+                return await work
+            finally:
+                unwinding.reset(token)
         # Only our own deadline is absorbed, any other cancellation is re-raised.
         except asyncio.CancelledError:  # NOSONAR
             task = asyncio.current_task()
