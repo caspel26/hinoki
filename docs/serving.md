@@ -27,7 +27,7 @@ the documentation page under the `listening on` line, for example
 terminal that takes colour (plain text in a pipe, in CI or with `NO_COLOR` set);
 nothing is printed when `docs_url` is unset.
 `hinoki serve` prints it too when it runs a supervisor (more than one worker),
-but not with a single worker, which runs in the command's own process.
+which it always does unless there is one worker and `server.sighup = "stop"`.
 
 Each worker imports the target, then opens what the application owns (database
 pool, modules) in its lifespan and closes it on shutdown. Importing your code
@@ -167,7 +167,7 @@ granian --interface asgi notes.main:app
 
 ## Metrics and tracing
 
-Kiso exports Prometheus metrics (off by default; see [export Prometheus metrics](metrics.md)). Hinoki ships no tracing integration and no health route besides the optional [startup probe](#optional-startup-probe). On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:
+Kiso exports Prometheus metrics (off by default; see [export Prometheus metrics](metrics.md)). For request traces, register `TracingModule` ([tracing](tracing.md)). Hinoki adds no health route besides the optional [startup probe](#optional-startup-probe). On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:
 
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
@@ -281,6 +281,7 @@ Before the first deployment:
 
 - Run `uv run hinoki check` and `uv run pytest`; both must pass.
 - Set `debug` off and narrow [`allowed_hosts`](web-security.md#allowed_hosts) to your host names.
+- Decide whether the API documentation stays public. A generated project turns the page off with an empty `<PREFIX>_DOCS__DOCS_URL`; to stop serving the OpenAPI document too, leave `<PREFIX>_DOCS__OPENAPI_URL` empty as well.
 - Serve over HTTPS, with the TLS files or a proxy listed in `trusted_proxies`.
 - Give secrets (`Secret` settings, `cursor_secret`) through the environment, never the repository.
 - Apply migrations once per deployment, from one process, not from every worker's startup.

@@ -180,6 +180,8 @@ reloading: SIGHUP (generation 2)
 reloaded 4 workers (generation 2)
 ```
 
+On Linux with per-worker `SO_REUSEPORT`, the kernel can reset connections still waiting in the queue of a worker that closes its socket, so a reload is not guaranteed to be lossless under load there. Set `server.reuse_port = false` to share one listening socket instead.
+
 The supervisor's own settings are not reloaded: `host`, `port`, `backlog`, `workers`, `server`, `interface` and `metrics.listen` need a restart, as do the environment variables of the supervisor process. Migrations are never run by a reload: run `hinoki migrations apply` before sending the signal.
 
 * A new worker that exits, fails its lifespan startup or is not ready in time is killed, and the reload stops with `error: reload stopped at worker K of N; the other workers keep running`. The workers not yet replaced keep serving the old code (workers already replaced stay new); another `SIGHUP` retries them all. The supervisor does not exit.

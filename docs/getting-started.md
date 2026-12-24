@@ -45,7 +45,7 @@ uv run hinoki version
 The last command confirms the installation:
 
 ```text
-hinoki 0.1.0-rc.1
+hinoki 0.1.0-rc.2
 ```
 
 Next: the [Quick start](quick-start.md) creates and serves a project.
