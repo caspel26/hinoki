@@ -28,8 +28,19 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .map(|at| at + from)
 }
 
-/// `;`-separated parameters of a header value, honouring quoted strings with
-/// backslash escapes. Names are lower-cased.
+/// The character after a backslash inside quotes; the backslash is kept unless
+/// it escaped a quote or another backslash.
+fn push_escaped(current: &mut String, ch: char) {
+    if !matches!(ch, '"' | '\\') {
+        current.push('\\');
+    }
+    current.push(ch);
+}
+
+/// `;`-separated parameters of a header value, honouring quoted strings.
+/// Inside quotes only `\"` and `\\` are unescaped so raw Windows paths in
+/// `filename="C:\dir\file.txt"` (RFC 7578) keep their backslashes. Names are
+/// lower-cased.
 fn header_params(value: &str) -> Vec<(String, String)> {
     let mut params = Vec::new();
     let mut current = String::new();
@@ -38,7 +49,7 @@ fn header_params(value: &str) -> Vec<(String, String)> {
     let mut pieces = Vec::new();
     for ch in value.chars() {
         if escaped {
-            current.push(ch);
+            push_escaped(&mut current, ch);
             escaped = false;
         } else if quoted && ch == '\\' {
             escaped = true;
@@ -50,6 +61,9 @@ fn header_params(value: &str) -> Vec<(String, String)> {
         } else {
             current.push(ch);
         }
+    }
+    if escaped {
+        current.push('\\');
     }
     pieces.push(current);
     for piece in pieces.iter().skip(1) {
@@ -246,6 +260,16 @@ mod tests {
         assert_eq!(parts[1].filename.as_deref(), Some("a \"b\".txt"));
         assert_eq!(parts[1].content_type, "text/csv");
         assert_eq!(parts[1].data, b"1,2 a--XX b");
+    }
+
+    #[test]
+    fn multipart_preserves_backslashes_in_filenames() {
+        let body = b"--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"C:\\Users\\alice\\note.txt\"\r\n\r\nhi\r\n--B--";
+        let parts = parse_multipart(body, "B", 10, 100).unwrap();
+        assert_eq!(
+            parts[0].filename.as_deref(),
+            Some(r"C:\Users\alice\note.txt")
+        );
     }
 
     #[test]

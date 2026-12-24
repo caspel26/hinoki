@@ -69,6 +69,48 @@ fn allowed(text: &str) -> Outcome<&str> {
     Ok(text)
 }
 
+/// XML 1.0 (5th ed.) `NameStartChar` production.
+fn is_name_start(ch: char) -> bool {
+    matches!(
+        ch,
+        ':' | 'A'..='Z'
+            | '_'
+            | 'a'..='z'
+            | '\u{C0}'..='\u{D6}'
+            | '\u{D8}'..='\u{F6}'
+            | '\u{F8}'..='\u{2FF}'
+            | '\u{370}'..='\u{37D}'
+            | '\u{37F}'..='\u{1FFF}'
+            | '\u{200C}'..='\u{200D}'
+            | '\u{2070}'..='\u{218F}'
+            | '\u{2C00}'..='\u{2FEF}'
+            | '\u{3001}'..='\u{D7FF}'
+            | '\u{F900}'..='\u{FDCF}'
+            | '\u{FDF0}'..='\u{FFFD}'
+            | '\u{10000}'..='\u{EFFFF}'
+    )
+}
+
+/// XML 1.0 (5th ed.) `NameChar` production.
+fn is_name_char(ch: char) -> bool {
+    is_name_start(ch)
+        || matches!(
+            ch,
+            '-' | '.' | '0'..='9' | '\u{B7}' | '\u{0300}'..='\u{036F}' | '\u{203F}'..='\u{2040}'
+        )
+}
+
+fn valid_name(name: &str) -> Outcome<&str> {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return Err("XML element name is empty");
+    };
+    if !is_name_start(first) || !chars.all(is_name_char) {
+        return Err("XML 1.0 does not allow this character in an element name");
+    }
+    Ok(name)
+}
+
 /// Bodies are read as UTF-8, so a declaration naming another encoding is refused
 /// rather than ignored.
 fn utf8_declared(declaration: &BytesDecl<'_>) -> Outcome<()> {
@@ -88,7 +130,9 @@ struct Builder {
 }
 
 impl Builder {
-    fn start(&mut self, name: &str) -> Outcome<()> {
+    fn start(&mut self, full: &str, local: &str) -> Outcome<()> {
+        valid_name(full)?;
+        let local = valid_name(local)?;
         if self.nodes.len() + self.stack.len() >= self.max_elements {
             return Err("too many elements");
         }
@@ -96,7 +140,7 @@ impl Builder {
             return Err("XML is nested too deeply or has several roots");
         }
         self.stack.push(Frame {
-            name: name.to_owned(),
+            name: local.to_owned(),
             children: Vec::new(),
             text: String::new(),
         });
@@ -165,7 +209,9 @@ fn parse(raw: &[u8], max_depth: usize, max_elements: usize) -> Outcome<Vec<Node>
     loop {
         let event = reader.read_event().map_err(|_| "malformed XML")?;
         match event {
-            Event::Start(start) => builder.start(start.local_name().into_inner())?,
+            Event::Start(start) => {
+                builder.start(start.name().into_inner(), start.local_name().into_inner())?;
+            }
             Event::End(_) => builder.end()?,
             Event::Text(text) => builder.text(&text.xml10_content())?,
             Event::CData(data) => builder.text(&data.xml10_content())?,
@@ -357,5 +403,20 @@ mod tests {
             let raw = format!("{declaration}<r><t>a</t></r>");
             assert!(parsed(raw.as_bytes()).is_err(), "{declaration} is refused");
         }
+    }
+
+    #[test]
+    fn forbidden_or_invalid_element_names_are_refused() {
+        for raw in [
+            b"<r><\x00>a</\x00></r>".as_slice(),
+            b"<r><a\x01b>a</a\x01b></r>",
+            b"<r><1bad>a</1bad></r>",
+            b"<r><-bad>a</-bad></r>",
+            b"<r><a$b>a</a$b></r>",
+            b"<r><\x01:tag>a</\x01:tag></r>",
+        ] {
+            assert!(parsed(raw).is_err(), "{raw:?} should be refused");
+        }
+        assert!(parsed(b"<r><_ok-1.2>a</_ok-1.2><ns:item>b</ns:item></r>").is_ok());
     }
 }
