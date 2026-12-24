@@ -243,7 +243,7 @@ async def issue(data: InvoiceIn) -> Invoice:
     return invoice
 ```
 
-A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. Do not use `after_commit` for work whose failure the response must reflect. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](email.md#send-after-a-commit).
+A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. `sys.exit()` in a callback, or an `asyncio.CancelledError` of its own (it awaited a task somebody cancelled), is a failure like any other. When the request itself is cancelled while a callback runs, by its deadline or at shutdown, the callbacks that are left do not run. Do not use `after_commit` for work whose failure the response must reflect. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](email.md#send-after-a-commit).
 
 ### Observe callback failures with `on_error`
 
