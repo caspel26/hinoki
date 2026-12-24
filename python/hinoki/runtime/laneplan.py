@@ -155,6 +155,10 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         "the Python pipeline adds the `Deprecation` header",
         None,
     ),
+    "idempotent": (
+        "`idempotent=` claims and replays the key in the Python pipeline",
+        None,
+    ),
     "middleware": (
         "per-route middleware runs in the Python pipeline",
         "if it only guards or limits, use `access` or `rate_limit`; otherwise keep it",

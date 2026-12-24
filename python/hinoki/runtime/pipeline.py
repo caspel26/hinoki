@@ -1932,13 +1932,15 @@ class Pipeline:
             raw_body,
         )
         caller_id = str(principal.id) if principal is not None else None
+        client = scope.get("client")
         skey = storage_key_for(
             policy,
             binding.route.method,
             binding.route.path,
             clean_key,
             caller_id,
-            scope.get("client"),
+            # The address only: the port changes with every connection.
+            str(client[0]) if client and client[0] else None,
         )
         storage = policy.resolve_storage()
         outcome, record = await _claim_with_wait(storage, skey, req_hash, policy)
