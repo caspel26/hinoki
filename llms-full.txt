@@ -40,7 +40,7 @@ uv run hinoki version
 The last command confirms the installation:
 
 ```text
-hinoki 0.1.0-rc.1
+hinoki 0.1.0-rc.3
 ```
 
 Next: the [Quick start](https://hinoki.caspel.dev/dev/quick-start.md) creates and serves a project.
@@ -2058,13 +2058,39 @@ output and connection errors.
 | SQLite | no network, no TLS | one writer at a time; bounded connections and a busy timeout of at least five seconds, extended when `Database.connect(wait=...)` is larger; a relative path resolves from the server's working directory (start it from the project root; migrations anchor it beside `hinoki.toml`) |
 | PostgreSQL | `sslmode=prefer`; use `verify-full` for remote servers; `sslrootcert` adds a PEM CA to the system roots. `require`, `verify-ca` and `verify-full` all verify the certificate | native UUID, timestamp, JSON and byte types |
 | MySQL | TLS required, certificate and host verified against the system trust store; `require_ssl=false` only for an isolated disposable local server | InnoDB, native JSON; no `RETURNING` |
-| MariaDB | TLS required by default | separate backend, tested on MariaDB 11.4 with its own conformance job. `JSON` is a text alias: typed `dict`/`list` fields decode by declaration; low-level `Database.afetch()` returns JSON values as bytes |
+| MariaDB | TLS required by default | separate backend, tested on MariaDB 11.4 with its own conformance job. `JSON` is a text alias: typed `dict`/`list` fields decode by declaration; low-level `Database.afetch()` returns JSON values as text |
 
 SQL Server and Oracle are not supported. Any other scheme, such as `oracle://`
 or `mssql://`, fails when the pool is created with
 `DatabaseError: unsupported database URL scheme`; the message does not repeat
 the URL. A supported scheme written without its slashes, such as
 `sqlite:./app.db`, fails with `invalid database URL: the scheme needs ://`.
+
+For PostgreSQL, `await Database.connect(url, wait=5)` allows up to five
+seconds each to obtain a pool slot, open a connection or recycle one.
+These limits apply separately and do not set a statement timeout.
+
+Each PostgreSQL connection caches up to 128 prepared statements. For example,
+repeated calls to `await database.afetch("SELECT $1::int AS n", 7)` reuse the
+same plan on that connection. A new SQL shape evicts the least recently used
+plan when the cache is full. After a plan error (`0A000` or `26000`), Hinoki
+evicts the entry. Outside a transaction it retries once. Inside a transaction
+the error reaches the caller so the transaction or savepoint can roll back.
+
+On MySQL and MariaDB, text columns with a binary collation such as
+`utf8mb4_bin` still return strings. The binary character set identifies binary
+data, including Hinoki's `BINARY(16)` UUID columns. Low-level reads of
+`DECIMAL` expressions return exact text. For example,
+`await database.afetch("SELECT CAST(1.50 AS DECIMAL(14,2)) AS amount")`
+returns `[{"amount": "1.50"}]`. On a model with a `Decimal` field,
+`await Item.all().asum("price")` returns a `Decimal` or `None` for an empty sum.
+
+On MySQL and MariaDB, `BOOLEAN` and `TINYINT(1)` read as Python `bool`.
+Other `TINYINT` widths read as `int`, including unsigned columns.
+For a row with `priority TINYINT` set to 7 and `active BOOLEAN` set to true,
+`await database.afetch("SELECT priority, active FROM tasks")` returns
+`[{"priority": 7, "active": True}]`. An insert that supplies no columns
+uses `INSERT INTO tasks () VALUES ()` to apply the table defaults.
 
 ### PostgreSQL TLS
 
@@ -2141,6 +2167,12 @@ database = await Database.connect("sqlite://./app.sqlite3", wait=10)
 This gives SQLite writes up to ten seconds to acquire the writer lock. The
 default `wait=5` keeps the existing five-second limit.
 
+If SQLite rolls back the transaction itself, for example after a violation
+of `UNIQUE ON CONFLICT ROLLBACK`, subsequent statements in the same
+`database.atomic()` block raise `DatabaseError`. Leave the block before
+trying again. Cancelling migration preparation leaves foreign keys enabled
+on every connection available to the next request.
+
 ## Start from an existing database
 
 `hinoki db introspect` reads a PostgreSQL or SQLite database and prints models for
@@ -2198,9 +2230,13 @@ succeeded. Concurrent calls wait for each other and report the same outcome.
 `close()` blocks the calling thread. Call it after the work that uses the
 database has finished: called from a coroutine while another coroutine on the
 same event loop still holds a connection, it stalls the loop until `wait` runs
-out and then raises. A connection thread that is still running a statement
+out and then raises. When a SQLite read or write is cancelled, Hinoki transfers
+the discarded connection to a blocking worker so other requests can keep
+running. The connection keeps its pool slot until the worker finishes.
+A connection thread that is still running a statement
 abandoned by a cancelled request answers only when that statement ends; the
-wait is bounded, but the files stay open until then.
+wait is bounded, but the files stay open until then. After a timeout,
+`database.close()` waits again for the same pending closes.
 `DatabaseModule` closes the database when the worker's lifespan ends; if the
 application failed with an error, that error is kept and a failure to close is
 only logged.
@@ -3548,6 +3584,11 @@ Negation compiles to `(...) IS NOT TRUE`, matching `NULL` rows as well. Forward
 foreign-key lookups (`author__name`) work inside `Q`; many-to-many lookups are
 refused so outer rows never multiply. Nesting is bounded to 16 levels.
 
+The write guard follows empty membership tests through nested `Q` groups.
+For example, `await Item.filter(Q(category="books") | Q(id__not_in=[])).adelete()`
+raises `FieldError` because the second branch matches every row. With `&`,
+the category still limits the delete.
+
 ## Writes and aggregations
 
 Locks, `F` expressions, creates, updates, bulk writes and upserts are on [Write rows](https://hinoki.caspel.dev/dev/queries-writes.md). `group_by` and typed aggregates are on [Aggregations and group by](https://hinoki.caspel.dev/dev/queries-aggregations.md).
@@ -3819,10 +3860,22 @@ item = await Item.aupsert(
 )
 ```
 
-PostgreSQL and SQLite compile to `ON CONFLICT (...) DO UPDATE` (or `DO NOTHING`
-with `update_fields=()`), while MySQL and MariaDB compile to
-`ON DUPLICATE KEY UPDATE` (or `INSERT IGNORE`). `abulk_upsert` / `bulk_upsert`
-write validated rows in bounded batches inside a single transaction.
+Use a primary key or a unique key for `conflict_target`. An update returns
+the stored row even when all assigned values already match. Pass
+`update_fields=()` to skip an existing row and return `None` on that
+conflict. With `returning=False`, both inserts and updates return `None`.
+
+PostgreSQL and SQLite use `ON CONFLICT`. MySQL and MariaDB require the key
+to be declared on the model. Hinoki tries the insert in a transaction, with an
+`ON DUPLICATE KEY UPDATE` that changes nothing and locks the duplicate row, so
+concurrent upserts of one key wait for each other instead of deadlocking. Then
+it locks the row matching the requested key and updates only that row. If only a different unique key conflicts, the write raises
+`UniqueViolation`, including with `update_fields=()`.
+
+`abulk_upsert` and `bulk_upsert` write validated rows in bounded batches
+inside one transaction. MySQL and MariaDB resolve each row separately and
+count one for an insert, two for a changed update and zero for a skipped
+or unchanged row.
 
 # Aggregations and group by
 
@@ -4173,7 +4226,7 @@ Handlers run in the order of the `events=` collections, then in registration ord
 | `events.max_handlers` | `16` | Handlers per (event, phase); registering more raises `EventRegistrationError`. |
 | `events.max_depth` | `4` | How deep handlers may emit events from handlers; more raises `EventError`, which stops cycles. |
 
-An `in_transaction` failure or timeout propagates to the writer, which rolls back before any HTTP error is translated. An `after_commit` failure is isolated: the remaining handlers still run.
+An `in_transaction` failure or timeout propagates to the writer, which rolls back before any HTTP error is translated. An `after_commit` failure is isolated: the remaining handlers still run, also when a handler ends with `sys.exit()` or an `asyncio.CancelledError` of its own.
 
 ## Threads of `def` handlers
 
@@ -4684,6 +4737,16 @@ equivalent to the portable file apart from the dialect difference it exists for.
 | PostgreSQL | each migration runs in a transaction |
 | MySQL | DDL commits implicitly: a failed migration may be partially applied (Hinoki says so). Check the schema and `status` before retrying; keep a backup |
 | MariaDB | separate backend on the MySQL wire protocol; JSON is a text alias decoded by typed fields |
+
+For SQLite, adding a nullable column such as `note: str | None = None` to an
+otherwise unchanged table uses `ALTER TABLE ... ADD COLUMN` and preserves
+triggers and indexes. The column cannot be a primary or unique key for this
+operation. Every other column change rebuilds the table, and a rebuild does not
+carry over triggers, `CHECK` or `DEFAULT` clauses, or indexes outside the
+migration state: the planner works offline and cannot see them. Inspect
+`sqlite_master` first. Before applying the migration, add SQL that recreates
+triggers and indexes; write `CHECK` and `DEFAULT` clauses into the generated
+`CREATE TABLE "__hinoki_..."` statement, since SQLite cannot add them later.
 
 SQLite JSON columns are declared `jsontext`, so SQLite keeps the text as written
 ([JSON columns](https://hinoki.caspel.dev/dev/models.md#json-columns)).
@@ -6649,7 +6712,7 @@ Rules:
 - **`None` means inherit.** On the decorators, `atomic=None`, `include_in_schema=None` and `head=None` are the same as leaving the option out: the class or group default applies. `access=None` and `cors=None` are real values (public, and the application's CORS policy).
 - **No silent public.** `access=Public(...)` on a class raises `RegistrationError`, and so does `access=None` on a subclass whose base states an access default: public is written on each action with `Public("reason")`.
 - **WebSocket actions** take only the `access` default.
-- **`@crud` classes.** The defaults reach handwritten actions only. Generated actions keep what `crud(...)` states (`access=`, `tags=`, `cors=`, `include_in_schema=`, `deprecated=`), and a class `access=` counts as the explicit access that a handwritten action on a protected `@crud` class needs.
+- **`@crud` classes.** A class `access=` default applies to every generated action that does not declare its own policy in `crud(...)` (including `CrudAccess(...)` actions left unset), as well as to handwritten actions. An explicit `access=Public(...)` or explicit `CrudAccess(list=None)` stays public, and an explicit policy on `crud(...)` wins over the class default. Other class defaults (`atomic=`, `tags=`, `cors=`, `include_in_schema=`, `deprecated=`, `errors=`) reach handwritten actions only; generated actions keep what `crud(...)` states (except `renderers=`, which `crud(...)` does not declare).
 - **Rules read the effective value.** `HNK-TXN-001` and `HNK-ACC-001` pass an action that inherits `atomic=True` or an access policy, and still report `atomic=False` or `access=None` written on an action (the `HNK-TXN-001` message says `declares atomic=False, overriding its class/group default` when it overrides one) (use `Public("reason")` for a public one).
 - **Not covered:** `operation_id`, `status`, `rate_limit`, `middleware`, `parsers`, `renderers`, `check_host`, security headers and request ids stay per action.
 
@@ -6957,6 +7020,8 @@ curl -X QUERY http://127.0.0.1:8000/billing/invoices/search -H 'content-type: ap
 
 ## Bind request values
 
+A NUL character in a bound HTTP path or query parameter fails validation before the handler runs. For example, `?q=a%00b` for `q: str` returns `422` on both ASGI and Kiso.
+
 Typed path parameters come from the path, query parameters from the query string, and a body parameter from the request body. Declare `request: Request` as the first parameter when you need headers, cookies or raw request data; it is injected only when that parameter is annotated.
 
 <!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
@@ -7168,7 +7233,7 @@ async def limits() -> dict[str, int]:
     return {"max_items": 100}
 ```
 
-The handler does not run per request, so its side effects (logging, counters) do not happen and its result is frozen until the worker restarts. Use it only for static data. Startup fails with a clear error when the action cannot be answered this way: a handler that is not an `async def` without parameters, one that returns `None` or a `Response`, or an action with an `access` policy. `rate_limit=`, `middleware=` and `pagination` are refused at declaration. With CORS configured, and on servers other than Kiso, the action runs normally on each request.
+The handler does not run per request, so its side effects (logging, counters) do not happen and its result is frozen until the worker restarts. Use it only for static data. Startup fails with a clear error when the action cannot be answered this way: a handler that is not an `async def` without parameters, one that uses `await`, one that returns `None` or a `Response`, or an action with an `access` policy. `rate_limit=`, `middleware=` and `pagination` are refused at declaration. With CORS configured, and on servers other than Kiso, the action runs normally on each request.
 
 ### Rate limit an action
 
@@ -7210,7 +7275,7 @@ The algorithm is a cell rate (GCRA): a burst of `limit` is admitted at once, the
 | `storage` | `DatabaseLimits(table=..., max_rows=..., timeout=..., sweep_every=...)` or `MemoryLimits(max_rows=..., sweep_every=...)`, which counts in one worker's memory and forgets on restart: for development and tests only. The buckets belong to the `MemoryLimits` instance, so routes given the same instance and the same `scope` and `tenant` count together |
 | `clock` | A function returning an aware `datetime`; `hinoki.testing.ManualClock` in tests |
 
-`window` is a whole number of seconds from 1 to 86,400. Arguments are checked when the route is declared: `limit` is a whole number from 1 to 4,294,967,295 and at most one request per microsecond of the `window`, and `timeout` is from 0.001 to 5 seconds; anything else is a `ValueError`. Keys are hashed in the native core and only the digest is stored: no address, user id or custom key reaches SQL, logs or metrics. The table holds at most `max_rows` buckets (default 1,000,000) and the migration indexes its `state` column; expired rows are deleted in small batches, oldest first, while requests are counted, and once the table is full of live rows every new key of a `scope` counts in one shared overflow bucket of that `scope`, `unknown_factor` times as large, until rows expire. Keys already in the table keep their own buckets; the overflow bucket adds at most one row per `scope`, and while it is in use the `tenant` segment does not separate new keys. A flood of new keys therefore spends the overflow bucket and is refused, never admitted without a count. A key part is limited to 1,024 bytes, and an oversized one is answered `503`. One check, the wait for a connection, the sweep of expired rows and the count included, is bounded by `timeout` seconds (default 0.5, at most 5); the sweep gets at most half of it and runs before the count, so a stale "full" mark never refuses the first new key after rows expire. Hosts stamp buckets with their own clock, so keep host clocks in sync. A refusal and the unavailable and failed-open outcomes are counted in the [metrics](https://hinoki.caspel.dev/dev/metrics.md#what-is-exported); an `unavailable` outcome also counts a key, tenant or clock function that raised.
+`window` is a whole number of seconds from 1 to 86,400. Arguments are checked when the route is declared: `limit` is a whole number from 1 to 4,294,967,295 and at most one request per microsecond of the `window`, and `timeout` is from 0.001 to 5 seconds; anything else is a `ValueError`. Keys are hashed in the native core and only the digest is stored: no address, user id or custom key reaches SQL, logs or metrics. The table holds about `max_rows` buckets (default 1,000,000): each worker counts them every `sweep_every` hits, so the cap can be exceeded by the new keys that arrive between two counts. The migration indexes its `state` column; expired rows are deleted in small batches, oldest first, while requests are counted (on PostgreSQL a bucket renewed meanwhile is kept), and once the table is full of live rows every new key of a `scope` counts in one shared overflow bucket of that `scope`, `unknown_factor` times as large, until rows expire. Keys already in the table keep their own buckets; the overflow bucket adds at most one row per `scope`, and while it is in use the `tenant` segment does not separate new keys. A flood of new keys therefore spends the overflow bucket and is refused, never admitted without a count. A key part is limited to 1,024 bytes, and an oversized one is answered `503`. One check, the wait for a connection, the sweep of expired rows and the count included, is bounded by `timeout` seconds (default 0.5, at most 5); the sweep gets at most half of it and runs before the count, so a stale "full" mark never refuses the first new key after rows expire. Hosts stamp buckets with their own clock, so keep host clocks in sync. A refusal and the unavailable and failed-open outcomes are counted in the [metrics](https://hinoki.caspel.dev/dev/metrics.md#what-is-exported); an `unavailable` outcome also counts a key, tenant or clock function that raised.
 
 Any object with a `check` method is a policy too, when the application needs another store or rule:
 
@@ -7331,7 +7396,9 @@ re-running the handler.
 ## Declaring `idempotent=`
 
 Pass `Idempotency(...)` from `hinoki.idempotency` on an action, a `RouteGroup`,
-or an `API` class:
+or an `API` class. As with
+every class default, it reaches the handwritten actions of a `@crud` class only:
+the generated actions have no `Idempotency-Key` handling.
 
 ```python
 from hinoki import Hinoki, Public, Schema, http
@@ -7373,8 +7440,19 @@ async def create_charge(body: ChargeIn) -> ChargeOut:
 * **In-flight concurrency**: concurrent requests with the same key answer `409
   idempotency_in_flight` (or wait up to `wait_timeout` seconds). Unhandled
   errors, 5xx answers and rolled-back transactions release the in-flight claim.
+* **Claim lifetime**: a claim whose worker died expires after `in_flight_ttl`
+  seconds (60 by default). It is not renewed while the handler runs, so keep it
+  above `execution.request_timeout` (30 by default): with a lower value a retry
+  can run the handler a second time next to the first. A `def` handler that
+  outlives `request_timeout` keeps running in its thread after the `504`, which
+  releases the claim; make such work safe to repeat, or move it to a
+  [job](https://hinoki.caspel.dev/dev/jobs.md).
 * **Replay**: completed answers up to `max_body_bytes` (1 MiB default) are
   stored for `ttl` seconds and replayed with `Idempotency-Replayed: true`.
+  `Set-Cookie` headers are not stored, so a session token never reaches the
+  idempotency store and a replay sets no cookie. Do not declare `idempotent=` on
+  a sign-in route: a client that lost the first answer would get the replay
+  without its session.
 
 ## Storage backends
 
@@ -7382,7 +7460,8 @@ async def create_charge(body: ChargeIn) -> ChargeOut:
   table (`hinoki.idempotency_store.models` and `hinoki.idempotency_store.migrations`).
   Register and migrate it explicitly; importing it never mutates a database.
 * `CacheIdempotency`: stores records in the active `hinoki.cache.Cache`
-  (including `RedisCache`).
+  (including `RedisCache`). The claim is one atomic `aset_bytes_when(..., nx=True)`,
+  which a custom `Cache` must implement. `MemoryCache` claims are per worker.
 * `MemoryIdempotency`: bounded per-worker store for development and tests.
 
 # Store uploaded files
@@ -7585,7 +7664,7 @@ IMDSv2 and STS require `start()` or `apresign_*`).
 ## Operations
 
 - `asave(file_or_bytes, ...)` and `aput_object(key, data, ...)` (sync: `save`, `put_object`) upload an object with optional `content_type`, `cache_control`, `content_disposition`, `metadata`, `tags`, `acl`, `sse` (`"AES256"` or `"aws:kms"` with `sse_kms_key_id`), `storage_class` and `checksum_sha256=True` (verified against the reply header).
-- `asave_stream(source, ...)` / `save_stream(source, ...)` upload an async iterator, sync iterator or `BinaryIO` in bounded multipart chunks with bounded concurrency, a total size limit (`max_multipart_bytes`) and automatic abort on failure. Low-level `acreate_multipart_upload`, `aupload_part`, `acomplete_multipart_upload`, `aabort_multipart_upload` and `alist_parts` (plus sync twins) are also available.
+- `asave_stream(source, ...)` / `save_stream(source, ...)` upload an async iterator, sync iterator or `BinaryIO` in bounded multipart chunks with bounded concurrency, a total size limit (`max_multipart_bytes`) and automatic abort on failure (including failures during the first part flush, unblocking sync producers immediately). Low-level `acreate_multipart_upload`, `aupload_part`, `acomplete_multipart_upload`, `aabort_multipart_upload` and `alist_parts` (plus sync twins) are also available. `acomplete_multipart_upload` is not retried automatically because `CompleteMultipartUpload` consumes the `uploadId` on success and a blind retry after an ambiguous failure can return `NoSuchUpload`.
 - `alist_objects(...)` / `list_objects(...)` iterate objects matching `prefix` and `delimiter` across pages (`alist_objects_page` / `list_objects_page`).
 - `ahead_object(key)` / `head_object(key)` return `ObjectMetadata` (size, content type, ETag, `last_modified`, user metadata, `version_id`, `storage_class`, `sse`).
 - `acopy_object(source_key, dest_key, ...)` / `copy_object(...)` copy within or across buckets (`source_bucket`, `metadata_directive`).
@@ -7723,7 +7802,7 @@ answers `403` for a missing key when the credentials may not list the bucket, so
 
 ## Credentials
 
-When `access_key_id` and `secret_access_key` are omitted, `S3FileStorage` uses `DefaultCredentialChain` lazily (no I/O at import or construction): static, environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` and `*_FILE`), OIDC web identity (`AssumeRoleWithWebIdentity`), shared `~/.aws/credentials` and `~/.aws/config` profiles (`AWS_PROFILE`), container credentials (ECS relative/full URI) and EC2 IMDSv2, plus `AssumeRole` via STS. Network credentials are cached and refreshed before expiration under an async lock, and secrets are wrapped in `Secret`.
+When `access_key_id` and `secret_access_key` are omitted, `S3FileStorage` uses `DefaultCredentialChain` lazily (no I/O at import or construction): static, environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` and `*_FILE`), OIDC web identity (`AssumeRoleWithWebIdentity`), shared `~/.aws/credentials` and `~/.aws/config` profiles (`AWS_PROFILE`), container credentials (ECS relative/full URI) and EC2 IMDSv2, plus `AssumeRole` via STS. Unconfigured providers are skipped, but a failure from an explicitly configured provider (such as an OIDC STS timeout, ECS endpoint error, explicit `profile`/`AWS_PROFILE`, or configured `role_arn`) propagates instead of falling back to a later provider such as IMDSv2. Self-referential or cyclic `source_profile` chains are rejected with `StorageAccessDenied`. Network credentials are cached and refreshed before expiration under an async lock, and secrets are wrapped in `Secret`.
 
 ## Limits
 
@@ -7793,7 +7872,7 @@ access = CrudAccess(
 )
 ```
 
-Here list and retrieve are public, create and update need `billing_staff`, delete needs `billing_admin`. Unknown action names raise `TypeError`. Generated writes always need a policy: a write left without one raises `RegistrationError` (when a `@crud` class is declared, or when a `crud(...)` value is included) unless you pass `public_writes=True` on purpose. The `access=` of `crud(...)` covers generated actions only; on a protected `@crud` class (any resource where at least one generated action has an `Access` policy), every handwritten action must declare `access=...` explicitly (or `access=None` to make it public on purpose), and omitting `access=` raises `RegistrationError` when the class is declared.
+Here list and retrieve are public, create and update need `billing_staff`, delete needs `billing_admin`. Unknown action names raise `TypeError`. Generated writes always need a policy: a write left without one raises `RegistrationError` (when a `@crud` class is declared, or when a `crud(...)` value is included) unless you pass `public_writes=True` on purpose. On a `@crud` class that declares a class `access=` default (`class Invoices(API, access=billing_staff)`), generated actions with no policy of their own inherit that class default, while explicit policies, `Public(...)` and explicit `CrudAccess(action=None)` stay as declared. The `access=` of `crud(...)` itself covers generated actions only; on a protected `@crud` class (any resource where at least one generated action has an `Access` policy), every handwritten action must declare `access=...` explicitly (or inherit the class `access=`, or pass `access=None` to make it public on purpose), and omitting `access=` raises `RegistrationError` when the class is declared.
 
 Rules see a generated action under the module that declares the `crud(...)` value: the value in `notes/apps/billing/routes.py` produces `notes.apps.billing.routes.InvoiceCrud.list`, `.retrieve`, `.create`, `.update` and `.delete`, and the class form uses its class (`notes.apps.billing.api.Invoices.list`). So the scaffold's `match="notes.*"` rules check them, and a public list goes in `except_` like any other action:
 
@@ -8476,7 +8555,7 @@ invoice_errors = CrudErrors(duplicate=duplicate, declares=(ReferenceTaken,))
 
 `CrudFailure` carries `kind`, `action`, `model`, `constraint` and the original `error`. Never put the constraint name in the answer. Branch on `kind` and `constraint` only: the text of `error` can differ between the native and the Python lane. `declares=` lists the classes a function may return, so the [OpenAPI document](https://hinoki.caspel.dev/dev/openapi.md), MCP and `ASGIClient(strict_errors=True)` know them; a class given directly is declared on the actions of its kind.
 
-* **Statuses are 4xx only**, and an answer never commits: a class with another status, with `commit=True`, that needs arguments to be built, or that answers `422` for a kind other than `validation` is refused with `RegistrationError` when `crud(...)` is called, as is a coroutine function, a value that is neither a class nor a function, a kind without a generated action it can happen on, and a `declares=` that holds a `422` class unless `validation` is a class (it would replace the documented validation answer, which a function can still leave in place). A function that raises, returns something that is not an `APIError`, or returns a non-4xx or committing answer falls back to the default answer and logs one warning (the model, the action, the kind and the exception type, never its message).
+* **Statuses are 4xx only**, and an answer never commits: a class with another status, with `commit=True`, that needs arguments to be built, or that answers `422` for a kind other than `validation` is refused with `RegistrationError` when `crud(...)` is called, as is a coroutine function, a value that is neither a class nor a function, a kind without a generated action it can happen on, and a `declares=` that holds a `422` class unless `validation` is a class (it would replace the documented validation answer, which a function can still leave in place). A function that raises (or ends with `sys.exit()`), returns something that is not an `APIError`, or returns a non-4xx or committing answer falls back to the default answer and logs one warning (the model, the action, the kind and the exception type, never its message).
 * **Validation keeps its problems.** A class mapped to `validation` is built with the problems as `details`, so the answer is `{"error": <code>, "message": <message>, "details": [{"path", "code", "message"}], "request_id": ...}`; the client's value is never echoed. The OpenAPI document of such an action lists the class instead of `422`; a function leaves `422` documented and adds `declares=`. A path id that is not an id on `retrieve` and `delete` is not a validation of those actions and stays `422`; `update` maps it with the body.
 * **Not mapped:** `InvalidBody` (`400 invalid_json`, `415`), the list's filter `422`, a `403` for access, scope or owner, a server fault such as a stored row the read schema refuses, handwritten actions of a `@crud` class, and another model's `NotFound` raised inside a hook. An error raised by an `Access` provider, rate limit or session check runs before the action and is never remapped.
 * **After rollback.** The mapping runs after the action's transaction has rolled back. A hook that writes a second row and then fails leaves nothing behind. A `store` hook that hits another table's unique key also answers `duplicate`: constraint names are not portable, so only a function on PostgreSQL can tell the tables apart.
@@ -8608,11 +8687,14 @@ class Invoices(OrgScoped): ...
 
 For a `@db.soft_delete()` model the list, retrieve and update already hide deleted
 rows and the generated `delete` marks them. `SoftDeleteMixin` shares the one remaining
-part, `POST /{item_id}/restore`: it reads `Model.only_deleted()` narrowed by the row
-scope (another owner's deleted row is a `404`, a live row is a `404`), calls
-`arestore()` in the route's transaction and answers the `read` schema through
-`to_schema`. Restoring needs the `update` access. Declare your own `restore` to
-replace it; a model that is not a soft-delete model is a `RegistrationError`.
+part, `POST /{item_id}/restore`: it reads the deleted rows of `get_queryset`,
+narrowed by the row scope and the `owner=` column (a row outside them is a `404`,
+and so is a live row), calls `arestore()` in the route's transaction and answers the
+`read` schema through `to_schema`. Restoring needs the `update` access, also on a
+resource with no update action (`CrudAccess(update=...)`); without it the class is a
+`RegistrationError` unless it passes `public_writes=True` or states
+`CrudAccess(update=Public("reason"))`. Declare your own `restore`
+to replace it; a model that is not a soft-delete model is a `RegistrationError`.
 
 <!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
 ```python
@@ -8997,6 +9079,8 @@ def card_declined(error: CardDeclined) -> errors.APIError:
 * An exception type can be registered once (a second registration raises `ValueError`), and only before the app serves (afterwards `RegistrationError`). The decorator returns the function unchanged. A class or a value that is not a function is refused with `TypeError`.
 * `app.errors.handle(Kind)` is the same call without the `app` checks.
 * The decorator needs the module-level `app` ([Register routes](https://hinoki.caspel.dev/dev/routes.md#the-application-module)); `app.error_handler(Kind)(handler)` registers a function defined elsewhere.
+
+Code that ends with something other than an `Exception` is an error like any other: `sys.exit()` (`argparse` calls it for a bad value), an `asyncio.CancelledError` your code raised itself, for example by awaiting a task it had cancelled, or a library's own `BaseException`. An `atomic=True` action is rolled back, the client receives `500 internal_error`, and the log names what was raised. To `app.error_handler(...)` and `ErrorEvent.exc` it is a `RuntimeError` whose `__cause__` is the original. A cancellation the server asked for (the request deadline, a shutdown) and `KeyboardInterrupt` keep their meaning. This covers the code that serves the request, with what it runs through [`run_sync`](https://hinoki.caspel.dev/dev/sync-async.md) and the blocking model methods; a `SystemExit` in an `asyncio` task you start yourself ends the worker process (under `WSGIAdapter` it is logged and the worker goes on).
 
 Built in, with nothing to write: `ObjectNotFound` is answered with `404 not_found`, and a database `UniqueViolation` with `409 unique_conflict` (`errors.UniqueConflict`) without exposing the constraint name. Register your own handler to replace either, or register `@app.error_handler(ForeignKeyViolation)` (imported from `hinoki.db`) to translate foreign-key constraint failures (such as `409`) instead of returning `500 internal_error`. To change these answers for one generated CRUD resource only, give `crud(...)` an [`errors=CrudErrors(...)`](https://hinoki.caspel.dev/dev/crud-errors.md#choose-the-error-answers); the resource's mapping wins over `app.error_handler(...)` on its own routes.
 
@@ -10395,6 +10479,11 @@ A parameter is **optional** when every read of it is guarded by an `{% if %}` or
 {% endfor %}
 ```
 
+The `empty` branch runs outside the loop body. In the example above,
+neither `order` nor `loop.index` is available in the “No orders” paragraph.
+Using either there fails compilation. Inside a nested loop’s `empty`
+branch, `loop.index` refers to the enclosing iteration.
+
 ## From Python: `ui.use`
 
 <!-- doctest: skip reason="signature sketch, not code" -->
@@ -11030,7 +11119,10 @@ async def echo(socket: http.WebSocket) -> None:
 
 Include it like any other action (`Hinoki(include=[echo])`, `routes.py`, `Mount`).
 The connection ends when the handler returns (close code `1000`), when the
-client closes, or when the handler raises (`1011`).
+client closes, or when the handler raises (`1011`; `sys.exit()` and a
+`CancelledError` of its own [count as errors](https://hinoki.caspel.dev/dev/errors.md#exceptions-you-cannot-change)).
+
+Both Kiso and ASGI accept close codes 1000–1003, 1007–1014 and 3000–4999. For example, `await socket.close(4001, "signed out")` sends an application code. A reserved code such as 1006 raises `ValueError`. Hinoki shortens the reason at a UTF-8 character boundary to fit 123 bytes.
 
 ## What runs where
 
@@ -11675,7 +11767,7 @@ All fields are in the `email` group. Durations are seconds, more than 0 and at m
 | `helo_name` | the local address as a literal (`[192.0.2.1]`) | Name sent in `EHLO`: a domain name, `localhost` or an address literal (`[192.0.2.1]`, `[IPv6:::1]`) |
 | `message_id_domain` | domain of `default_sender` (an internationalized domain in its punycode form), else `helo_name`, else `localhost` | Right-hand side of the `Message-ID`; same forms as `helo_name` |
 | `connect_timeout`, `command_timeout`, `data_timeout` | `10`, `30`, `120` | Per connect, per command and per message body |
-| `timeout` | `60` | The whole `send`, including the wait for a connection and the retries; at least `connect_timeout` |
+| `timeout` | `60` | The whole `send`, including rendering, the connection wait and retries. At least `connect_timeout` |
 | `max_connections` | `4` | Connections per worker |
 | `pool_wait` | `5` | How long a send waits for a free connection before a `busy` error |
 | `idle_timeout` | `60` | Idle connections older than this are closed |
@@ -11686,6 +11778,12 @@ All fields are in the `email` group. Durations are seconds, more than 0 and at m
 | `check_on_startup` | `false` | See above |
 
 A value out of range, a duration over one hour, an empty `username`, `username` without `password`, a `host` longer than 253 characters or with a control character, a `default_sender`, `helo_name` or `message_id_domain` that is not valid, or `security=none` to a remote host without `allow_insecure` is refused when the settings load, with the variable named and the value never shown. `tls_ca_file` is read when the worker starts, not when the settings load.
+
+When text, HTML, attachments and inline images together exceed 64 KiB, a
+blocking worker renders the message. For example, a 100 KiB inline logo
+alone puts the message over that threshold. The send deadline covers both
+queueing and rendering, including on the `memory` and `console` backends.
+A render already running at timeout can finish, but its result is discarded.
 
 ## Errors and retries
 
@@ -11778,7 +11876,9 @@ hinoki migrations plan mailqueue
 hinoki migrations apply mailqueue
 ```
 
-The shipped migration creates one `hinoki_email_outbox` table (plus an index). Times in it are Unix milliseconds. The `message_json` column is a [long text column](https://hinoki.caspel.dev/dev/models.md#long-text-columns): `text` on SQLite and PostgreSQL, `LONGTEXT` on MySQL and MariaDB, where `text` holds only 64 KiB. The package ships `0001-initial.sql` and `0001-initial.mysql.sql`, and `hinoki migrations apply` runs the MySQL file on MySQL and MariaDB (see [dialect-specific files](https://hinoki.caspel.dev/dev/migrations.md#dialect-specific-files)), so the commands above need no change on any of the four backends.
+The initial migration creates one `hinoki_email_outbox` table (plus an index). Times in it are Unix milliseconds. The `message_json` column is a [long text column](https://hinoki.caspel.dev/dev/models.md#long-text-columns): `text` on SQLite and PostgreSQL, `LONGTEXT` on MySQL and MariaDB, where `text` holds only 64 KiB. The package ships `0001-initial.sql` and `0001-initial.mysql.sql`, and `hinoki migrations apply` runs the MySQL file on MySQL and MariaDB (see [dialect-specific files](https://hinoki.caspel.dev/dev/migrations.md#dialect-specific-files)), so the commands above need no change on any of the four backends.
+
+On MySQL and MariaDB, `0002-key-collation` makes the unique key case-sensitive. Run `hinoki migrations apply mailqueue` for existing outboxes too. The same migration leaves PostgreSQL and SQLite tables unchanged.
 
 ## Enqueue in the transaction
 
@@ -11807,13 +11907,13 @@ async def invite(address: str) -> None:
 
 `aenqueue` (and `enqueue` in sync code) writes one row with the caller's database, in the active transaction: a commit keeps it and a rollback drops it, so there is no message for an invitation that was never saved. Outside a transaction the row is committed at once.
 
-Pass `EmailQueue(settings.email)` to take `default_sender` and `max_message_bytes` from the application's `EmailSettings`; without settings a message needs an explicit `sender`. The message is checked as far as Python can when it is enqueued, so one that can never be sent raises `EmailError` in the caller's request instead of going dead later. Problems only the SMTP server or the Rust renderer finds (an address the server refuses, say) surface at delivery and make the message `dead`.
+Pass `EmailQueue(settings.email)` to use the worker's default sender, message ID domain and limits. Without settings, supply a `sender` on each message. Before writing a row, `aenqueue` runs the mailer's address, header and body checks and renders the MIME message to check its final size. For example, `to=("invalid",)` raises `EmailError` without storing a message. The worker renders the message again at delivery. Only then can the SMTP server reject a recipient.
 
 A handler can also take the queue as a resource: install `EmailQueueModule(outbox)` (`modules=[EmailQueueModule(outbox)]`) to get the `EmailQueue` as a resource. The module only provides the queue; it starts no worker and creates no table.
 
 ### Idempotency key
 
-`idempotency_key` (at most 128 characters) makes an enqueue repeatable: when the table already holds that key, nothing is written and the existing entry is returned, whatever its state (`pending`, `sending`, `sent` or `dead`). The key is unique in the table, so two concurrent enqueues of one key leave one row. Keys live as long as their rows: `apurge` removes old `sent` rows (or `dead` ones with `statuses=`) and frees their keys. A key prevents a duplicate *enqueue*; it does not make delivery exactly-once.
+`idempotency_key` (at most 128 characters) makes an enqueue repeatable: when the table already holds that key, nothing is written and the existing entry is returned, whatever its state (`pending`, `sending`, `sent` or `dead`). Keys such as `invite:aB` and `invite:ab` are distinct. The key is unique in the table, so two concurrent enqueues of one key leave one row. Keys live as long as their rows: `apurge` removes old `sent` rows (or `dead` ones with `statuses=`) and frees their keys. A key prevents a duplicate *enqueue*; it does not make delivery exactly-once.
 
 ### Bounds
 
@@ -11843,6 +11943,8 @@ hinoki mail worker --concurrency 4 --send-timeout 90 --shutdown-timeout 30
 ### Claims and leases
 
 A worker claims one ready message at a time: on PostgreSQL, MySQL and MariaDB the candidate row is selected with `FOR UPDATE SKIP LOCKED`, and on every dialect the claiming `UPDATE` only succeeds while the row is still `pending`, so two workers never hold the same message. The claim sets `status = 'sending'`, counts the attempt and takes a lease of `lease_seconds`. The worker's `ack` and `fail` only apply while it still holds the lease; a worker that lost its lease cannot overwrite the new owner's result (`lost_lease` in its stats).
+
+If a claim fails with a database error, the loop logs the failure and waits for `poll_interval` before polling again. A failed lease scan retries at the next scan interval. The one-shot `run_once()` reports claim errors to its caller.
 
 A worker polls for leases that ran out (its own and others') every ten seconds. Such a message was being sent by a worker that died or hung, so the outcome is unknown: it goes back to `pending` with `possibly_sent` set, or to `dead` when it has no attempts left or `possibly_sent="hold"`.
 
@@ -11904,7 +12006,7 @@ hinoki mail queue dead [TARGET] [--limit 100]
 hinoki mail queue requeue MAIL_ID [TARGET]
 ```
 
-`requeue` exits `1` when no dead message has that id. `EmailQueueWorker.stats()` returns `sent`, `retried`, `dead`, `lost_lease`, `reclaimed` and `in_flight` for one worker process. The queue exports no Prometheus metrics.
+If the application raises `SystemExit(2)` during startup, both `hinoki mail worker` and `hinoki mail queue stats` exit with status `2`. `requeue` exits `1` when no dead message has that id. `EmailQueueWorker.stats()` returns `sent`, `retried`, `dead`, `lost_lease`, `reclaimed` and `in_flight` for one worker process. The queue exports no Prometheus metrics.
 
 Purge old `sent` and `dead` rows yourself (`apurge`, from a [management command](https://hinoki.caspel.dev/dev/cli.md#manage) or a scheduled job): the table is not trimmed automatically.
 
@@ -14333,7 +14435,7 @@ application, and `hinoki check`, fetch nothing; a refused setting fails at impor
 | Setting | Default (range) | Meaning |
 | --- | --- | --- |
 | `ttl` | 300 s (30 to 86400) | How long fetched keys are used before they are fetched again |
-| `min_refresh` | 30 s (1 to 3600, at most `ttl`) | The shortest time between two fetches, whatever tokens arrive |
+| `min_refresh` | 30 s (1 to 3600, at most `ttl`) | The shortest time between two fetches, whatever tokens arrive; see below for a fetch abandoned before it answers |
 | `stale_for` | 3600 s (0 to 86400) | How long past `ttl` the keys are still used while fetching fails |
 | `max_keys` | 64 (1 to 256) | A document with more entries is refused |
 | `max_bytes` | 65536 (1024 to 1048576) | A larger response is refused |
@@ -14343,8 +14445,10 @@ A fetch is one `GET` without retries or redirects. It runs when a request needs
 it: on first use, after `ttl`, or for a `kid` the cached keys do not hold.
 Requests that arrive meanwhile on the same event loop wait for that single fetch.
 Cancelling one of them (its deadline, or shutdown) leaves the fetch to the others;
-cancelling the last one cancels it, and the next fetch still waits for
-`min_refresh`. Each worker process has its own cache. Keys removed by the identity provider stay accepted until the next
+cancelling the last one cancels it. The next fetch still waits for `min_refresh`
+when the abandoned one was for an unknown `kid`, which anyone can send; without
+fresh keys it starts at once, so a caller that gives up cannot keep the source
+from loading them. Each worker process has its own cache. Keys removed by the identity provider stay accepted until the next
 successful fetch, so up to `ttl`, and up to `ttl + stale_for` if it cannot be
 reached: lower both to revoke faster.
 
@@ -14433,8 +14537,7 @@ recently used leaves first) and all of them together fetch at most
 budget behaves as one waiting for `min_refresh`. Refetches caused by a token
 that names an unknown `kid` (input anyone can send) draw on a smaller budget of
 their own, a quarter of `fetches_per_minute`, so they cannot keep a cold or
-expired source from loading its keys. A fetch abandoned before it answers does
-not use up `min_refresh`. The other settings are those of
+expired source from loading its keys. The other settings are those of
 `JWKSSource`. `KeySet(keys, issuer=..., audience=...)` and
 `KeySet.from_jwks(document, algorithms=[...])` give fixed keys without a fetch.
 
@@ -14871,7 +14974,10 @@ The cookie defaults to `HttpOnly`, `SameSite=Lax`, `Secure`, and `Path=/`.
 timeout defaults to 14 days and the idle timeout to one day. A successful
 request refreshes the idle expiry after the 60-second touch interval. Missing,
 malformed and expired cookies start as an anonymous session; they do not emit a
-cookie unless the handler changes the session.
+cookie unless the handler changes the session. A request that only read the
+session extends its expiry and leaves the stored data alone, so it cannot undo a
+change another request saved meanwhile. Two requests that both change the session
+still save it whole: the last one wins.
 
 ## CSRF
 
@@ -14880,7 +14986,7 @@ session or `SessionAuth` require a valid `X-CSRF-Token` when the request carries
 an existing session cookie. The token is an HMAC-SHA256 value bound to that
 session; `session.csrf_token()` returns it for a frontend to place in the
 header. When `Origin` is present it must match the request origin, and an
-explicit `Sec-Fetch-Site: cross-site` or `none` is rejected. `GET`, `HEAD` and
+explicit `Sec-Fetch-Site: cross-site` or `same-site` is rejected. `GET`, `HEAD` and
 `OPTIONS` are safe methods.
 
 For example, a page or JSON bootstrap action can return `session.csrf_token()`;
@@ -14917,9 +15023,11 @@ retired key is removed.
 | `DatabaseSessionStore()` | Shared by workers through the application's `Database` | No configured row cap; call `purge_expired()` from a scheduled maintenance task |
 
 `DatabaseSessionStore` depends on `DatabaseModule` when it is not given a
-database directly. It expects the `hinoki_sessions` table. Apply the SQL at
-`migrations_path() / "0001-initial.sql"` through an explicit project migration
-and review/apply that migration before starting the application. Importing the
+database directly. It expects the `hinoki_sessions` table. Review and apply the numbered files from
+`hinoki.sessions.migrations_path()` in order through your project's migrations.
+On MySQL and MariaDB use `0002-subject-collation.mysql.sql` for the second
+migration, including for existing stores. Subject matching is case-sensitive,
+so `await store.delete_by_subject("aB")` leaves sessions for `"ab"` active. Importing the
 module and starting the worker do not create or alter tables.
 `purge_expired()` deletes rows past their absolute expiry, including revoked
 token tombstones; revoked rows remain until that expiry.
@@ -14931,6 +15039,31 @@ revocation with `delete_by_subject`; they do not implement user ownership or
 authorization by themselves. The application still owns account checks and
 permission policy. Database cleanup is explicit; Hinoki does not start a
 background purge task.
+
+`delete_by_subject` revokes the sessions stored at that moment. A handler that
+calls it together with `session.rotate()`, in either order, keeps its own session
+under the new token and ends the others:
+
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
+```python
+@http.post("/sign-out-others", access=Access(auth=session_auth))
+async def sign_out_others(
+    caller: Caller[User], session: Session, store: SessionStore
+) -> dict[str, str]:
+    await session.rotate()
+    await store.delete_by_subject(caller.id)
+    return {"status": "signed_out"}
+```
+
+For the same reason, another request that is rotating its token at that instant
+can keep its session too. When every older session must end, also keep a version
+number on the account: copy it into the session at sign-in, increase it when you
+revoke, and refuse a session with an older number in the `SessionAuth` resolver.
+
+A custom `SessionStore` implements `load`, `save`, `delete`, `delete_by_subject`
+and `purge_expired`. `touch`, which extends a session that was only read, loads
+and saves the record by default; override it with one atomic update of the two
+times when several workers share the store.
 
 `SessionTooLarge` is a 413 response. A malformed store row or database failure
 is reported as `SessionUnavailable` (503) without exposing the token, SQL or
@@ -15360,7 +15493,7 @@ trust_forwarded_host = true
 
 The setting needs `trusted_proxies` (an empty list is refused when settings load). With `allowed_hosts` left at `*`, any host a trusted proxy forwards is accepted and Hinoki logs a warning when the application starts: list the hosts. For a request from a trusted peer, the effective host is the single `X-Forwarded-Host` value, trimmed, when it is one host name or bracketed IPv6 address with an optional port; case, a port and a trailing dot are as acceptable as in `Host`. Several `X-Forwarded-Host` headers, a comma list, an empty value or anything that is not a host fall back to `Host` (requests Python handles log it as a warning; answers Kiso gives natively do not). A request from any other peer keeps its `Host`: the header is ignored, never an error.
 
-`WSGIAdapter` refuses to start with the setting: a WSGI environ files `X_Forwarded_Host` and `X-Forwarded-Host` under one key, so a client header could replace the proxy's value. Serve with ASGI or Kiso.
+`WSGIAdapter` refuses to start with the setting, and with `trusted_proxies` at all, under the default `x-forwarded` family: a WSGI environ files `X_Forwarded_*` and `X-Forwarded-*` under one key, so a client header could replace the proxy's value. Set `server.forwarded_headers = "forwarded"`, or serve with ASGI or Kiso.
 
 One effective host feeds everything that reads the host, on Kiso and on Granian's ASGI interface alike: the `allowed_hosts` check (an effective host that is not listed answers `400 disallowed_host`), `Request.host` and `request.headers["host"]`, the `redirect_https` `Location`, the same-origin test of session and cookie-authenticated unsafe requests, the admin's CSRF check, the WebSocket `Origin` rule and the application MCP's in-process calls. A request without a `Host` header (HTTP/1.0; Kiso refuses it on HTTP/1.1) takes the forwarded host. The proxy must overwrite `X-Forwarded-Host` with its own value, as it does for `X-Forwarded-For`, and list only that proxy in `trusted_proxies`.
 
@@ -15392,7 +15525,7 @@ The syntax is strict, as RFC 7239 defines it, and read from the raw header lines
 
 From a trusted peer, a `Forwarded` header that is not acceptable is answered `400 bad_forwarded`, on Kiso and on ASGI (a WebSocket handshake is refused), including when `trust_forwarded_host` is off. It is never attributed to the proxy, so a malformed header cannot turn into the proxy's address in allow-lists or in an address-keyed rate limit. A request from any other peer keeps its socket values: its `Forwarded` header is ignored, never an error. Note that a client's own malformed `Forwarded` that a proxy passes through ahead of its own element is refused too; the proxy should overwrite the header, or only append to a valid one.
 
-The port of a forwarded host takes no part in `allowed_hosts`, and the `redirect_https` `Location` keeps it except `:80`: `host="app.example.com:8443"` redirects to `https://app.example.com:8443/...`. `WSGIAdapter` accepts `trust_forwarded_host` under this family (the name `HTTP_FORWARDED` has no hyphen to confuse); a WSGI server hands the adapter repeated `Forwarded` headers already joined into one value. Granian joins them with a comma, the list form (checked with two raw `Forwarded` lines); another WSGI server has not been checked, and the adapter cannot tell a quoted string that spanned two lines from one that did not.
+The port of a forwarded host takes no part in `allowed_hosts`, and the `redirect_https` `Location` keeps it except `:80`: `host="app.example.com:8443"` redirects to `https://app.example.com:8443/...`. `WSGIAdapter` refuses `trusted_proxies` (and `trust_forwarded_host`) under `forwarded_headers = "x-forwarded"` because WSGI maps both `X_Forwarded_*` and `X-Forwarded-*` to the same `HTTP_X_FORWARDED_*` key; set `server.forwarded_headers = "forwarded"` (the name `HTTP_FORWARDED` has no hyphen to confuse) or serve with ASGI or Kiso. A WSGI server hands the adapter repeated `Forwarded` headers already joined into one value. Granian joins them with a comma, the list form (checked with two raw `Forwarded` lines); another WSGI server has not been checked, and the adapter cannot tell a quoted string that spanned two lines from one that did not.
 
 On a listener bound to `::`, an IPv4 peer can appear as `::ffff:a.b.c.d`, which a plain IPv4 entry does not match (the proxy is then untrusted); see [behind a reverse proxy](https://hinoki.caspel.dev/dev/kiso.md#behind-a-reverse-proxy).
 
@@ -15466,6 +15599,8 @@ hinoki check
 ```
 
 ## The sixteen rules
+
+Access checks include WebSocket handshakes. A route can protect every accepted subprotocol individually or declare a route policy. The permissions rule checks both levels. For example, `@http.websocket("/news", access=Public("announcements"))` appears in the public action report as `WEBSOCKET /news`. The string limit and exposure rules check the declared `message=` and `reply=` schemas respectively. HTTP return, transaction, pagination, error and header rules apply only to HTTP actions.
 
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
@@ -16186,13 +16321,35 @@ async with db.atomic():
 ## Database table and `SKIP LOCKED`
 
 Register `hinoki.jobs_store.models` and `hinoki.jobs_store.migrations` as an
-explicit app and apply its migration; importing `hinoki.jobs` never mutates a
-database.
+explicit app and apply its migrations; importing `hinoki.jobs` never mutates a
+database. Migration `0002-idempotency-unique-and-longtext` enforces atomic
+idempotency with a unique index on `(job_name, idempotency_key)` (clearing
+idempotency keys on existing `dead` and duplicate rows during upgrade) and uses
+`LONGTEXT` for `payload_json` on MySQL and MariaDB so payloads over 64 KiB are
+stored without truncation.
 
 `DatabaseJobBackend` claims pending jobs with `FOR UPDATE SKIP LOCKED` on
 PostgreSQL, MySQL and MariaDB (and a transactional claim on SQLite), supports
 delayed `available_at` scheduling, exponential backoff retries, stale-lease
-reclamation and a `"dead"` dead-letter state after `max_attempts`.
+reclamation and a `"dead"` dead-letter state after `max_attempts`:
+
+- **Atomic idempotency**: `enqueue` deduplicates atomically per
+  `(job_name, idempotency_key)` without aborting an enclosing transaction.
+  Moving a job to `"dead"` (via `fail` or `reclaim_stale`) clears its
+  `idempotency_key` so a replacement job may be enqueued with the same key.
+- **Lease renewal and fencing**: while a job runs, `JobWorker` periodically
+  renews its lease via `renew` so long-running jobs are not reclaimed by other
+  workers. `ack`, `fail` and `renew` are fenced on
+  `(job_id, worker_id, status='running', attempt)`, preventing a stale attempt
+  from overwriting a newer one.
+- **Stale lease reclamation**: `reclaim_stale` returns expired jobs to
+  `"pending"` while `attempt < max_attempts`, and transitions exhausted jobs
+  (`attempt >= max_attempts`) directly to `"dead"` so crashing jobs do not retry
+  indefinitely.
+- **Sync job timeouts**: because Python threads cannot be killed mid-execution,
+  a timed-out sync job (`def run(...)`) fails with `TimeoutError`, but keeps its
+  row `"running"` (with its lease renewed) and retains its concurrency slot
+  until the thread returns, so retries never overlap a still-running attempt.
 
 ## Testing with an in-memory queue
 
@@ -16219,7 +16376,9 @@ hinoki worker --queues default,mail --concurrency 8
 ```
 
 The worker restores the W3C `traceparent` captured at enqueue time, enforces
-each job's `timeout`, and drains in-flight jobs gracefully on `SIGTERM`/`SIGINT`.
+each job's `timeout`, survives transient database/backend errors on reclaim or
+claim with bounded backoff, and always drains in-flight jobs gracefully on
+`SIGTERM`/`SIGINT`. An explicit application exit such as `SystemExit(2)` during startup gives `hinoki worker` the same exit status.
 
 # Cache values
 
@@ -16490,6 +16649,22 @@ async def remember_reader(cache: Cache, reader: str) -> bytes:
 ```
 
 It returns the stored value and sets the new `ttl`. After `attempts` tries (default 5, from 1 to 100) it raises `CacheConflict` (409) and leaves the other writer's value. `update` can run more than once, so it should only compute: no writes, no messages. An exception it raises reaches the caller and nothing is stored. No connection or lock is held while it runs. It works on `MemoryCache`, `DatabaseCache` and `RedisCache`.
+
+## Write only if a key is missing or present
+
+`aset_bytes_when(key, value, ttl=..., nx=True)` (blocking: `set_bytes_when`) stores the value only if the key is missing or expired, and `xx=True` only if it is present. It returns whether it stored it. The check and the write are one atomic step, so of many callers racing for a key with `nx=True` exactly one gets `True`, across workers with `DatabaseCache` and `RedisCache`:
+
+```python
+from hinoki.cache import Cache
+
+
+async def first_delivery(cache: Cache, event_id: str) -> bool:
+    return await cache.aset_bytes_when(f"seen:{event_id}", b"1", ttl=3600, nx=True)
+```
+
+`DatabaseCache` uses the number of changed rows to tell whether a conditional
+write succeeded. Hinoki disables `client_found_rows` on MySQL and MariaDB even
+if the URL requests it, so a refused `nx=True` write returns `False`.
 
 ## Publish a message to Redis subscribers
 
@@ -16807,7 +16982,7 @@ or `idle_timeout`: connections open on first use and stay until shutdown. The
 | Down at startup, `startup_check="none"` | The worker starts; each request that needs the session gets 503 | `on_error="closed"` (default): 503. `"open"`: the request is admitted and counted as failed open |
 | Down on first use, or lost during an operation | 503 (`SessionUnavailable`), never an anonymous session | As above |
 | A command times out | 503. The write may or may not have been applied: each script is atomic, never half applied | As above |
-| Redis answers again | Requests work again, with no restart | Counting resumes |
+| Redis answers again | Requests work again, with no restart; idle connections already closed by Redis are dropped before checkout, and a transport failure evicts stale idle connections from the same pool generation without blindly retrying the failed command | Counting resumes |
 | Redis restarted without its data | Sessions are gone (users sign in again); revocation tombstones are gone too | Buckets are forgotten: a fresh burst is admitted |
 
 A session store never fails open, because an unreadable session cannot be told
@@ -17080,12 +17255,15 @@ A redirect whose `Location` cannot be used raises `ClientProtocolError`.
 ## URLs
 
 A request URL is absolute, or is resolved against `base_url`. A path starting
-with `/` replaces the whole path of `base_url`; any other relative path replaces
-its last segment. To keep a prefix, end `base_url` with `/` and use relative
-paths: with `base_url="https://billing.example.com/v2/"`, `aget("invoices")`
-requests `/v2/invoices` and `aget("/health")` requests `/health`. URLs carrying
-userinfo are refused, in `base_url` when the client is built. Fake clients
-resolve URLs and validate headers exactly as real ones do.
+with `/` replaces the whole path of `base_url`; a query-only reference starting
+with `?` keeps the full path of `base_url` (including its last segment) and
+replaces only the query string; any other relative path replaces its last
+segment. To keep a prefix, end `base_url` with `/` and use relative paths: with
+`base_url="https://billing.example.com/v2/"`, `aget("invoices")` requests
+`/v2/invoices`, `aget("?page=2")` requests `/v2/?page=2`, and `aget("/health")`
+requests `/health`. Followed redirects use the same resolution rules. URLs
+carrying userinfo are refused, in `base_url` when the client is built. Fake
+clients resolve URLs and validate headers exactly as real ones do.
 
 ## Host override and repeated response headers
 
@@ -17339,7 +17517,7 @@ The sync forms work on a worker thread served by Hinoki or inside [`app.blocking
 
 ### Nesting and savepoints
 
-A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from `atomic=True`, `async with`, or a decorated function. An exception inside the inner scope rolls back only that savepoint; the outer transaction continues and commits when it ends. A decorated function called from an `atomic=True` action therefore joins the request's transaction as a savepoint rather than committing on its own.
+A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from `atomic=True`, `async with`, or a decorated function. If the database keeps the transaction open, an inner exception rolls back to that savepoint and the outer block can continue. A decorated function called from an `atomic=True` action therefore joins the request's transaction as a savepoint rather than committing on its own.
 
 <!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 ```python
@@ -17356,7 +17534,18 @@ async def create_with_discount(data: InvoiceIn, coupon_id: UUID) -> Invoice:
     return invoice  # the invoice committed when the outer block ended
 ```
 
-A child task cannot share its parent's active transaction: opening a nested scope from another task raises `DatabaseError`.
+Only the owning task can open a nested scope. Avoid concurrent statements
+on the same transaction. If a cancelled inner block cannot roll back to its
+savepoint, the cancellation still propagates. Even if you catch the resulting
+`TimeoutError` inside the outer block, the outer transaction must roll back
+and an attempted commit raises `DatabaseError`.
+
+On MySQL and MariaDB, an InnoDB deadlock (1213) ends the whole transaction.
+Catching the inner error cannot restore a savepoint. Later statements and
+commit fail, so retry the entire outer operation if it is safe to repeat.
+A lock wait timeout (1205) leaves the transaction usable only if the server
+keeps it open. Avoid DDL in `atomic()`. An implicit commit can make earlier
+changes permanent before Hinoki detects that the transaction has ended.
 
 ### Decorated functions and routes
 
@@ -17433,7 +17622,7 @@ async def issue(data: InvoiceIn) -> Invoice:
     return invoice
 ```
 
-A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. Do not use `after_commit` for work whose failure the response must reflect. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](https://hinoki.caspel.dev/dev/email.md#send-after-a-commit).
+A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. `sys.exit()` in a callback, or an `asyncio.CancelledError` of its own (it awaited a task somebody cancelled), is a failure like any other. When the request itself is cancelled while a callback runs, by its deadline or at shutdown, the callbacks that are left do not run. Do not use `after_commit` for work whose failure the response must reflect. For an email, `current_database().after_commit(lambda: mail.asend(message))` sends only once the data is durable and never on rollback; see [send email](https://hinoki.caspel.dev/dev/email.md#send-after-a-commit).
 
 ### Observe callback failures with `on_error`
 
@@ -17827,8 +18016,8 @@ Source: https://hinoki.caspel.dev/dev/serving.md
 From the project directory:
 
 ```sh
-hinoki dev
-hinoki serve
+uv run hinoki dev
+uv run hinoki serve
 ```
 
 `hinoki dev` reloads on every change while you work; `hinoki serve` runs without
@@ -17843,7 +18032,7 @@ the documentation page under the `listening on` line, for example
 terminal that takes colour (plain text in a pipe, in CI or with `NO_COLOR` set);
 nothing is printed when `docs_url` is unset.
 `hinoki serve` prints it too when it runs a supervisor (more than one worker),
-but not with a single worker, which runs in the command's own process.
+which it always does unless there is one worker and `server.sighup = "stop"`.
 
 Each worker imports the target, then opens what the application owns (database
 pool, modules) in its lifespan and closes it on shutdown. Importing your code
@@ -17983,7 +18172,7 @@ granian --interface asgi notes.main:app
 
 ## Metrics and tracing
 
-Kiso exports Prometheus metrics (off by default; see [export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md)). Hinoki ships no tracing integration and no health route besides the optional [startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe). On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:
+Kiso exports Prometheus metrics (off by default; see [export Prometheus metrics](https://hinoki.caspel.dev/dev/metrics.md)). For request traces, register `TracingModule` ([tracing](https://hinoki.caspel.dev/dev/tracing.md)). Hinoki adds no health route besides the optional [startup probe](https://hinoki.caspel.dev/dev/serving.md#optional-startup-probe). On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:
 
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
@@ -18070,7 +18259,7 @@ sockets, TLS, the access log, the limits and the end of the response.
 * **Request body.** Read in full before the call, up to `execution.max_body_bytes`: `413` above it, `408` if it stalls, `400` if malformed. Kiso therefore answers `413` for a body Granian's WSGI interface would pass on (Granian has no limit).
 * **Request path.** A path whose decoded form holds a NUL byte or a `.` or `..` segment (`%00`, `%2e%2e`, `%2f` included) answers `400` before the application is called.
 * **Request headers.** Each becomes `HTTP_*` in the environment, and repeats are joined by a comma; repeated `Cookie` headers (one per cookie, as HTTP/2 clients send them) are joined by `; `. A header whose name contains an underscore is dropped, because `X_Foo` and `X-Foo` would both become `HTTP_X_FOO`; a client could otherwise pose as a header your proxy sets, such as `Remote-User`. Use dashes in custom header names.
-* **Response.** Streamed: the head goes out with the first piece, a slow client slows the application down (a bounded buffer), and a client that leaves makes the next write fail and closes the iterable. An exception before the head answers `500` with an empty body and the traceback in the log; after it, the stream is reset instead of ending as complete. A header value with a line break or another control character is an error in `start_response`, so it answers `500` with the traceback too. A body shorter or longer than the `Content-Length` the application set closes the connection with an error line from Kiso. A `close()` of the iterable that raises after the whole body was sent is logged by the `hinoki.runtime` logger, and the response still ends normally.
+* **Response.** Streamed: the head goes out with the first piece, a slow client slows the application down (a bounded buffer), and a client that leaves makes the next write fail and closes the iterable. An exception before the head answers `500` with an empty body and the traceback in the log; after it, the stream is reset instead of ending as complete. `sys.exit()` in the application counts as such an exception and does not stop the worker. A header value with a line break or another control character is an error in `start_response`, so it answers `500` with the traceback too. A body shorter or longer than the `Content-Length` the application set closes the connection with an error line from Kiso. A `close()` of the iterable that raises after the whole body was sent is logged by the `hinoki.runtime` logger, and the response still ends normally.
 * **Timeout.** `execution.request_timeout` bounds the time until the response starts (`504`) and, once it has started, the silence between two pieces of the body: an application that stays quiet longer has its stream reset and its iterable closed. A slow client does not count, only a slow application. A running sync call cannot be stopped; it keeps its thread until it returns.
 * **Applies:** TLS and HTTP/2, `access_log` and `access_log_format`, `server_timing`, `max_connections`, header and body timeouts, `--workers` and graceful shutdown (`lifecycle.shutdown_timeout`).
 * **Does not apply:** the native lane (`native_dispatch` is refused), host, CORS and redirect policies of the server (a wrapped Hinoki application still applies its own), and `trusted_proxies` (refused: the client address is the TCP peer).
@@ -18097,6 +18286,7 @@ Before the first deployment:
 
 - Run `uv run hinoki check` and `uv run pytest`; both must pass.
 - Set `debug` off and narrow [`allowed_hosts`](https://hinoki.caspel.dev/dev/web-security.md#allowed_hosts) to your host names.
+- Decide whether the API documentation stays public. A generated project turns the page off with an empty `<PREFIX>_DOCS__DOCS_URL`; to stop serving the OpenAPI document too, leave `<PREFIX>_DOCS__OPENAPI_URL` empty as well.
 - Serve over HTTPS, with the TLS files or a proxy listed in `trusted_proxies`.
 - Give secrets (`Secret` settings, `cursor_secret`) through the environment, never the repository.
 - Apply migrations once per deployment, from one process, not from every worker's startup.
@@ -18109,7 +18299,7 @@ Before the first deployment:
 - `hinoki dev` reloads with `watchfiles`, also part of the `granian` extra, on either server; without it `dev` exits with that message and `serve` still works.
 - `--workers` outside the supported range is refused on Kiso; `0` means "use `server.workers`".
 - `--interface wsgi` with `server.native_dispatch` or `server.trusted_proxies` set on Kiso exits with status `2` and names the setting.
-- `WSGIAdapter` raises `WSGIStartupError` when `server.trust_forwarded_host` is set with the default `x-forwarded` family, on every WSGI server; with `server.forwarded_headers = "forwarded"` it starts (see [forwarded host](https://hinoki.caspel.dev/dev/web-security.md#forwarded-host) and [the `Forwarded` header](https://hinoki.caspel.dev/dev/web-security.md#the-forwarded-header)).
+- `WSGIAdapter` raises `WSGIStartupError` when `server.trusted_proxies` or `server.trust_forwarded_host` is set with the default `x-forwarded` family, on every WSGI server; with `server.forwarded_headers = "forwarded"` it starts (see [forwarded host](https://hinoki.caspel.dev/dev/web-security.md#forwarded-host) and [the `Forwarded` header](https://hinoki.caspel.dev/dev/web-security.md#the-forwarded-header)).
 - `--interface wsgi` with a `Hinoki` application or a non-callable exits with an error that points to `WSGIAdapter`. A factory exits with status `2`: `error: wsgi:create_app is a factory; for --interface wsgi name a WSGI callable, such as WSGIAdapter(app) from hinoki.wsgi`. Build the application at import time instead, as in `wsgi_app = WSGIAdapter(create_app())`.
 - A Kiso-only setting under `--server granian` exits with status `2` and names the setting.
 
@@ -18173,7 +18363,7 @@ A public [`http.Static`](https://hinoki.caspel.dev/dev/static-files.md) mount is
 
 The lifespan, handwritten handlers and their database calls still use Python. The OpenAPI document and the documentation pages and assets are built once at startup by the same Python code and answered by the Rust classifier for `GET` and `HEAD` (other methods continue to route lookup), with the same status, headers, request ID, CORS and security headers; they cross into Python only when a request target is not plain ASCII. Host allow-list checks, CORS preflight answers and HTTPS redirects run in the Rust classifier before docs and route lookup, with the same response order and headers as the Python pipeline. For matched routes that continue through the Python pipeline, Kiso also percent-decodes the captured path values and passes them to Python; an invalid UTF-8 escape is carried as an error marker and reported at the same point where the pipeline previously decoded it. Python still applies `str`, `int`, UUID, bool and custom converters, and owns authentication, hooks, body/query binding, handlers, error translation and response assembly.
 
-For an eligible public `GET`, `DELETE`, `POST`, `PUT`, `PATCH` or `QUERY` function, Kiso skips Python route matching and request binding. It accepts parameters from the path and query string annotated `str`, `int`, `float`, `bool` or `UUID` with the built-in converter, and query parameters whose default is `None` or has exactly that type (`q: str | None = None` included). A route with a [`Field(...)` on a query parameter](https://hinoki.caspel.dev/dev/endpoints.md#optional-and-constrained-query-parameters), even a documentation-only one, uses the Python pipeline. Rust decodes provided values, converts them with the same rules as the Python converters (an invalid value gives the same `422`), validates the full query, negotiates `Accept`, and prepares the handler arguments. An absent optional query uses its declared default, including when a wrapper observes the keyword arguments; an empty value is still an explicitly supplied empty string. Missing required or repeated query parameters use the same validation response as the Python pipeline. Error translation and `Response` creation remain in Python; JSON encoding uses Hinoki's Rust encoder, and Rust finalizes the response headers and suppresses the body for `HEAD`. Those final headers include the CORS headers for the request's `Origin`, on successful and error answers alike, exactly as the Python pipeline adds them; an answer that sets its own `Access-Control-Allow-Origin` keeps its CORS headers. An async handler runs in its ordinary asyncio task, unless it qualifies for [the native handler lane](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane); a sync handler uses the bounded executor. If a sync handler returns an awaitable, Hinoki awaits it on the same request task after the executor call completes. An integer longer than 18 digits is left to the Python pipeline, which applies Python's own integer limits. A body method is eligible with exactly one `Schema` body parameter and only built-in parsers (`JSONParser`, `FormParser`, `TextParser`, `BytesParser`, exact types without overrides; a custom parser or a `JSONParser.prepare` override uses the Python pipeline). The route's parser is chosen from the `Content-Type` after the body is read, so an unlisted type is the same `415`. Its body is read from the native connection only when the handler's turn comes, after content negotiation, with the same limits, and is then decoded and validated by the Rust decoder and validator. The failures keep the order and the answers of the Python pipeline: a declared length above the limit or a body read failure first, then a malformed query string, then the content type (`415`) and malformed JSON (`400`), then one `422` listing every path, query and body problem in declaration order. A refusal before the body is read closes the connection, as on the Python pipeline. The automatic path does not accept several body parameters, file or `Request` parameters, custom parsers, multipart uploads, defaults on path parameters, custom response headers or custom renderers. The built-in `JSONRenderer`, `HTMLRenderer`, `TextRenderer` and `XMLRenderer`, alone or several on one route, are eligible: Rust negotiates `Accept` (including `406`) and Python renders with the chosen one, exactly as on the Python pipeline. A subclass of a built-in renderer or one with extra attributes is custom. A route with an `access` policy stays eligible, with at most one `Caller` principal parameter: Python authenticates the request before anything else, so the order of the answers (`400`, `invalid_query`, `401`/`403`) matches the Python pipeline, and the body is still read only after authentication succeeds. When that access policy uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication-jwt.md#claims-only-tokens-on-the-native-lane), Rust also answers the refusals itself (`401` with the challenge, or `403`) without crossing into Python, and hands the admitted caller to the handler. A route with a `rate_limit` policy is eligible too: Python asks the policy, with the same client address as the Python pipeline (the forwarded client when the TCP peer is a trusted proxy, otherwise the peer) and the authenticated caller, right after authentication and before negotiation, the body and validation, so a refused client gets the same `429` or `503` without the server reading its body. A route with `atomic=True` stays eligible: the handler runs inside the same transaction as on the Python pipeline, the commit follows the encoding of the answer, and any error or timeout rolls back before it is translated. Host restrictions, CORS and HTTPS redirects are checked natively and do not make an otherwise eligible route fall back. Every other route uses the full Python request pipeline for binding, validation, error translation and response assembly. The request body is read natively only when that pipeline asks for it, after authentication, so an unauthenticated client cannot make the server buffer a body. Handlers themselves remain Python code; this is not an application written in Rust, and no performance figure is claimed here. A `Query[Schema]` parameter of a `GET` or `DELETE` is eligible too (Python converts and validates the query string, reporting errors in the pipeline order; it does not combine with a body). A `Form[Schema]` or `XML[Schema]` body is eligible too: the text is converted and validated as described in [Form bodies](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies) and [XML bodies](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies).
+For an eligible public `GET`, `DELETE`, `POST`, `PUT`, `PATCH` or `QUERY` function, Kiso skips Python route matching and request binding. It accepts parameters from the path and query string annotated `str`, `int`, `float`, `bool` or `UUID` with the built-in converter, and query parameters whose default is `None` or has exactly that type (`q: str | None = None` included). A route with a [`Field(...)` on a query parameter](https://hinoki.caspel.dev/dev/endpoints.md#optional-and-constrained-query-parameters), even a documentation-only one, uses the Python pipeline. Rust decodes provided values, converts them with the same rules as the Python converters (an invalid value gives the same `422`), validates the full query, negotiates `Accept`, and prepares the handler arguments. An absent optional query uses its declared default, including when a wrapper observes the keyword arguments; an empty value is still an explicitly supplied empty string. Missing required or repeated query parameters use the same validation response as the Python pipeline. Error translation and `Response` creation remain in Python; JSON encoding uses Hinoki's Rust encoder, and Rust finalizes the response headers and suppresses the body for `HEAD`. Those final headers include the CORS headers for the request's `Origin`, on successful and error answers alike, exactly as the Python pipeline adds them; an answer that sets its own `Access-Control-Allow-Origin` keeps its CORS headers. An async handler runs in its ordinary asyncio task, unless it qualifies for [the native handler lane](https://hinoki.caspel.dev/dev/kiso.md#the-native-handler-lane); a sync handler uses the bounded executor. If a sync handler returns an awaitable, Hinoki awaits it on the same request task after the executor call completes. An integer longer than 18 digits is left to the Python pipeline, which applies Python's own integer limits. A body method is eligible with exactly one `Schema` body parameter and only built-in parsers (`JSONParser`, `FormParser`, `TextParser`, `BytesParser`, exact types without overrides; a custom parser or a `JSONParser.prepare` override uses the Python pipeline). The route's parser is chosen from the `Content-Type` after the body is read, so an unlisted type is the same `415`. Its body is read from the native connection only when the handler's turn comes, after content negotiation, with the same limits, and is then decoded and validated by the Rust decoder and validator. The failures keep the order and the answers of the Python pipeline: a declared length above the limit or a body read failure first, then a malformed query string, then the content type (`415`) and malformed JSON (`400`), then one `422` listing every path, query and body problem in declaration order. A refusal before the body is read closes the connection, as on the Python pipeline. The automatic path does not accept several body parameters, file or `Request` parameters, custom parsers, multipart uploads, defaults on path parameters, custom response headers or custom renderers. A route with [`idempotent=`](https://hinoki.caspel.dev/dev/idempotency.md) uses the Python pipeline too, which claims and replays the key. The built-in `JSONRenderer`, `HTMLRenderer`, `TextRenderer` and `XMLRenderer`, alone or several on one route, are eligible: Rust negotiates `Accept` (including `406`) and Python renders with the chosen one, exactly as on the Python pipeline. A subclass of a built-in renderer or one with extra attributes is custom. A route with an `access` policy stays eligible, with at most one `Caller` principal parameter: Python authenticates the request before anything else, so the order of the answers (`400`, `invalid_query`, `401`/`403`) matches the Python pipeline, and the body is still read only after authentication succeeds. When that access policy uses an unmodified [`ClaimsJWTAuth`](https://hinoki.caspel.dev/dev/authentication-jwt.md#claims-only-tokens-on-the-native-lane), Rust also answers the refusals itself (`401` with the challenge, or `403`) without crossing into Python, and hands the admitted caller to the handler. A route with a `rate_limit` policy is eligible too: Python asks the policy, with the same client address as the Python pipeline (the forwarded client when the TCP peer is a trusted proxy, otherwise the peer) and the authenticated caller, right after authentication and before negotiation, the body and validation, so a refused client gets the same `429` or `503` without the server reading its body. A route with `atomic=True` stays eligible: the handler runs inside the same transaction as on the Python pipeline, the commit follows the encoding of the answer, and any error or timeout rolls back before it is translated. Host restrictions, CORS and HTTPS redirects are checked natively and do not make an otherwise eligible route fall back. Every other route uses the full Python request pipeline for binding, validation, error translation and response assembly. The request body is read natively only when that pipeline asks for it, after authentication, so an unauthenticated client cannot make the server buffer a body. Handlers themselves remain Python code; this is not an application written in Rust, and no performance figure is claimed here. A `Query[Schema]` parameter of a `GET` or `DELETE` is eligible too (Python converts and validates the query string, reporting errors in the pipeline order; it does not combine with a body). A `Form[Schema]` or `XML[Schema]` body is eligible too: the text is converted and validated as described in [Form bodies](https://hinoki.caspel.dev/dev/endpoints.md#form-bodies) and [XML bodies](https://hinoki.caspel.dev/dev/endpoints.md#xml-bodies).
 
 ## The native handler lane
 
@@ -18294,6 +18484,8 @@ With one worker and `server.sighup = "stop"` (or where the system has no `SIGHUP
 reloading: SIGHUP (generation 2)
 reloaded 4 workers (generation 2)
 ```
+
+On Linux with per-worker `SO_REUSEPORT`, the kernel can reset connections still waiting in the queue of a worker that closes its socket, so a reload is not guaranteed to be lossless under load there. Set `server.reuse_port = false` to share one listening socket instead.
 
 The supervisor's own settings are not reloaded: `host`, `port`, `backlog`, `workers`, `server`, `interface` and `metrics.listen` need a restart, as do the environment variables of the supervisor process. Migrations are never run by a reload: run `hinoki migrations apply` before sending the signal.
 
@@ -20142,7 +20334,7 @@ To use your own identity instead (single sign-on, an existing user table), pass 
 | Request | Answer |
 | --- | --- |
 | `POST login`, correct credentials | `303` to the admin root with a new session cookie; any previous session token is closed, never reused |
-| `POST login`, wrong username or password | `401` "Wrong username or password." |
+| `POST login`, wrong username or password, including a username containing NUL | `401` "Wrong username or password." |
 | `POST login`, expired or forged form | `403` "The form expired or is invalid. Reload and try again." |
 | `POST login`, too many attempts | `429` (see [limit sign-in attempts](https://hinoki.caspel.dev/dev/admin.md#limit-sign-in-attempts)) |
 | `GET login` while signed in | `303` to the admin root |
@@ -20261,7 +20453,7 @@ A superuser sees a **Users** section in the sidebar: create a user, choose the m
 * Only a superuser opens it. No grant does, because a user who could edit users could grant itself everything.
 * The permission checkboxes list `view`, `add`, `change` and `delete` for each registered model, then one "open" checkbox for each [custom page](https://hinoki.caspel.dev/dev/admin-customize.md#add-a-page) that has its own grant.
 * An empty password on edit keeps the current one. A new one signs the user out everywhere. Passwords are never written back into the page.
-* You cannot deactivate yourself, remove your own superuser status or delete yourself. Every write checks that an active superuser remains; `hinoki admin create-superuser` recovers if two superusers demote each other at the same instant.
+* You cannot deactivate yourself, remove your own superuser status or delete yourself. The Users section serializes edits and deletions so an active superuser remains. If two superusers try to demote each other at once, only one demotion can succeed.
 * Deleting a user removes its sessions and grants.
 
 `Admin(users=AdminAccounts(), manage_users=False)` leaves the section out, for a site whose users are created another way. `AdminAccounts.set_active(user, False)` deactivates a user from code and ends its sessions. `AdminAccounts(hasher=...)` takes your own password hasher; see [legacy password hashes](https://hinoki.caspel.dev/dev/admin.md#legacy-password-hashes). For external user tables or SSO, pass `Admin(access=..., logout_url=...)` instead of `users=`.
@@ -20623,6 +20815,14 @@ class StaffAdmin(admin.ModelAdmin[AdminUser]):
         return super().display_for(principal, row, column)
 ```
 
+`display_for` changes what is shown, not what a search, a sort or a filter reads: with only the override, a caller can still find and order rows by the stored value. List each such column in `masked`:
+
+```python
+masked = ("email",)
+```
+
+A `masked` column is left out of the default search and has no sort link. Naming it in `search`, `sort_fields` or `filters`, in this admin or through a relation from another one, stops startup with a `RegistrationError`. `ordering` and `tabs` are fixed by your code, so they may still use it.
+
 `display_for` covers list cells, badges and titles. The edit form still holds the stored value, so also refuse `change` in `can`, or `exclude` the column, for a value the caller must never read.
 
 ## Show and search a related column
@@ -20643,8 +20843,9 @@ class OrganizationAdmin(admin.ModelAdmin[Organization]):
 The related row is read through the admin registered for its model, so that admin must be registered. Its `queryset`, `can(principal, "view", row)`, `exclude` and `display_for` apply: a row the caller may not see leaves the cell empty and never matches a search. A search matches only when the text is in both the stored value and the value `display_for` shows, so a masked value cannot be searched for.
 
 * One forward relation per name: `reseller__name`, not reverse or many-to-many relations and not `reseller__owner__name`. `search` takes text columns only.
-* A relation column is sortable only through `sort_fields`, which maps it to an own column (`sort_fields = {"reseller__name": "reseller_id"}`) or to a column of the related row (`{"reseller__name": "reseller__name"}`, a LEFT JOIN: rows with no related row sort as empty instead of dropping out). `ordering` takes the same `relation__column` names. The sort uses the stored value, not what `display_for` shows, so do not sort by a column whose values the caller may not see. A `Tab` filter may also cross a forward relation (`Tab("Ada", {"reseller__name__contains": "Ada"})`).
+* A relation column is sortable only through `sort_fields`, which maps it to an own column (`sort_fields = {"reseller__name": "reseller_id"}`) or to a column of the related row (`{"reseller__name": "reseller__name"}`, a LEFT JOIN: rows with no related row sort as empty instead of dropping out). `ordering` takes the same `relation__column` names. The sort uses the stored value, not what `display_for` shows, so do not sort by a column whose values the caller may not see (list it in `masked` on its admin). A `Tab` filter may also cross a forward relation (`Tab("Ada", {"reseller__name__contains": "Ada"})`).
 * `autocomplete_fields = ("reseller_id",)` keeps a foreign key as a `<select>` when more than 200 target rows are visible, showing the chosen row plus up to 200 matches narrowed with `?q_<field>=text` (the target model must be registered and declare `search`; an unviewable target stays read-only).
+* Autocomplete and link searches remove NUL characters just like list search. For example, `?q_reseller_id=A%00da` searches for `Ada`.
 * A relation whose key column is in `exclude` is refused.
 * A search looks at the first 1000 related rows that match, per relation column, before `can` and `display_for` are applied. Past that, results can be missing.
 
@@ -20658,6 +20859,8 @@ The related row is read through the admin registered for its model, so that admi
 | Integer, float, `Decimal`, `date`, `time`, datetime | `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `isnull` | `eq`, `gte`, `lte` |
 | Boolean | `eq` (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`), `isnull` | `eq` |
 | UUID, `Enum` (member names) | `eq`, `ne`, `in`, `isnull` | `eq` |
+
+The admin omits sort links for `JsonValue` columns and, on SQLite, for `Decimal` columns. It ignores a requested sort on these columns. SQLite stores decimals as text, so a filter such as `?f.price.eq=1.50` compares the stored spelling. Range operators such as `gte` are hidden and return `400` if requested directly.
 
 `in` takes comma-separated values and `isnull` takes `true` or `false`; `isnull` needs a nullable column. JSON, bytes and other types cannot be filtered. Datetimes without an offset are read as UTC.
 
@@ -20698,7 +20901,7 @@ They reach `check` and `save` next to the columns, so `save` takes them out befo
 
 ### Many-to-many fields
 
-A model's [`many_to_many`](https://hinoki.caspel.dev/dev/relations.md#many-to-many) field appears in its add and edit forms as a multi-select named after its ids field (`<field>_ids`, or its `ids_name`) when the target model is registered with the same admin and the signed-in user may view it. The options are what that target's admin lists for the user (its `queryset`), at most 200, with the linked rows first. Saving replaces only the links to rows the user can see; links to rows outside that scope are kept. A key that is unknown, hidden from the user or longer than 200 characters is refused with one message (`Some choices are not available.`) and nothing is saved, so a hidden row cannot be told from a missing one. More than the field's `max_items` selections is refused the same way.
+A model's [`many_to_many`](https://hinoki.caspel.dev/dev/relations.md#many-to-many) field appears in its add and edit forms as a multi-select named after its ids field (`<field>_ids`, or its `ids_name`) when the target model is registered with the same admin and the signed-in user may view it. The options are what that target's admin lists for the user (its `queryset`, then `can(principal, "view", row)`), at most 200, with the linked rows first. Saving replaces only the links to rows the user can see; links to rows outside that scope, or refused by `can`, are kept. Foreign-key selects follow the same rule, and saving a key of a row the user may not view is refused. A key that is unknown, hidden from the user or longer than 200 characters is refused with one message (`Some choices are not available.`) and nothing is saved, so a hidden row cannot be told from a missing one. More than the field's `max_items` selections is refused the same way.
 
 When the options are truncated the form says so; narrow them with `?link_q_<ids_name>=text` on the form URL (the text is cut at 100 characters and matched against the target admin's `search` columns, or its primary key). A target that is not registered or not viewable leaves the field read-only: the form shows no count and ignores any posted value. A name in `readonly` shows the links without changing them. The row and its links are written in the request's transaction, so a refused link rolls the row back too.
 
@@ -21285,7 +21488,7 @@ async def remove_member(
 * **Permissions & CSRF**: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized `POST` receives `404` without touching the handler or the audit sink. A missing or invalid CSRF token receives `403`.
 * **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) does, and answers `404` otherwise. `narrow=` adds to the query, as in `page.row`. The read takes no lock, so write by key, or lock the row until the transaction ends with `narrow=lambda teams: teams.for_update()` in an action that keeps the default `atomic=True`. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
 * **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
-* **Automatic model audit (`Admin(audit_models=False)`)**: Pass `Admin(audit=..., audit_models=True)` to emit an `AuditEntry` inside the view savepoint after every built-in model add, change, delete, bulk delete, bulk restore/hard-delete, or bulk `@action` (one entry per affected row); passing `audit_models=True` without `audit=` raises `RegistrationError`. Off by default so applications with custom `ModelAdmin` auditing do not duplicate entries. Summaries record only changed non-secret, non-excluded field names (never values), capped at 500 characters. For a History page, see [Show a row's history](https://hinoki.caspel.dev/dev/admin-customize.md#show-a-rows-history).
+* **Automatic model audit (`Admin(audit_models=False)`)**: Pass `Admin(audit=..., audit_models=True)` to emit an `AuditEntry` inside the view savepoint after every built-in model add, change, delete, bulk delete, bulk restore/hard-delete, or bulk `@action` (one entry per affected row, including children saved through an inline); passing `audit_models=True` without `audit=` raises `RegistrationError`. Off by default so applications with custom `ModelAdmin` auditing do not duplicate entries. Summaries record only changed non-secret, non-excluded field names (never values), capped at 500 characters. For a History page, see [Show a row's history](https://hinoki.caspel.dev/dev/admin-customize.md#show-a-rows-history).
 * **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. For actions without `form=` or file parameters, the signed token is valid for its 10-minute lifetime, so confirmed handlers should be idempotent. When `confirm=` is combined with `form=` or file parameters, validated form data and temporary uploads are staged server-side behind a single-use token (double submits answer `409`), and **Cancel** discards the staged upload and returns to `return_to`. `confirm=` also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation(title, body, blocks=..., submit=..., tone=..., can_confirm=...)`, run inside a rolled-back savepoint: `context.params` holds typed path parameters, `context.data` and `context.files` hold the validated form and uploads, `await context.row(Model, key)` and `await context.scoped_rows(Model, ...)` read scoped rows (`404` when out of scope), and `blocks=` renders read-only `hinoki.ui` preview blocks (`Stats`, `Table`, `Details`, `Section`, `Text`, `Notice`, `Chart`). `ActionButton(confirm=)` stays text, built by the page that shows the button. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
@@ -21599,6 +21802,8 @@ The foreign key to the parent is set by the admin and is never read from the for
 ```python
 admin.Inline(Review, fields=("body",), fk="author_id")
 ```
+
+With `limit=2`, the form processes only row indexes `0` and `1`. When `audit_models=True`, adding a child registered as `members` records `members.add` with the new child's key in the parent's savepoint.
 
 One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows (`limit=50`, configurable from `1` to `50`); edit the others on the child model's own list. Pass `readonly=True` to view child rows on the parent's edit page without edit inputs, blank add rows, delete checkboxes or hidden row keys (forged inline fields on a `POST` are refused, and a read-only inline is omitted on the add page):
 
@@ -22525,7 +22730,7 @@ def load_summary(database: Database, cache: Cache) -> Summary | None:
     ...
 ```
 
-`run_sync` runs the coroutine on the worker's event loop, preserves the caller's context, and raises `RuntimeError` if called on the event loop or outside a Hinoki sync context.
+`run_sync` runs the coroutine on the worker's event loop, preserves the caller's context, raises in the calling thread what the coroutine raised (a `SystemExit` included: it does not end the event loop), and raises `RuntimeError` if called on the event loop or outside a Hinoki sync context.
 
 ## Scripts and other synchronous code
 
