@@ -49,8 +49,12 @@ jobs:
               raise SystemExit(f"tag {tag} must be v{version} (project.version)")
           with open("Cargo.toml", "rb") as handle:
               crate = tomllib.load(handle)["workspace"]["package"]["version"]
-          # Cargo writes 0.1.0-rc.2 where Python writes 0.1.0rc2.
-          if re.sub(r"-(alpha|beta|rc)\.", r"\1", crate) != version:
+          # Cargo writes 0.1.0-rc.2 where Python writes 0.1.0rc2 (beta: b).
+          short = {"alpha": "a", "beta": "b", "rc": "rc"}
+          python_form = re.sub(
+              r"-(alpha|beta|rc)\.", lambda found: short[found[1]], crate
+          )
+          if python_form != version:
               raise SystemExit(f"Cargo version {crate} does not match {version}")
           PY
       - name: Check that CI passed for this commit

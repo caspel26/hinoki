@@ -512,13 +512,14 @@ jobs:
       - name: Run the documented quick start with `hinoki dev`
         run: |
           wheel="$(ls "$PWD"/dist/hinoki_api-*.whl)"
-          uv venv --python 3.12 "$RUNNER_TEMP/quickstart"
-          uv pip install --python "$RUNNER_TEMP/quickstart/bin/python" "hinoki-api[granian] @ file://$wheel"
-          hinoki="$RUNNER_TEMP/quickstart/bin/hinoki"
+          uv venv --python 3.12 "$RUNNER_TEMP/quickstart-env"
+          uv pip install --python "$RUNNER_TEMP/quickstart-env/bin/python" "hinoki-api[granian] @ file://$wheel"
+          hinoki="$RUNNER_TEMP/quickstart-env/bin/hinoki"
           "$hinoki" new quickstart --dir "$RUNNER_TEMP" --database none --no-install --no-input
           cd "$RUNNER_TEMP/quickstart"
           PYTHONPATH="$PWD" "$hinoki" dev &
-          trap 'kill %1' EXIT
+          server=$!
+          trap 'kill "$server"' EXIT
           curl --fail --silent --retry 30 --retry-delay 1 --retry-connrefused \
             http://127.0.0.1:8000/health
 
