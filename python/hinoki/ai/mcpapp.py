@@ -129,6 +129,8 @@ def place(
         return path, [(name, text) for text in texts], None
     if len(texts) != 1:
         raise ValueError(f"{name!r} takes one value")
+    if not texts[0]:
+        raise ValueError(f"{name!r} must not be empty")
     encoded = quote(texts[0], safe="")
     if "{*" + name + "}" in path:
         return path.replace("{*" + name + "}", encoded), [], (name, texts[0])
