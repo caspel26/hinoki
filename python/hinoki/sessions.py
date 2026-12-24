@@ -9,7 +9,7 @@ import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
@@ -37,6 +37,7 @@ MAX_COOKIE_TOKEN_BYTES = 128
 MAX_SUBJECT_BYTES = 255
 MIN_CSRF_SECRET_BYTES = 32
 REDIS_REVOKE_BATCH = 500
+REVOKED = "a revoked session cannot be restored"
 # One session is a Redis hash: d data, c/e/i/l created, expires, idle expiry and
 # last seen (microseconds), u subject, k the subject's index key. A revoked token
 # leaves a tombstone until its absolute expiry, so a request that loaded it earlier
@@ -56,6 +57,17 @@ if ARGV[9] == '1' then
   end
 end
 redis.call('PEXPIRE', KEYS[1], ARGV[7])
+return 1
+"""
+# Extends a session and, like a save, the index that must outlive it.
+REDIS_TOUCH_SCRIPT = b"""
+if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+redis.call('HSET', KEYS[1], 'i', ARGV[1], 'l', ARGV[2])
+redis.call('PEXPIRE', KEYS[1], ARGV[3])
+local k = redis.call('HGET', KEYS[1], 'k')
+if k and redis.call('PTTL', k) < tonumber(ARGV[3]) then
+  redis.call('PEXPIRE', k, ARGV[3])
+end
 return 1
 """
 REDIS_DELETE_SCRIPT = b"""
@@ -164,6 +176,21 @@ class SessionStore(Resource):
     async def save(self, token_hash: str, record: SessionRecord) -> None:
         raise NotImplementedError
 
+    async def touch(
+        self, token_hash: str, idle_expires_at: datetime, last_seen_at: datetime
+    ) -> None:
+        """Extend a session that a request only read, leaving its data and subject
+        as they are stored. Raises ``SessionUnavailable`` when it was revoked.
+        This default loads and saves the record; a shared store should update the
+        two times in one atomic step, so that no concurrent change is lost."""
+        record = await self.load(token_hash)
+        if record is None:
+            raise SessionUnavailable(REVOKED)
+        await self.save(
+            token_hash,
+            replace(record, idle_expires_at=idle_expires_at, last_seen_at=last_seen_at),
+        )
+
     async def delete(self, token_hash: str) -> None:
         raise NotImplementedError
 
@@ -243,6 +270,10 @@ def _from_us(micros: int) -> datetime:
     return _EPOCH_UTC + timedelta(microseconds=micros)
 
 
+def _lifetime_ms(until: datetime) -> int:
+    return max(1, math.ceil((until - utc_now()) / timedelta(milliseconds=1)))
+
+
 class MemorySessionStore(SessionStore):
     """Bounded, process-local store for tests and single-worker deployments.
 
@@ -297,12 +328,18 @@ class MemorySessionStore(SessionStore):
         except ValueError as exc:
             code = str(exc)
             if code == "revoked":
-                raise SessionUnavailable(
-                    "a revoked session cannot be restored"
-                ) from None
+                raise SessionUnavailable(REVOKED) from None
             if code == "capacity":
                 raise SessionCapacityExceeded from None
             raise
+
+    async def touch(
+        self, token_hash: str, idle_expires_at: datetime, last_seen_at: datetime
+    ) -> None:
+        if not self._native.touch(
+            token_hash, _to_us(idle_expires_at), _to_us(last_seen_at)
+        ):
+            raise SessionUnavailable(REVOKED)
 
     async def delete(self, token_hash: str) -> None:
         self._native.delete(token_hash)
@@ -384,16 +421,35 @@ class DatabaseSessionStore(SessionStore):
             record.subject,
         )
         sql = _session_upsert(self.database.dialect)
-        affected = await _session_db(self._execute(sql, *values))
-        if affected == 0:
-            current = await _session_db(
-                self._fetch_one(
-                    "SELECT revoked FROM hinoki_sessions WHERE token_hash = ?",
-                    token_hash,
-                )
+        if await _session_db(self._execute(sql, *values)) == 0:
+            await self._check_live(token_hash)
+
+    async def _check_live(self, token_hash: str) -> None:
+        """After a write that changed no row: MySQL also reports none when the
+        stored values were already these."""
+        current = await _session_db(
+            self._fetch_one(
+                "SELECT revoked FROM hinoki_sessions WHERE token_hash = ?",
+                token_hash,
             )
-            if current is None or current["revoked"] != 0:
-                raise SessionUnavailable("a revoked session cannot be restored")
+        )
+        if current is None or current["revoked"] != 0:
+            raise SessionUnavailable(REVOKED)
+
+    async def touch(
+        self, token_hash: str, idle_expires_at: datetime, last_seen_at: datetime
+    ) -> None:
+        affected = await _session_db(
+            self._execute(
+                "UPDATE hinoki_sessions SET idle_expires_at = ?, last_seen_at = ? "
+                "WHERE token_hash = ? AND revoked = 0",
+                idle_expires_at.isoformat(),
+                last_seen_at.isoformat(),
+                token_hash,
+            )
+        )
+        if affected == 0:
+            await self._check_live(token_hash)
 
     async def delete(self, token_hash: str) -> None:
         await _session_db(
@@ -426,7 +482,7 @@ class RedisSessionStore(SessionStore):
     """Shared store in Redis: every worker and host sees the same sessions.
 
     Each session is a hash that Redis expires at the earlier of its absolute and
-    idle expiry, so ``purge_expired`` has nothing to do and returns 0. Saves,
+    idle expiry, so ``purge_expired`` has nothing to do and returns 0. Saves, touches,
     revocations and ``delete_by_subject`` are one Lua script each, atomic across
     workers. A revoked token cannot be saved back (``SessionUnavailable``), as in
     the other stores. Any Redis failure raises ``SessionUnavailable`` (503): a
@@ -521,8 +577,7 @@ class RedisSessionStore(SessionStore):
             raise SessionUnavailable("stored session data is invalid") from None
 
     async def save(self, token_hash: str, record: SessionRecord) -> None:
-        remaining = min(record.expires_at, record.idle_expires_at) - utc_now()
-        lifetime_ms = max(1, math.ceil(remaining / timedelta(milliseconds=1)))
+        lifetime_ms = _lifetime_ms(min(record.expires_at, record.idle_expires_at))
         subject = record.subject
         saved = await self._script(
             REDIS_SAVE_SCRIPT,
@@ -540,7 +595,21 @@ class RedisSessionStore(SessionStore):
             "" if subject is None else self._subject_key(subject),
         )
         if saved != 1:
-            raise SessionUnavailable("a revoked session cannot be restored")
+            raise SessionUnavailable(REVOKED)
+
+    async def touch(
+        self, token_hash: str, idle_expires_at: datetime, last_seen_at: datetime
+    ) -> None:
+        touched = await self._script(
+            REDIS_TOUCH_SCRIPT,
+            "session_touch",
+            (self._session_key(token_hash),),
+            _to_us(idle_expires_at),
+            _to_us(last_seen_at),
+            _lifetime_ms(idle_expires_at),
+        )
+        if touched != 1:
+            raise SessionUnavailable(REVOKED)
 
     async def delete(self, token_hash: str) -> None:
         await self._script(
@@ -752,6 +821,26 @@ class Session:
         if size > self.max_bytes:
             raise SessionTooLarge
 
+    async def _store(self, token_hash: str, instant: datetime) -> None:
+        idle_expires_at = min(self.expires_at, instant + self.idle_timeout)
+        if not self.modified:
+            # The data was loaded when the request began: writing it back would
+            # undo what another request stored since then.
+            await self.store.touch(token_hash, idle_expires_at, instant)
+            return
+        self._check_size()
+        await self.store.save(
+            token_hash,
+            SessionRecord(
+                self._data,
+                self.created_at,
+                self.expires_at,
+                idle_expires_at,
+                instant,
+                self.subject,
+            ),
+        )
+
     async def commit(self, now: datetime | None = None) -> tuple[str, str] | None:
         if not self.modified and not self.touched:
             return None
@@ -766,18 +855,7 @@ class Session:
         instant = now or utc_now()
         if self.expires_at <= instant:
             raise SessionUnavailable("the session has expired")
-        self._check_size()
-        await self.store.save(
-            _digest(self.token),
-            SessionRecord(
-                self._data,
-                self.created_at,
-                self.expires_at,
-                min(self.expires_at, instant + self.idle_timeout),
-                instant,
-                self.subject,
-            ),
-        )
+        await self._store(_digest(self.token), instant)
         if self._pending_delete is not None:
             await self.store.delete(self._pending_delete)
         max_age = max(
