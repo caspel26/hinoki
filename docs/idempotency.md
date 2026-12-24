@@ -15,7 +15,9 @@ re-running the handler.
 ## Declaring `idempotent=`
 
 Pass `Idempotency(...)` from `hinoki.idempotency` on an action, a `RouteGroup`,
-or an `API` class:
+or an `API` class. As with
+every class default, it reaches the handwritten actions of a `@crud` class only:
+the generated actions have no `Idempotency-Key` handling.
 
 ```python
 from hinoki import Hinoki, Public, Schema, http
