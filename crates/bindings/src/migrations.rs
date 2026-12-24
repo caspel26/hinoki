@@ -901,6 +901,36 @@ fn stored_columns(spec: &Map<String, Value>, dialect: &str) -> Map<String, Value
     out
 }
 
+fn sqlite_table_changes(
+    table: &str,
+    old: &Map<String, Value>,
+    new: &Map<String, Value>,
+) -> Result<Vec<OpTuple>, String> {
+    let dialect = "sqlite";
+    let before = stored_columns(old, dialect);
+    let after = stored_columns(new, dialect);
+    let changed = before
+        .iter()
+        .any(|(name, col)| after.get(name) != Some(col));
+    let additions: Vec<_> = after
+        .iter()
+        .filter(|(name, _)| !before.contains_key(*name))
+        .filter_map(|(name, col)| Some((name, col.as_object()?)))
+        .collect();
+    let needs_rebuild = additions.iter().any(|(_, col)| {
+        !bool_field(col, "nullable") || bool_field(col, "unique") || bool_field(col, "primary_key")
+    });
+    if changed || unique_changed(old, new) || needs_rebuild {
+        return Ok(vec![sqlite_rebuild_impl(table, old, new, dialect)?]);
+    }
+    let (created, mut ops) = index_changes_impl(table, old, new, dialect)?;
+    for (name, col) in additions {
+        ops.extend(add_column_impl(table, name, col, dialect)?);
+    }
+    ops.extend(created);
+    Ok(ops)
+}
+
 fn table_changes_impl(
     table: &str,
     old: &Map<String, Value>,
@@ -908,12 +938,7 @@ fn table_changes_impl(
     dialect: &str,
 ) -> Result<Vec<OpTuple>, String> {
     if dialect == "sqlite" {
-        if stored_columns(old, dialect) != stored_columns(new, dialect) || unique_changed(old, new)
-        {
-            return Ok(vec![sqlite_rebuild_impl(table, old, new, dialect)?]);
-        }
-        let (created, dropped) = index_changes_impl(table, old, new, dialect)?;
-        return Ok([dropped, created].concat());
+        return sqlite_table_changes(table, old, new);
     }
     refuse_unbounded_keys(table, new, dialect)?;
     if unique_changed(old, new) {
