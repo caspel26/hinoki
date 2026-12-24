@@ -237,3 +237,55 @@ def test_a_shell_cell_finds_the_database_and_cache(url: str) -> None:
         runtime.run_cell(compile(cell, "<cell>", "exec", flags=flags))
     finally:
         runtime.close()
+
+
+class Leaving(Model, table="script_note"):
+    """Its hook ends as its title says."""
+
+    id: int = field(primary_key=True)
+    title: str
+
+    def before_save(self) -> None:
+        if self.title == "exit":
+            sys.exit(3)
+
+
+@db.atomic
+def create_then_leave() -> None:
+    ScriptNote.create(id=1, title="rolled back")
+    Leaving.create(id=2, title="exit")
+
+
+def test_an_exit_in_a_hook_reaches_the_script(url: str) -> None:
+    """As from a plain call; the loop behind the session goes on."""
+    with application(url).blocking():
+        with pytest.raises(SystemExit) as leaving:
+            create_then_leave()
+        assert leaving.value.code == 3
+        assert ScriptNote.all().count() == 0
+
+
+def test_an_exit_in_a_hook_is_the_exit_code_of_a_sync_command(url: str) -> None:
+    closed: list[str] = []
+
+    class Closing(Module):
+        name = "closing"
+        requires = (DatabaseModule,)
+
+        @asynccontextmanager
+        async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
+            yield
+            closed.append("closed")
+
+    class Leave(Command):
+        name = "leave"
+        requires = (DatabaseModule, Closing)
+
+        def handle(self, context: CommandContext, args: Namespace) -> None:
+            Leaving.create(id=2, title="exit")
+
+    app = application(url, Closing())
+    with pytest.raises(SystemExit) as leaving:
+        asyncio.run(run_command(app, Leave(), Namespace()))
+    assert leaving.value.code == 3
+    assert closed == ["closed"]

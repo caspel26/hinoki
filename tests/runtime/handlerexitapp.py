@@ -4,15 +4,18 @@ way Hinoki runs a handler. ``kind`` picks how it ends (see ``ENDINGS``)."""
 import asyncio
 import os
 import sys
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
 
-from hinoki import Access, Caller, Hinoki, Schema, http
+from hinoki import API, Access, Caller, Hinoki, Schema, crud, db, http
 from hinoki.auth import BearerAuth
+from hinoki.blocking import run_sync
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import ErrorEvent
+from hinoki.errors import APIError, ErrorEvent
+from hinoki.events import Handlers, emit
 from hinoki.http import (
     Event,
     EventStream,
@@ -24,8 +27,9 @@ from hinoki.http import (
 from hinoki.http.request import Request
 from hinoki.idempotency import Idempotency, MemoryIdempotency
 from hinoki.modules import Module, ModuleContext
-from hinoki.orm import Model, field
+from hinoki.orm import Model, current_database, field
 from hinoki.orm.options import table
+from hinoki.resources import CrudErrors, CrudFailure
 from hinoki.schema import computed_field
 from hinoki.settings import AppSettings
 from hinoki.wsgi import WSGIAdapter
@@ -61,6 +65,62 @@ class Exit(Model):
     kind: str = field(primary_key=True)
 
 
+@table("hooked_exits")
+class Hooked(Model):
+    """Its hook ends as ``kind`` says, while the row is saved."""
+
+    kind: str = field(primary_key=True)
+
+    def before_save(self) -> None:
+        finish(self.kind)
+
+
+@table("named_exits")
+class Named(Model):
+    id: int = field(primary_key=True)
+    name: str = field(unique=True)
+
+
+@table("ran_exits")
+class Ran(Model):
+    """What ran after a callback or a handler that failed."""
+
+    label: str = field(primary_key=True)
+
+
+@dataclass(frozen=True)
+class Inside:
+    kind: str
+
+
+@dataclass(frozen=True)
+class After:
+    kind: str
+
+
+handlers = Handlers()
+
+
+@handlers.in_transaction(Inside)
+async def leave_inside(event: Inside) -> None:
+    finish(event.kind)
+
+
+@handlers.after_commit(After)
+async def leave_after(event: After) -> None:
+    finish(event.kind)
+
+
+@handlers.after_commit(After)
+def leave_after_sync(event: After) -> None:
+    finish(event.kind)
+
+
+@handlers.after_commit(After)
+async def note_after(event: After) -> None:
+    await Ran.acreate(label=f"event-{event.kind}")
+
+
 class Notes(Module):
     name = "handler-exit-notes"
     requires: ClassVar[tuple[type[Module], ...]] = (DatabaseModule,)
@@ -72,6 +132,12 @@ class Notes(Module):
             "create table if not exists exits (kind text primary key)"
         )
         await database.aexecute("delete from exits")
+        for columns in (
+            "hooked_exits (kind text primary key)",
+            "named_exits (id integer primary key, name text unique)",
+            "ran_exits (label text primary key)",
+        ):
+            await database.aexecute(f"create table if not exists {columns}")
         yield
         with Path(MARK).open("a") as mark:
             mark.write("closed\n")
@@ -246,6 +312,102 @@ def atomic_sync(data: Data) -> str:
     return data.kind
 
 
+@http.post("/hooked/{kind}")
+def hooked(kind: str) -> str:
+    Hooked.create(kind=kind)
+    return kind
+
+
+@http.post("/hooked-atomic/{kind}")
+def hooked_atomic(kind: str) -> str:
+    with db.atomic():
+        Exit.create(kind=kind)
+        Hooked.create(kind=kind)
+    return kind
+
+
+@http.post("/emitted-inside/{kind}")
+def emitted_inside(kind: str) -> str:
+    with db.atomic():
+        Exit.create(kind=kind)
+        run_sync(emit(Inside(kind)))
+    return kind
+
+
+@http.post("/emitted-after/{kind}")
+def emitted_after(kind: str) -> str:
+    run_sync(emit(After(kind)))
+    return kind
+
+
+async def leave_callback(kind: str) -> None:
+    if kind == "cancel":
+        await finish_child()
+    finish(kind)
+
+
+async def slow_callback() -> None:
+    try:
+        await current_database().afetch(COUNTING)
+    finally:
+        await asyncio.sleep(0)
+
+
+async def note_callback(label: str) -> None:
+    await Ran.acreate(label=label)
+
+
+def register_callbacks(place: str, kind: str) -> None:
+    failing = slow_callback() if kind == "slow" else leave_callback(kind)
+    current_database().after_commit(lambda: failing)
+    current_database().after_commit(lambda: note_callback(f"{place}-{kind}"))
+
+
+@http.post("/callback", atomic=True)
+async def callback(data: Data) -> str:
+    """On the lane: what the callbacks await moves it to an asyncio task. When
+    the deadline ends the slow one, nobody has cancelled that task."""
+    await Exit.all().acount()
+    register_callbacks("callback", data.kind)
+    return data.kind
+
+
+@http.post("/callback-task/{kind}", atomic=True)
+async def callback_task(kind: str) -> str:
+    register_callbacks("task", kind)
+    return kind
+
+
+COUNTING = """with recursive counted(n) as (
+    select 1 union all select n + 1 from counted where n < 20000000
+) select count(*) from counted"""
+
+
+@http.get("/ran")
+async def ran() -> list[str]:
+    return [row.label for row in await Ran.all()]
+
+
+class NamedIn(Schema):
+    id: int
+    name: str
+
+
+def leaving_answer(_failure: CrudFailure) -> APIError | None:
+    sys.exit(3)
+
+
+@crud(
+    Named,
+    path="/named",
+    read=NamedIn,
+    create=NamedIn,
+    public_writes=True,
+    errors=CrudErrors(duplicate=leaving_answer),
+)
+class NamedAPI(API): ...
+
+
 @http.get("/rows")
 async def rows() -> int:
     return await Exit.all().acount()
@@ -310,10 +472,11 @@ async def socket_guard(socket: http.WebSocket) -> None:
     raise AssertionError("the guard refuses every caller")
 
 
-PLAIN: list[Callable[..., Any]] = [
+PLAIN: list[Any] = [
     ok, sync, direct_exit, direct_cancel, direct_custom, direct, waited, foreign,
     guarded, guard, slow_guard, body, request, idempotent, atomic, atomic_sync, rows,
-    shown_exit, shown, shown_list, shown_guarded, shown_request,
+    shown_exit, shown, shown_list, shown_guarded, shown_request, hooked, hooked_atomic,
+    emitted_inside, emitted_after, callback, callback_task, ran, NamedAPI,
 ]  # fmt: skip
 
 app = Hinoki(
@@ -328,6 +491,7 @@ app = Hinoki(
         socket_guard,
     ],
     modules=[DatabaseModule(DATABASE), Notes()],
+    events=[handlers],
     settings=AppSettings.load(overrides={"allowed_hosts": ("127.0.0.1",)}),
 )
 
@@ -339,7 +503,11 @@ def leaving_formatter(_event: ErrorEvent) -> http.Response:
 formatted = Hinoki(include=[ok, sync, direct], error_formatter=leaving_formatter)
 
 wrapped = WSGIAdapter(
-    Hinoki(include=[*PLAIN, task_exit], modules=[DatabaseModule(DATABASE), Notes()])
+    Hinoki(
+        include=[*PLAIN, task_exit],
+        modules=[DatabaseModule(DATABASE), Notes()],
+        events=[handlers],
+    )
 )
 
 

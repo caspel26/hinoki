@@ -356,16 +356,26 @@ def raising(_failure: CrudFailure) -> APIError:
     raise RuntimeError("the secret text of the failure")
 
 
+def leaving(_failure: CrudFailure) -> APIError:
+    raise SystemExit("the secret text of the failure")
+
+
+def cancelling(_failure: CrudFailure) -> APIError:
+    raise asyncio.CancelledError("the secret text of the failure")
+
+
 @pytest.mark.parametrize(
     "mapping",
     [
         raising,
+        leaving,
+        cancelling,
         lambda _failure: "not an error",
         lambda _failure: NotClient(),
         lambda _failure: APIError("boom", status=500, code="server"),
         lambda _failure: APIError("kept", status=409, code="kept", commit=True),
     ],
-    ids=["raises", "junk", "status-200", "status-500", "commit"],
+    ids=["raises", "exits", "cancels", "junk", "status-200", "status-500", "commit"],
 )
 async def test_a_failing_mapping_falls_back_with_one_warning(
     url: str, mapping: Callable[[CrudFailure], Any], caplog: pytest.LogCaptureFixture

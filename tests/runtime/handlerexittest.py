@@ -51,6 +51,8 @@ LANE = {
     "/slow-guard",
     "/body",
     "/atomic",
+    "/callback",
+    "/ran",
 }
 pytestmark = pytest.mark.runtime
 
@@ -184,6 +186,41 @@ def test_an_atomic_action_is_rolled_back(served: Served, place: str, kind: str) 
     check_500(served, served.ask("POST", f"/{place}", f'{{"kind":"{kind}"}}'))
     with contextlib.closing(sqlite3.connect(served.database)) as link:
         assert link.execute("select count(*) from exits").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("kind", ENDINGS)
+@pytest.mark.parametrize("place", ["hooked", "hooked-atomic", "emitted-inside"])
+def test_what_a_sync_handler_calls_is_a_500_and_rolled_back(
+    served: Served, place: str, kind: str
+) -> None:
+    """The hook or the handler runs in a task ``run_sync`` gave to the loop."""
+    check_500(served, served.ask("POST", f"/{place}/{kind}"))
+    with contextlib.closing(sqlite3.connect(served.database)) as link:
+        assert link.execute("select count(*) from exits").fetchone() == (0,)
+        assert link.execute("select count(*) from hooked_exits").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("kind", ENDINGS)
+def test_what_fails_after_the_commit_does_not_change_the_answer(
+    served: Served, kind: str
+) -> None:
+    """The later callback and the later handler still run."""
+    assert served.ask("POST", "/callback", f'{{"kind":"{kind}"}}')[0] == 200
+    assert served.ask("POST", f"/callback-task/{kind}")[0] == 200
+    assert served.ask("POST", f"/emitted-after/{kind}")[0] == 200
+    ran = served.ask("GET", "/ran")[2].decode()
+    for place in ("callback", "task", "event"):
+        assert f'"{place}-{kind}"' in ran
+
+
+def test_a_crud_error_function_that_exits_leaves_the_default_answer(
+    served: Served,
+) -> None:
+    assert served.ask("POST", "/named", '{"id":1,"name":"a"}')[0] == 201
+    status, _, body = served.ask("POST", "/named", '{"id":2,"name":"a"}')
+    assert (status, b'"unique_conflict"' in body) == (409, True)
+    assert "the duplicate mapping raised SystemExit" in served.log()
+    assert served.ask("GET", "/ok")[0] == 200
 
 
 @pytest.mark.parametrize("kind", ENDINGS)
@@ -342,8 +379,39 @@ def test_a_shutdown_still_drops_a_cancelled_request(tmp_path: Path) -> None:
             assert "HandlerAborted" not in running.log()
 
 
+@pytest.mark.parametrize("path", ["/callback", "/callback-task/slow"])
+def test_a_shutdown_during_an_after_commit_callback_drops_the_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setenv("LIFECYCLE__SHUTDOWN_TIMEOUT", "0.5")
+    with serving(KISO, tmp_path) as running:
+        link = http.client.HTTPConnection("127.0.0.1", running.port, timeout=10)
+        sent = {"content-type": "application/json"}
+        link.request("POST", path, '{"kind":"slow"}', sent)
+        time.sleep(0.3)
+        running.process.send_signal(signal.SIGTERM)
+        with pytest.raises((ConnectionError, http.client.HTTPException)):
+            link.getresponse()
+        link.close()
+        assert running.process.wait(timeout=15) == 0
+        assert "HandlerAborted" not in running.log()
+        with contextlib.closing(sqlite3.connect(running.database)) as rows:
+            assert rows.execute("select count(*) from ran_exits").fetchone() == (0,)
+
+
 def test_a_deadline_is_still_a_504(tmp_path: Path) -> None:
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("EXECUTION__REQUEST_TIMEOUT", "0.3")
         with serving(KISO, tmp_path) as running:
             assert running.ask("GET", "/hang")[0] == 504
+
+
+@pytest.mark.parametrize("path", ["/callback", "/callback-task/slow"])
+def test_a_deadline_during_an_after_commit_callback_is_still_a_504(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setenv("EXECUTION__REQUEST_TIMEOUT", "0.3")
+    with serving(KISO, tmp_path) as running:
+        assert running.ask("POST", path, '{"kind":"slow"}')[0] == 504
+        with contextlib.closing(sqlite3.connect(running.database)) as link:
+            assert link.execute("select count(*) from ran_exits").fetchone() == (0,)
