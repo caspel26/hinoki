@@ -14,6 +14,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # CI installs the extension to test it, not to ship it: skip fat LTO. The
+  # wheel job builds the release profile and overrides this.
+  MATURIN_PEP517_ARGS: --profile dev
 
 jobs:
   # A pull request that only touches documentation, the docsite theme, assets or
@@ -105,6 +108,8 @@ jobs:
       HINOKI_TEST_REDIS_URL: redis://localhost:6379/0
       # Without this, `uv run` follows .python-version and every job runs on 3.13.
       UV_PYTHON: ${{ matrix.python }}
+      # One build of the extension, with the test-only SQL trace.
+      MATURIN_PEP517_ARGS: --profile dev --features sql-trace
     strategy:
       fail-fast: false
       matrix:
@@ -126,6 +131,7 @@ jobs:
         if: needs.changes.outputs.code != 'false'
         with:
           key: python-${{ matrix.python }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Verify lock is up to date
         if: needs.changes.outputs.code != 'false'
         run: uv lock --check
@@ -147,9 +153,6 @@ jobs:
       - name: Types and typing fixtures
         if: needs.changes.outputs.code != 'false'
         run: uv run --locked mypy
-      - name: Build the test-only SQL trace extension
-        if: needs.changes.outputs.code != 'false'
-        run: uv run --with "maturin>=1.9.4,<2" maturin develop --manifest-path crates/bindings/Cargo.toml --features sql-trace
       - name: One database per pytest-xdist worker
         if: needs.changes.outputs.code != 'false'
         run: |
@@ -272,6 +275,8 @@ jobs:
           echo "LD_LIBRARY_PATH=$PYTHON_LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
           "$PYTHON" -c 'import sys, sysconfig; print(sys.executable); print(sysconfig.get_config_var("LIBDIR")); print(sysconfig.get_config_var("LDLIBRARY"))'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Clippy for the test-only SQL trace feature
@@ -378,6 +383,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
+    env:
+      # This job checks the wheel users install: keep the release profile.
+      MATURIN_PEP517_ARGS: --profile release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -402,7 +410,7 @@ jobs:
           PY
       - name: Smoke-test the wheel in a clean environment
         run: |
-          uv sync --locked --group typecheck
+          uv sync --locked --group typecheck --no-install-project
           uv venv --python 3.12 /tmp/wheel-env
           uv pip install --python /tmp/wheel-env/bin/python dist/*.whl
           cd /tmp
@@ -539,14 +547,15 @@ jobs:
           toolchain: stable
           components: rustfmt
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uv sync --locked
+      # The hooks never import the package: nothing to compile.
+      - run: uv sync --locked --no-install-project
       - name: Run the hooks
         env:
           CODE: ${{ needs.changes.outputs.code }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$CODE" = false ]; then
-            uv run --locked pre-commit run --from-ref "$BASE" --to-ref HEAD
+            uv run --no-sync pre-commit run --from-ref "$BASE" --to-ref HEAD
           else
-            uv run --locked pre-commit run --all-files
+            uv run --no-sync pre-commit run --all-files
           fi
