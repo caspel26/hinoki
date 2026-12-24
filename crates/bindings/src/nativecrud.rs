@@ -1524,7 +1524,7 @@ async fn execute_retrieve<D: ReadDatabase>(
 /// Python, which answers it.
 fn primary_key_value(plan: &CrudPlan, raw: &str) -> Option<Value> {
     match plan.model_field_kind(&plan.primary_key)? {
-        "str" => Some(Value::Text(raw.to_owned())),
+        "str" if !raw.contains('\0') => Some(Value::Text(raw.to_owned())),
         "int" if strict_integer_path(raw) => raw.parse().ok().map(Value::Int),
         "uuid" if strict_uuid_path(raw) => Uuid::parse_str(raw).ok().map(Value::Uuid),
         _ => None,
@@ -1794,6 +1794,14 @@ mod tests {
         ] {
             assert!(primary_key_value(&plan, raw).is_none(), "{raw}");
         }
+    }
+
+    #[test]
+    fn text_keys_with_nul_defer_to_request_validation() {
+        let mut plan = plan("retrieve");
+        plan.model_fields[0].1 = "str".to_owned();
+        assert!(primary_key_value(&plan, "abc").is_some());
+        assert!(primary_key_value(&plan, "a\0b").is_none());
     }
 
     #[test]

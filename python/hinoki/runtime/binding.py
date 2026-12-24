@@ -228,6 +228,8 @@ class Param:
     def convert_text(self, raw: str) -> object:
         assert self.convert is not None  # noqa: S101 - set for path/query params
         try:
+            if "\x00" in raw:
+                raise ValueError
             return self.convert(raw)
         except ValueError:
             raise problem(

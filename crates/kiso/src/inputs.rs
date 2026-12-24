@@ -33,6 +33,7 @@ pub enum Converted {
 
 pub fn convert(kind: InputKind, raw: String) -> Converted {
     match kind {
+        InputKind::Str if raw.contains('\0') => Converted::Invalid,
         InputKind::Str => Converted::Value(InputValue::Str(raw)),
         InputKind::Int => int(&raw),
         InputKind::Float => float(&raw),
