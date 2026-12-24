@@ -38,6 +38,18 @@ MAX_CREDENTIAL_RESPONSE_BYTES = 1024 * 1024
 CONTAINER_LINK_LOCAL_HOSTS = frozenset(
     {"169.254.170.2", "169.254.170.23", "fd00:ec2::23"}
 )
+_ENV_CRED_VARS = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_ACCESS_KEY_ID_FILE",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SECRET_ACCESS_KEY_FILE",
+)
+_PROFILE_CRED_KEYS = ("role_arn", "aws_access_key_id", "aws_secret_access_key")
+_MAX_PROFILE_CHAIN_DEPTH = 16
+
+
+class _CredentialsNotConfigured(StorageAccessDenied):
+    """Raised when a provider has no configuration and the chain may advance."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +202,8 @@ class EnvCredentialProvider(CredentialProvider):
 
     def resolve_sync(self) -> Credentials:
         env = os.environ if self._env is None else self._env
+        if not any(env.get(var, "").strip() for var in _ENV_CRED_VARS):
+            raise _CredentialsNotConfigured
         access = _env_secret(env, "AWS_ACCESS_KEY_ID")
         secret = _env_secret(env, "AWS_SECRET_ACCESS_KEY")
         if access is None or secret is None:
@@ -370,6 +384,11 @@ class ProfileCredentialProvider(CredentialProvider):
         self._sts_endpoint = sts_endpoint
         self._clock = clock
         self._assumed: AssumeRoleCredentialProvider | None = None
+        self._seen_profiles: frozenset[str] = frozenset()
+
+    def _is_explicit(self) -> bool:
+        env = os.environ if self._env is None else self._env
+        return bool(self._profile or env.get("AWS_PROFILE", "").strip())
 
     def _paths(self) -> tuple[str, Path, Path]:
         env = os.environ if self._env is None else self._env
@@ -386,18 +405,37 @@ class ProfileCredentialProvider(CredentialProvider):
         )
         return profile, creds, cfg
 
+    def _has_explicit_paths(self) -> bool:
+        env = os.environ if self._env is None else self._env
+        return bool(
+            self._credentials_file is not None
+            or self._config_file is not None
+            or env.get("AWS_SHARED_CREDENTIALS_FILE", "").strip()
+            or env.get("AWS_CONFIG_FILE", "").strip()
+        )
+
+    def _can_read_file(self, path: Path) -> bool:
+        try:
+            return path.is_file()
+        except OSError:
+            if self._is_explicit() or self._has_explicit_paths():
+                raise StorageAccessDenied from None
+            return False
+
     def _read_profile(
         self, profile: str, creds_path: Path, cfg_path: Path
     ) -> dict[str, str]:
         data: dict[str, str] = {}
+        has_cfg = self._can_read_file(cfg_path)
+        has_creds = self._can_read_file(creds_path)
         try:
-            if cfg_path.is_file():
+            if has_cfg:
                 cfg = configparser.ConfigParser(interpolation=None)
                 cfg.read(cfg_path, encoding="utf-8")
                 section = profile if profile == "default" else f"profile {profile}"
                 if cfg.has_section(section):
                     data.update(cfg.items(section))
-            if creds_path.is_file():
+            if has_creds:
                 cp = configparser.ConfigParser(interpolation=None)
                 cp.read(creds_path, encoding="utf-8")
                 if cp.has_section(profile):
@@ -418,10 +456,21 @@ class ProfileCredentialProvider(CredentialProvider):
             Secret(token) if token else None,
         )
 
+    def _section_or_unconfigured(
+        self, profile: str, creds_path: Path, cfg_path: Path
+    ) -> dict[str, str]:
+        section = self._read_profile(profile, creds_path, cfg_path)
+        has_creds = any(section.get(key, "").strip() for key in _PROFILE_CRED_KEYS)
+        if not has_creds:
+            if not self._is_explicit():
+                raise _CredentialsNotConfigured
+            raise StorageAccessDenied
+        return section
+
     def resolve_sync(self) -> Credentials:
         profile, creds_path, cfg_path = self._paths()
-        section = self._read_profile(profile, creds_path, cfg_path)
-        if "role_arn" in section:
+        section = self._section_or_unconfigured(profile, creds_path, cfg_path)
+        if section.get("role_arn", "").strip():
             if self._assumed is not None:
                 return self._assumed.resolve_sync()
             raise StorageUnavailable("storage module is not started")
@@ -429,12 +478,19 @@ class ProfileCredentialProvider(CredentialProvider):
 
     async def aresolve(self, client: HTTPClient | None = None) -> Credentials:
         profile, creds_path, cfg_path = self._paths()
-        section = self._read_profile(profile, creds_path, cfg_path)
+        section = self._section_or_unconfigured(profile, creds_path, cfg_path)
         role_arn = section.get("role_arn", "").strip()
         if not role_arn:
             return self._static_from_section(section)
         if self._assumed is None:
+            seen = self._seen_profiles | {profile}
             source_name = section.get("source_profile", "default").strip()
+            if (
+                not source_name
+                or source_name in seen
+                or len(seen) >= _MAX_PROFILE_CHAIN_DEPTH
+            ):
+                raise StorageAccessDenied
             source = ProfileCredentialProvider(
                 profile=source_name,
                 credentials_file=creds_path,
@@ -443,6 +499,7 @@ class ProfileCredentialProvider(CredentialProvider):
                 sts_endpoint=self._sts_endpoint,
                 clock=self._clock,
             )
+            source._seen_profiles = seen
             self._assumed = AssumeRoleCredentialProvider(
                 source,
                 role_arn,
@@ -477,7 +534,7 @@ class ContainerCredentialProvider(_CachedProvider):
             return f"{ECS_LINK_LOCAL}{rel}"
         full = env.get("AWS_CONTAINER_CREDENTIALS_FULL_URI", "").strip()
         if not full:
-            raise StorageAccessDenied
+            raise _CredentialsNotConfigured
         parts = urlsplit(full)
         if parts.scheme not in {"http", "https"} or not parts.hostname:
             raise StorageAccessDenied
@@ -524,10 +581,16 @@ class IMDSv2CredentialProvider(_CachedProvider):
         self._endpoint = endpoint.rstrip("/")
         self._env = env
 
+    def resolve_sync(self) -> Credentials:
+        env = os.environ if self._env is None else self._env
+        if env.get("AWS_EC2_METADATA_DISABLED", "").lower() == "true":
+            raise _CredentialsNotConfigured
+        return super().resolve_sync()
+
     async def _fetch(self, client: HTTPClient) -> Credentials:
         env = os.environ if self._env is None else self._env
         if env.get("AWS_EC2_METADATA_DISABLED", "").lower() == "true":
-            raise StorageAccessDenied
+            raise _CredentialsNotConfigured
         try:
             tok_reply = await client.aput(
                 f"{self._endpoint}/latest/api/token",
@@ -668,7 +731,7 @@ class DefaultCredentialChain(CredentialProvider):
                 creds = provider.resolve_sync()
                 self._active = provider
                 return creds
-            except (StorageAccessDenied, StorageUnavailable):
+            except _CredentialsNotConfigured:
                 continue
         raise StorageAccessDenied
 
@@ -680,6 +743,6 @@ class DefaultCredentialChain(CredentialProvider):
                 creds = await provider.aresolve(client)
                 self._active = provider
                 return creds
-            except (StorageAccessDenied, StorageUnavailable):
+            except _CredentialsNotConfigured:
                 continue
         raise StorageAccessDenied
