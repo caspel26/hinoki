@@ -739,7 +739,8 @@ impl Database {
             max_size,
             timeouts: Timeouts {
                 wait: Some(wait),
-                ..Timeouts::default()
+                create: Some(wait),
+                recycle: Some(wait),
             },
             ..PoolConfig::default()
         });

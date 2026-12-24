@@ -475,11 +475,9 @@ fn decode_cell(
     use mysql_async::{consts::ColumnType as T, Value as M};
     Ok(match value {
         M::NULL => Value::Null,
-        M::Int(value) => match ty {
-            T::MYSQL_TYPE_TINY => Value::Bool(*value != 0),
-            _ => Value::Int(*value),
-        },
-        M::UInt(value) if ty == T::MYSQL_TYPE_TINY => Value::Bool(*value != 0),
+        M::Int(value) if ty == T::MYSQL_TYPE_TINY && length == 1 => Value::Bool(*value != 0),
+        M::Int(value) => Value::Int(*value),
+        M::UInt(value) if ty == T::MYSQL_TYPE_TINY && length == 1 => Value::Bool(*value != 0),
         M::UInt(value) => i64::try_from(*value)
             .map(Value::Int)
             .map_err(|_| DbError::new(ErrorKind::Type, "integer exceeds Hinoki's 64-bit range"))?,

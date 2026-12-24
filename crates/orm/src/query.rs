@@ -1085,7 +1085,7 @@ pub fn compile_insert<V: Clone>(q: &Insert<V>) -> Compiled<V> {
 
 pub fn compile_insert_with<V: Clone>(q: &Insert<V>, dialect: Dialect) -> Compiled<V> {
     let table = quote_with(&q.table, dialect)?;
-    if q.assignments.is_empty() {
+    if q.assignments.is_empty() && dialect != Dialect::Mysql {
         let mut b = Builder::new(format!("INSERT INTO {table} DEFAULT VALUES"), dialect);
         b.returning(&q.returning)?;
         return Ok((b.sql, b.params));
