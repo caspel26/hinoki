@@ -108,7 +108,7 @@ def run_worker(args: argparse.Namespace) -> int:
         if not isinstance(loaded, Hinoki):
             raise TypeError(f"target {args.target!r} is not a Hinoki application")
         asyncio.run(_serve_worker(loaded, args))
-    except (KeyboardInterrupt, SystemExit):
+    except KeyboardInterrupt:
         return 0
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
