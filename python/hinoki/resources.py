@@ -1062,6 +1062,8 @@ class _CrudConfig:
     )
     errors: CrudErrors | None = None
     input_errors: InputErrors | None = None
+    access_stated: frozenset[str] = frozenset()
+    inherited_access: frozenset[str] = frozenset()
 
     @functools.cached_property
     def deferred_update(self) -> bool:
@@ -1114,8 +1116,9 @@ class _CrudConfig:
         return self.public_reasons.get(action)
 
     def access_explicit_for(self, action: str) -> bool:
-        """Whether ``action`` has an explicit policy or ``Public(reason)``."""
-        return (
+        """Whether ``action`` has an explicit policy or ``Public(reason)`` of
+        its own (not inherited from the class default)."""
+        return action not in self.inherited_access and (
             self.access_for(action) is not None
             or self.public_reason_for(action) is not None
         )
@@ -2251,6 +2254,7 @@ class CrudBase(API):
         )
         if config is None:
             return
+        config = apply_class_access(config, cls.__action_defaults__.access)
         custom_output = cls.to_schema is not CrudBase.to_schema
         custom_fields = cls.resolve_fields is not CrudBase.resolve_fields
         config.check(
@@ -2283,17 +2287,27 @@ class CrudBase(API):
     @classmethod
     def mount(cls, route: Route) -> Route:
         """Generated actions keep the ``crud(...)`` options; class defaults reach
-        only the handwritten ones, except ``renderers=`` which ``crud(...)`` does
+        only the handwritten ones, except ``access=`` (already resolved onto
+        actions that stated none) and ``renderers=`` which ``crud(...)`` does
         not declare."""
         if getattr(route.handler, GENERATED, False):
             placed = cls.place(route)
+            inherited = list(placed.inherited)
+            action = route.handler.__name__
+            access_action = "update" if action == "restore" else action
+            if (
+                access_action in cls.resource.inherited_access
+                and "access" not in inherited
+            ):
+                inherited.append("access")
+            changes: dict[str, Any] = {}
             renderers = cls.__action_defaults__.renderers
             if not isinstance(renderers, Unset) and "renderers" not in placed.explicit:
-                return dataclasses.replace(
-                    placed,
-                    renderers=renderers,
-                    inherited=(*placed.inherited, "renderers"),
-                )
+                changes["renderers"] = renderers
+                inherited.append("renderers")
+            if tuple(inherited) != placed.inherited or changes:
+                changes["inherited"] = tuple(inherited)
+                return dataclasses.replace(placed, **changes)
             return placed
         return super().mount(route)
 
@@ -3092,13 +3106,52 @@ def check_operation_ids(operation_ids: Mapping[str, str] | None) -> dict[str, st
 
 def resolve_crud_access(
     access: Access | CrudAccess | Public | None,
-) -> tuple[dict[str, Access | None], dict[str, str | None]]:
-    """Per-action policy and ``Public`` reason maps for ``crud(...)``."""
+) -> tuple[dict[str, Access | None], dict[str, str | None], frozenset[str]]:
+    """Per-action policy, ``Public`` reason, and explicitly stated action maps
+    for ``crud(...)``."""
     if isinstance(access, CrudAccess):
-        return access.resolve(), access.resolve_reasons()
+        stated = (
+            frozenset(ACTIONS)
+            if access.default is not None
+            else frozenset(
+                name for name in ACTIONS if not isinstance(getattr(access, name), Unset)
+            )
+        )
+        return access.resolve(), access.resolve_reasons(), stated
     if isinstance(access, Public):
-        return dict.fromkeys(ACTIONS, None), dict.fromkeys(ACTIONS, access.reason)
-    return dict.fromkeys(ACTIONS, access), dict.fromkeys(ACTIONS, None)
+        return (
+            dict.fromkeys(ACTIONS, None),
+            dict.fromkeys(ACTIONS, access.reason),
+            frozenset(ACTIONS),
+        )
+    stated = frozenset(ACTIONS) if access is not None else frozenset()
+    return dict.fromkeys(ACTIONS, access), dict.fromkeys(ACTIONS, None), stated
+
+
+def apply_class_access(
+    config: _CrudConfig, class_access: Access | Unset | None
+) -> _CrudConfig:
+    """Let generated actions with no policy of their own inherit the class
+    ``access=`` default, leaving explicit policies, ``Public(...)`` and
+    explicit ``CrudAccess(action=None)`` untouched."""
+    if isinstance(class_access, Unset) or class_access is None:
+        return config
+    inherited = frozenset(
+        action for action in ACTIONS if action not in config.access_stated
+    )
+    if not inherited:
+        return config
+    actions = {
+        action: (class_access if action in inherited else config.access_for(action))
+        for action in ACTIONS
+    }
+    return dataclasses.replace(
+        config,
+        access=actions["create"],
+        read_access=actions["list"],
+        actions=actions,
+        inherited_access=inherited,
+    )
 
 
 def public_names(schema: type[Any]) -> tuple[str, ...]:
@@ -3245,7 +3298,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         shown = schema_visibility(include_in_schema)
     except ValueError as exc:
         raise RegistrationError(f"crud(...) {exc}") from exc
-    actions, public_reasons = resolve_crud_access(access)
+    actions, public_reasons, access_stated = resolve_crud_access(access)
     callable_links = {
         key: value
         for key, value in (links or {}).items()
@@ -3302,6 +3355,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         stable_order=effective_stable,
         errors=checked_errors,
         input_errors=checked_inputs,
+        access_stated=access_stated,
     )
     return CrudDeclaration(config, path, declaring_module(), name or "")
 
