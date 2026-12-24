@@ -109,7 +109,7 @@ To use your own identity instead (single sign-on, an existing user table), pass 
 | Request | Answer |
 | --- | --- |
 | `POST login`, correct credentials | `303` to the admin root with a new session cookie; any previous session token is closed, never reused |
-| `POST login`, wrong username or password | `401` "Wrong username or password." |
+| `POST login`, wrong username or password, including a username containing NUL | `401` "Wrong username or password." |
 | `POST login`, expired or forged form | `403` "The form expired or is invalid. Reload and try again." |
 | `POST login`, too many attempts | `429` (see [limit sign-in attempts](#limit-sign-in-attempts)) |
 | `GET login` while signed in | `303` to the admin root |
@@ -228,7 +228,7 @@ A superuser sees a **Users** section in the sidebar: create a user, choose the m
 * Only a superuser opens it. No grant does, because a user who could edit users could grant itself everything.
 * The permission checkboxes list `view`, `add`, `change` and `delete` for each registered model, then one "open" checkbox for each [custom page](admin-customize.md#add-a-page) that has its own grant.
 * An empty password on edit keeps the current one. A new one signs the user out everywhere. Passwords are never written back into the page.
-* You cannot deactivate yourself, remove your own superuser status or delete yourself. Every write checks that an active superuser remains; `hinoki admin create-superuser` recovers if two superusers demote each other at the same instant.
+* You cannot deactivate yourself, remove your own superuser status or delete yourself. The Users section serializes edits and deletions so an active superuser remains. If two superusers try to demote each other at once, only one demotion can succeed.
 * Deleting a user removes its sessions and grants.
 
 `Admin(users=AdminAccounts(), manage_users=False)` leaves the section out, for a site whose users are created another way. `AdminAccounts.set_active(user, False)` deactivates a user from code and ends its sessions. `AdminAccounts(hasher=...)` takes your own password hasher; see [legacy password hashes](#legacy-password-hashes). For external user tables or SSO, pass `Admin(access=..., logout_url=...)` instead of `users=`.

@@ -152,9 +152,11 @@ retired key is removed.
 | `DatabaseSessionStore()` | Shared by workers through the application's `Database` | No configured row cap; call `purge_expired()` from a scheduled maintenance task |
 
 `DatabaseSessionStore` depends on `DatabaseModule` when it is not given a
-database directly. It expects the `hinoki_sessions` table. Apply the SQL at
-`migrations_path() / "0001-initial.sql"` through an explicit project migration
-and review/apply that migration before starting the application. Importing the
+database directly. It expects the `hinoki_sessions` table. Review and apply the numbered files from
+`hinoki.sessions.migrations_path()` in order through your project's migrations.
+On MySQL and MariaDB use `0002-subject-collation.mysql.sql` for the second
+migration, including for existing stores. Subject matching is case-sensitive,
+so `await store.delete_by_subject("aB")` leaves sessions for `"ab"` active. Importing the
 module and starting the worker do not create or alter tables.
 `purge_expired()` deletes rows past their absolute expiry, including revoked
 token tombstones; revoked rows remain until that expiry.

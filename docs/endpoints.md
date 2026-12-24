@@ -113,6 +113,8 @@ curl -X QUERY http://127.0.0.1:8000/billing/invoices/search -H 'content-type: ap
 
 ## Bind request values
 
+A NUL character in a bound HTTP path or query parameter fails validation before the handler runs. For example, `?q=a%00b` for `q: str` returns `422` on both ASGI and Kiso.
+
 Typed path parameters come from the path, query parameters from the query string, and a body parameter from the request body. Declare `request: Request` as the first parameter when you need headers, cookies or raw request data; it is injected only when that parameter is annotated.
 
 <!-- doctest: skip reason="fragment: Schema is defined outside this block" -->

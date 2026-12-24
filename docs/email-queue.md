@@ -24,7 +24,9 @@ hinoki migrations plan mailqueue
 hinoki migrations apply mailqueue
 ```
 
-The shipped migration creates one `hinoki_email_outbox` table (plus an index). Times in it are Unix milliseconds. The `message_json` column is a [long text column](models.md#long-text-columns): `text` on SQLite and PostgreSQL, `LONGTEXT` on MySQL and MariaDB, where `text` holds only 64 KiB. The package ships `0001-initial.sql` and `0001-initial.mysql.sql`, and `hinoki migrations apply` runs the MySQL file on MySQL and MariaDB (see [dialect-specific files](migrations.md#dialect-specific-files)), so the commands above need no change on any of the four backends.
+The initial migration creates one `hinoki_email_outbox` table (plus an index). Times in it are Unix milliseconds. The `message_json` column is a [long text column](models.md#long-text-columns): `text` on SQLite and PostgreSQL, `LONGTEXT` on MySQL and MariaDB, where `text` holds only 64 KiB. The package ships `0001-initial.sql` and `0001-initial.mysql.sql`, and `hinoki migrations apply` runs the MySQL file on MySQL and MariaDB (see [dialect-specific files](migrations.md#dialect-specific-files)), so the commands above need no change on any of the four backends.
+
+On MySQL and MariaDB, `0002-key-collation` makes the unique key case-sensitive. Run `hinoki migrations apply mailqueue` for existing outboxes too. The same migration leaves PostgreSQL and SQLite tables unchanged.
 
 ## Enqueue in the transaction
 
@@ -53,13 +55,13 @@ async def invite(address: str) -> None:
 
 `aenqueue` (and `enqueue` in sync code) writes one row with the caller's database, in the active transaction: a commit keeps it and a rollback drops it, so there is no message for an invitation that was never saved. Outside a transaction the row is committed at once.
 
-Pass `EmailQueue(settings.email)` to take `default_sender` and `max_message_bytes` from the application's `EmailSettings`; without settings a message needs an explicit `sender`. The message is checked as far as Python can when it is enqueued, so one that can never be sent raises `EmailError` in the caller's request instead of going dead later. Problems only the SMTP server or the Rust renderer finds (an address the server refuses, say) surface at delivery and make the message `dead`.
+Pass `EmailQueue(settings.email)` to use the worker's default sender, message ID domain and limits. Without settings, supply a `sender` on each message. Before writing a row, `aenqueue` runs the mailer's address, header and body checks and renders the MIME message to check its final size. For example, `to=("invalid",)` raises `EmailError` without storing a message. The worker renders the message again at delivery. Only then can the SMTP server reject a recipient.
 
 A handler can also take the queue as a resource: install `EmailQueueModule(outbox)` (`modules=[EmailQueueModule(outbox)]`) to get the `EmailQueue` as a resource. The module only provides the queue; it starts no worker and creates no table.
 
 ### Idempotency key
 
-`idempotency_key` (at most 128 characters) makes an enqueue repeatable: when the table already holds that key, nothing is written and the existing entry is returned, whatever its state (`pending`, `sending`, `sent` or `dead`). The key is unique in the table, so two concurrent enqueues of one key leave one row. Keys live as long as their rows: `apurge` removes old `sent` rows (or `dead` ones with `statuses=`) and frees their keys. A key prevents a duplicate *enqueue*; it does not make delivery exactly-once.
+`idempotency_key` (at most 128 characters) makes an enqueue repeatable: when the table already holds that key, nothing is written and the existing entry is returned, whatever its state (`pending`, `sending`, `sent` or `dead`). Keys such as `invite:aB` and `invite:ab` are distinct. The key is unique in the table, so two concurrent enqueues of one key leave one row. Keys live as long as their rows: `apurge` removes old `sent` rows (or `dead` ones with `statuses=`) and frees their keys. A key prevents a duplicate *enqueue*; it does not make delivery exactly-once.
 
 ### Bounds
 
@@ -89,6 +91,8 @@ hinoki mail worker --concurrency 4 --send-timeout 90 --shutdown-timeout 30
 ### Claims and leases
 
 A worker claims one ready message at a time: on PostgreSQL, MySQL and MariaDB the candidate row is selected with `FOR UPDATE SKIP LOCKED`, and on every dialect the claiming `UPDATE` only succeeds while the row is still `pending`, so two workers never hold the same message. The claim sets `status = 'sending'`, counts the attempt and takes a lease of `lease_seconds`. The worker's `ack` and `fail` only apply while it still holds the lease; a worker that lost its lease cannot overwrite the new owner's result (`lost_lease` in its stats).
+
+If a claim fails with a database error, the loop logs the failure and waits for `poll_interval` before polling again. A failed lease scan retries at the next scan interval. The one-shot `run_once()` reports claim errors to its caller.
 
 A worker polls for leases that ran out (its own and others') every ten seconds. Such a message was being sent by a worker that died or hung, so the outcome is unknown: it goes back to `pending` with `possibly_sent` set, or to `dead` when it has no attempts left or `possibly_sent="hold"`.
 
@@ -150,7 +154,7 @@ hinoki mail queue dead [TARGET] [--limit 100]
 hinoki mail queue requeue MAIL_ID [TARGET]
 ```
 
-`requeue` exits `1` when no dead message has that id. `EmailQueueWorker.stats()` returns `sent`, `retried`, `dead`, `lost_lease`, `reclaimed` and `in_flight` for one worker process. The queue exports no Prometheus metrics.
+If the application raises `SystemExit(2)` during startup, both `hinoki mail worker` and `hinoki mail queue stats` exit with status `2`. `requeue` exits `1` when no dead message has that id. `EmailQueueWorker.stats()` returns `sent`, `retried`, `dead`, `lost_lease`, `reclaimed` and `in_flight` for one worker process. The queue exports no Prometheus metrics.
 
 Purge old `sent` and `dead` rows yourself (`apurge`, from a [management command](cli.md#manage) or a scheduled job): the table is not trimmed automatically.
 

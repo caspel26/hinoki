@@ -103,4 +103,4 @@ hinoki worker --queues default,mail --concurrency 8
 The worker restores the W3C `traceparent` captured at enqueue time, enforces
 each job's `timeout`, survives transient database/backend errors on reclaim or
 claim with bounded backoff, and always drains in-flight jobs gracefully on
-`SIGTERM`/`SIGINT`.
+`SIGTERM`/`SIGINT`. An explicit application exit such as `SystemExit(2)` during startup gives `hinoki worker` the same exit status.
