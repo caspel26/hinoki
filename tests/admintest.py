@@ -639,6 +639,7 @@ def test_admin_list_helpers_cover_single_search_ordering_and_pagination_gaps() -
             search=(),
             model=Note,
             shown_columns=lambda: ("title",),
+            masked=(),
             ordering=("-title",),
         ),
     )
@@ -651,7 +652,7 @@ def test_admin_list_helpers_cover_single_search_ordering_and_pagination_gaps() -
 
     extra_column = cast(
         ModelAdmin[Any],
-        SimpleNamespace(model=Note, shown_columns=lambda: ("virtual",)),
+        SimpleNamespace(model=Note, shown_columns=lambda: ("virtual",), masked=()),
     )
     headings = str(
         table_head(
