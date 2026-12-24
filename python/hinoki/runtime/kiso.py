@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import logging
 import os
 import signal
@@ -41,6 +42,8 @@ from hinoki.errors import InvalidBody
 from hinoki.http.stream import EventStream, Sourced
 from hinoki.mail import Mailer
 from hinoki.runtime import banner
+from hinoki.runtime.endings import handler_error
+from hinoki.runtime.lifespan import lifespan_ended
 from hinoki.runtime.listener import inherited_address, open_listener, signal_ready
 from hinoki.runtime.nativelane import (
     NativeLane,
@@ -289,11 +292,17 @@ class KisoWorker:
         }
 
     async def _lifespan(self, event: str) -> dict[str, Any]:
-        """Send one lifespan event through the ASGI adapter and wait for its answer."""
-        if self._lifespan_task is None:
-            self._lifespan_task = asyncio.create_task(
+        """Send one lifespan event through the ASGI adapter and wait for its
+        answer. A loop that a ``KeyboardInterrupt`` stopped has cancelled the
+        task before the shutdown: a new one then serves it (the state is the
+        adapter's), so the worker's resources are still closed."""
+        task = self._lifespan_task
+        if task is None or task.done() or task.cancelling():
+            self._inbox, self._outbox = asyncio.Queue(), asyncio.Queue()
+            task = self._lifespan_task = asyncio.create_task(
                 self.adapter({"type": "lifespan"}, self._inbox.get, self._outbox.put)
             )
+            task.add_done_callback(functools.partial(lifespan_ended, self._outbox))
         await self._inbox.put({"type": f"lifespan.{event}"})
         return await self._outbox.get()
 
@@ -642,9 +651,8 @@ class KisoWorker:
                 await self.pipeline.run_websocket(
                     rid, route, socket, admitted, unquote(request.path)
                 )
-        except Exception:
-            log.exception("request %s failed", rid)
-            self._fail(request)
+        except BaseException as exc:
+            self._failed(request, exc)
 
     async def _serve_failure(
         self, request: core.PreparedRequest, failure: core.NativeFailure
@@ -656,9 +664,8 @@ class KisoWorker:
         try:
             response = await self._serve_native_failure(request, failure)
             request.respond_final(response.status, response.headers, response.body)
-        except Exception:
-            log.exception("request %s failed", request.request_id)
-            self._fail(request)
+        except BaseException as exc:
+            self._failed(request, exc)
 
     def _answer_failure(
         self, request: core.PreparedRequest, failure: core.NativeFailure
@@ -689,6 +696,13 @@ class KisoWorker:
             log.exception("request %s could not be answered", request.request_id)
             self._fail(request)
         return True
+
+    def _failed(self, request: core.PreparedRequest, exc: BaseException) -> None:
+        """Log and answer what a request's task raised past the pipeline. A
+        cancelled task raises again: its request is dropped unanswered."""
+        error = handler_error(exc)
+        log.error("request %s failed", request.request_id, exc_info=error)
+        self._fail(request)
 
     def _fail(self, request: core.PreparedRequest) -> None:
         """Answer a request the worker could not serve with the usual 500."""
@@ -820,11 +834,10 @@ class KisoWorker:
                     response.body,
                     _with_rate_limit(context.route_headers.get()),
                 )
-        except Exception:
-            log.exception("request %s failed", request.request_id)
+        except BaseException as exc:
             # The route's own headers may be what failed; the 500 must not reuse them.
             context.route_headers.set(())
-            self._fail(request)
+            self._failed(request, exc)
 
     async def _send_native_final(
         self, request: core.PreparedRequest, response: Response
@@ -837,9 +850,9 @@ class KisoWorker:
                     self._send_native_strict(request, response.status, headers, payload)
                 else:
                     request.respond_final_json(response.status, headers, payload)
-            except Exception as error:
+            except BaseException as error:
                 err = await self.pipeline.handle_native_error(
-                    error,
+                    handler_error(error),
                     request.request_id,
                     metadata=self.pipeline.native_metadata(request),
                 )
@@ -857,7 +870,7 @@ class KisoWorker:
         try:
             request.respond_final_json(status, headers, payload, True)
             return
-        except Exception:  # noqa: S110 - the checked path below answers it
+        except BaseException:  # noqa: S110 - the checked path below answers it
             pass
         action = request.action
         if action is not None:

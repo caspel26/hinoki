@@ -43,6 +43,7 @@ from hinoki.orm.projection import _ProjectedItem, _ProjectedList, _ProjectedPage
 from hinoki.resources import UserLookup
 from hinoki.runtime.answers import answer_status
 from hinoki.runtime.binding import BODY_METHODS, Binding, parse_query
+from hinoki.runtime.endings import handler_error
 from hinoki.runtime.nativeproof import (
     hook_of,
     is_async,
@@ -357,6 +358,10 @@ def resume(coro: Any, yielded: Any) -> Generator[Any, Any, Any]:
             return stop.value
 
 
+def _raise(error: BaseException) -> None:
+    raise error
+
+
 class Run:
     """One request in the lane."""
 
@@ -655,12 +660,8 @@ class NativeLane:
     ) -> None:
         binding = self.direct[action]
         rid = request.request_id
-        if isinstance(error, Exception):
-            resolved = self.pipeline.native_context(rid) if ctx is None else ctx
-            self._translate_now(Run(request, binding, resolved, rid), error)
-        else:
-            log.error("native handler of %s ended with %r", rid, error)
-            self.fail(request)
+        resolved = self.pipeline.native_context(rid) if ctx is None else ctx
+        self._ended(Run(request, binding, resolved, rid), error, None)
 
     def start(self, request: core.PreparedRequest) -> bool:  # noqa: PLR0911 - one exit per start
         """Drive the request's handler; ``False`` leaves it to the asyncio path."""
@@ -725,10 +726,12 @@ class NativeLane:
                 coro = handler(**binding.complete_native_args(request.native_args))
             else:
                 coro = handler()
-        except Exception as error:
+        except BaseException as error:
             rid = request.request_id
-            self._translate_now(
-                Run(request, binding, self.pipeline.native_context(rid), rid), error
+            self._ended(
+                Run(request, binding, self.pipeline.native_context(rid), rid),
+                error,
+                None,
             )
             return
         self._start_direct_coro(request, binding, coro)
@@ -744,8 +747,8 @@ class NativeLane:
         ctx = self.pipeline.native_context(rid)
         try:
             kind, payload = core.step_native_first(coro, ctx)
-        except Exception as error:
-            self._translate_now(Run(request, binding, ctx, rid), error)
+        except BaseException as error:
+            self._ended(Run(request, binding, ctx, rid), error, None)
             return
         if kind == 0:
             self._send_direct(request, binding, ctx, rid, payload)
@@ -790,7 +793,7 @@ class NativeLane:
                 try:
                     request.respond_final_json(status, None, value, True)
                     return
-                except Exception:  # noqa: S110 - fall back to checked path below
+                except BaseException:  # noqa: S110 - fall back to checked path below
                     pass
                 self._send_direct_checked(request, binding, ctx, rid, value, True)
                 return
@@ -826,8 +829,8 @@ class NativeLane:
                 return
             out_status = HTTPStatus.NO_CONTENT if status == HTTPStatus.OK else status
             request.respond_final(out_status, [], b"")
-        except Exception as error:
-            self._translate_now(Run(request, binding, ctx, rid), error)
+        except BaseException as error:
+            self._ended(Run(request, binding, ctx, rid), error, None)
 
     def _done_direct(
         self, run: Run, value: Any, error: BaseException | None, reason: str | None
@@ -845,18 +848,8 @@ class NativeLane:
         self.runs.discard(run)
         if error is None:
             self._send_direct(run.request, run.binding, run.ctx, run.rid, value)
-        elif isinstance(error, asyncio.CancelledError):
-            if reason == "deadline":
-                _set_run_meta(run)
-                app = getattr(self.pipeline, "app", None)
-                errors = getattr(app, "errors", None)
-                fmt = getattr(errors, "formatter", None)
-                self._respond(run, run.ctx.run(timeout_response, fmt))
-        elif isinstance(error, Exception):
-            self._translate_now(run, error)
         else:
-            log.error("native handler of %s ended with %r", run.rid, error)
-            self.fail(run.request)
+            self._ended(run, error, reason)
 
     def _foreign_direct(self, run: Run, *handover: Any) -> None:
         if threading.get_ident() != self.thread:
@@ -933,7 +926,14 @@ class NativeLane:
             else:
                 log.error("native handler of %s returned no response", run.rid)
                 self.fail(run.request)
-        elif isinstance(error, asyncio.CancelledError):
+        else:
+            self._ended(run, error, reason)
+
+    def _ended(self, run: Run, error: BaseException, reason: str | None) -> None:
+        """Answer a run that raised. ``reason`` is why the driver cancelled it;
+        without one a ``CancelledError`` is the handler's own, an error like any
+        other."""
+        if isinstance(error, asyncio.CancelledError) and reason is not None:
             if reason == "deadline":
                 _set_run_meta(run)
                 app = getattr(self.pipeline, "app", None)
@@ -941,11 +941,22 @@ class NativeLane:
                 fmt = getattr(errors, "formatter", None)
                 self._respond(run, run.ctx.run(timeout_response, fmt))
             # Cancelled at shutdown: dropped unanswered, as a cancelled task is.
-        elif isinstance(error, Exception):
-            self._translate_now(run, error)
-        else:
-            log.error("native handler of %s ended with %r", run.rid, error)
+            return
+        try:
+            failure = handler_error(error, cancelled=False)
+        except BaseException as stop:
+            log.error("native handler of %s ended with %r", run.rid, stop)
             self.fail(run.request)
+            self._stop_loop(stop)
+            return
+        self._translate_now(run, failure)
+
+    def _stop_loop(self, error: BaseException) -> None:
+        """A ``KeyboardInterrupt`` ends the worker, as one that leaves a task
+        does: raised in a loop callback it stops the loop. From here it would
+        only reach the driver, which cannot pass it on."""
+        if isinstance(error, KeyboardInterrupt):
+            self.loop.call_soon_threadsafe(_raise, error)
 
     def _foreign(self, run: Run, *handover: Any) -> None:
         if threading.get_ident() != self.thread:
@@ -965,7 +976,9 @@ class NativeLane:
     async def _answer(self, run: Run, work: Awaitable[Response]) -> None:
         try:
             response = await work
-        except Exception:
+        except BaseException as exc:
+            # A cancellation passes: the drive was cancelled at shutdown.
+            handler_error(exc, cancelled=True)
             self._broken(run)
             return
         error = self._send(run, response)
@@ -1019,8 +1032,8 @@ class NativeLane:
                     run.request.respond_final_json(
                         response.status, headers, response.payload
                     )
-            except Exception as error:
-                return error
+            except BaseException as error:  # a computed field runs while encoding
+                return handler_error(error, cancelled=False)
             return None
         try:
             run.request.respond_final(response.status, headers, response.body)
@@ -1040,7 +1053,7 @@ class NativeLane:
         try:
             run.request.respond_final_json(status, headers, payload, True)
             return
-        except Exception:  # noqa: S110 - the checked path below answers it
+        except BaseException:  # noqa: S110 - the checked path below answers it
             pass
         # Before the check, so an error raised there still disables it.
         object.__setattr__(run.binding, "fused_check", False)

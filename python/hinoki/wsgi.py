@@ -18,12 +18,17 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import functools
+import logging
 import threading
 from collections.abc import Callable, Iterable
 from http import HTTPStatus
 from typing import Any
 
 from hinoki.routing import STATIC_ATTR
+from hinoki.runtime.lifespan import lifespan_ended
+
+log = logging.getLogger("hinoki.runtime")
 
 
 class WSGIStartupError(RuntimeError):
@@ -56,7 +61,7 @@ class WSGIAdapter:
                 return
             loop = asyncio.new_event_loop()
             thread = threading.Thread(
-                target=loop.run_forever, name="hinoki-wsgi-loop", daemon=True
+                target=run_loop, args=(loop,), name="hinoki-wsgi-loop", daemon=True
             )
             thread.start()
             self._loop, self._thread = loop, thread
@@ -106,6 +111,7 @@ class WSGIAdapter:
 
         scope = {"type": "lifespan", "asgi": {"version": "3.0"}}
         self._lifespan = asyncio.create_task(self.app(scope, inbox.get, send))
+        self._lifespan.add_done_callback(functools.partial(lifespan_ended, events))
         await inbox.put({"type": "lifespan.startup"})
         reply = await events.get()
         if reply["type"] != "lifespan.startup.complete":
@@ -185,6 +191,20 @@ class WSGIAdapter:
 
         await self.app(scope, receive, send)
         return status, headers, b"".join(chunks)
+
+
+def run_loop(loop: asyncio.AbstractEventLoop) -> None:
+    """Run ``loop`` until it is stopped. asyncio lets a ``SystemExit`` or a
+    ``KeyboardInterrupt`` that leaves a task end ``run_forever``; every later
+    request would then wait for a loop nobody runs. The loop goes on instead,
+    and whoever waits for that task still gets the exception."""
+    while True:
+        try:
+            loop.run_forever()
+        except (SystemExit, KeyboardInterrupt) as error:
+            log.error("a task on the WSGI loop raised %r", error, exc_info=error)
+        else:
+            return
 
 
 def static_name(route: Any) -> str:

@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 from weakref import WeakValueDictionary
 
 from hinoki.core import UniqueViolation, encode_json
+from hinoki.runtime.endings import handler_error
 from hinoki.settings import CookieFormat
 
 if TYPE_CHECKING:
@@ -1601,7 +1602,8 @@ class ErrorRegistry:
             result = handler(exc)
             if inspect.isawaitable(result):
                 result = await result
-        except Exception:
+        except BaseException as failure:
+            handler_error(failure)  # raises what is not the handler's own failure
             return None
         return result if isinstance(result, APIError) else None
 

@@ -22,6 +22,7 @@ from hinoki.errors import (
     is_wire_only,
 )
 from hinoki.renderers import JSONRenderer
+from hinoki.runtime.endings import handler_error
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -259,7 +260,8 @@ def format_error(
                 if name.lower() == b"allow"
             )
         return Response(checked.status, checked.body, headers)
-    except Exception:
+    except BaseException as exc:
+        handler_error(exc)  # raises what is not the formatter's own failure
         # Formatter exceptions can contain request data or secrets.
         log.warning("error_formatter failed; using default error response")
         return default

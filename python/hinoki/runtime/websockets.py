@@ -8,7 +8,6 @@ and the connection is closed with the code that says how it ended.
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass
@@ -17,6 +16,7 @@ from typing import Any
 
 from hinoki.auth import Caller, session_auth
 from hinoki.runtime.binding import parse_query
+from hinoki.runtime.endings import handler_error
 from hinoki.runtime.requests import authorize
 from hinoki.runtime.responses import HTTPError
 from hinoki.websocket import (
@@ -146,10 +146,9 @@ async def run(
         await route.handler(*owner, **admitted.kwargs, **{route.socket: socket})
     except WebSocketClosed:
         pass
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.exception("WebSocket %s failed", route.name)
+    except BaseException as exc:
+        error = handler_error(exc)  # raises a cancellation that was asked for
+        log.error("WebSocket %s failed", route.name, exc_info=error)
         code, reason = CloseCode.INTERNAL_ERROR, "internal error"
     with contextlib.suppress(Exception):
         await transport.close(int(code), reason)
