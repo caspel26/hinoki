@@ -11,8 +11,8 @@ related:
 From the project directory:
 
 ```sh
-hinoki dev
-hinoki serve
+uv run hinoki dev
+uv run hinoki serve
 ```
 
 `hinoki dev` reloads on every change while you work; `hinoki serve` runs without

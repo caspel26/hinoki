@@ -76,8 +76,8 @@ hinoki migrations apply          # runs it, explicitly
 ```sh
 hinoki new blog
 cd blog
-hinoki dev          # API docs at http://127.0.0.1:8000/docs
-hinoki routes       # every route with its access policy
+uv run hinoki dev   # API docs at http://127.0.0.1:8000/docs
+uv run hinoki routes # every route with its access policy
 ```
 
 Beyond this tour the release covers authentication and access policies, SQLite, PostgreSQL, MySQL and MariaDB, a cache, events, email, storage, background jobs and outbound HTTP clients, an admin, MCP servers for the application and for development, and `hinoki llms` for coding agents. The entries below list each one. Four complete projects in `examples/` (Notes, Tracker, Blog, Mailroom) show them together.
