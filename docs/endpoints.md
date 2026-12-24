@@ -324,7 +324,7 @@ async def limits() -> dict[str, int]:
     return {"max_items": 100}
 ```
 
-The handler does not run per request, so its side effects (logging, counters) do not happen and its result is frozen until the worker restarts. Use it only for static data. Startup fails with a clear error when the action cannot be answered this way: a handler that is not an `async def` without parameters, one that returns `None` or a `Response`, or an action with an `access` policy. `rate_limit=`, `middleware=` and `pagination` are refused at declaration. With CORS configured, and on servers other than Kiso, the action runs normally on each request.
+The handler does not run per request, so its side effects (logging, counters) do not happen and its result is frozen until the worker restarts. Use it only for static data. Startup fails with a clear error when the action cannot be answered this way: a handler that is not an `async def` without parameters, one that uses `await`, one that returns `None` or a `Response`, or an action with an `access` policy. `rate_limit=`, `middleware=` and `pagination` are refused at declaration. With CORS configured, and on servers other than Kiso, the action runs normally on each request.
 
 ### Rate limit an action
 
