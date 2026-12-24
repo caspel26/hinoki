@@ -98,6 +98,12 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _handle_items(self) -> None:
+        if self.path == "/v1/items?page=1":
+            self._send_redirect("?page=2")
+        else:
+            self._send_json(200, {"path": self.path})
+
     def do_GET(self) -> None:
         path = self.path.split("?", 1)[0]
         static: dict[str, tuple[int, object]] = {
@@ -105,9 +111,16 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
             "/item": (200, {"name": "bolt", "count": 4}),
             "/fail": (404, {"error": "missing"}),
         }
+        redirects = {
+            "/redirect-cross": f"{self.secondary_url}/landed",
+            "/redirect-userinfo": "http://user:pw@127.0.0.1/x",
+            "/redirect-loop": "/redirect-loop",
+        }
         if path in static:
             status, payload = static[path]
             self._send_json(status, payload)
+        elif path in redirects:
+            self._send_redirect(redirects[path])
         elif path == "/flaky":
             self._handle_flaky()
         elif path == "/slow":
@@ -115,12 +128,8 @@ class _PrimaryHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"slow": True})
         elif path == "/big":
             self._handle_big()
-        elif path == "/redirect-cross":
-            self._send_redirect(f"{self.secondary_url}/landed")
-        elif path == "/redirect-userinfo":
-            self._send_redirect("http://user:pw@127.0.0.1/x")
-        elif path == "/redirect-loop":
-            self._send_redirect("/redirect-loop")
+        elif path == "/v1/items":
+            self._handle_items()
         else:
             self._send_json(200, {"ok": True})
 
@@ -566,6 +575,20 @@ async def test_an_unusable_redirect_location_raises_the_client_error(
         with pytest.raises(BillingUnavailable) as raised:
             await client.aget("/redirect-userinfo")
     assert isinstance(raised.value.__cause__, ClientProtocolError)
+
+
+async def test_query_only_redirect_keeps_last_path_segment(
+    http_servers: tuple[str, str, dict[str, Any]],
+) -> None:
+    base_url, _, _ = http_servers
+    async with HTTPClient(
+        base_url=base_url,
+        follow_redirects=True,
+        allow_private_addresses=True,
+    ) as client:
+        res = await client.aget("/v1/items?page=1")
+    assert res.status == 200
+    assert res.json() == {"path": "/v1/items?page=2"}
 
 
 async def test_unknown_request_kwargs_are_rejected_async() -> None:
