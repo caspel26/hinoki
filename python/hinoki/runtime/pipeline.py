@@ -1977,8 +1977,12 @@ class Pipeline:
             skey,
             req_hash,
             response.status,
+            # A cookie is a credential of the first answer (a session token): it is
+            # never written to the store, so a replay has none.
             tuple(
-                (k.decode("latin-1"), v.decode("latin-1")) for k, v in response.headers
+                (k.decode("latin-1"), v.decode("latin-1"))
+                for k, v in response.headers
+                if k.lower() != b"set-cookie"
             ),
             response.body,
             policy.ttl,
