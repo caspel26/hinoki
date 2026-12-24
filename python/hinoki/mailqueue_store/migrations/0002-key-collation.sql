@@ -1,0 +1,1 @@
+-- idempotency_key comparisons are already case-sensitive on PostgreSQL and SQLite.

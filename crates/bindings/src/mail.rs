@@ -413,6 +413,18 @@ impl PyMailer {
         })
     }
 
+    /// Validate a queued message without sending it or counting a delivery.
+    fn validate<'py>(&self, py: Python<'py>, message: Message<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::db::ensure_runtime();
+        let mailer = Arc::clone(&self.inner);
+        message
+            .check(mailer.limits())?
+            .map_err(|error| email_error(py, &error))?;
+        let parts = message.into_parts()?;
+        let work = async move { mailer.validate(parts.into_draft()?).await };
+        completion::submit_with(py, work, nothing, (failed, panicked))
+    }
+
     /// Send a message (a dict, see `Message`). Resolves to
     /// `(message_id, recipients, attempts, raw)`; `raw` is the rendered message
     /// for the console and memory backends and `None` for SMTP.

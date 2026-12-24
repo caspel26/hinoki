@@ -223,6 +223,13 @@ impl Mailer {
             .map_err(|_| MailError::new(Kind::Protocol))?
     }
 
+    /// Check the full MIME message, including its encoded size, without delivery.
+    pub async fn validate(&self, draft: Draft) -> Result<(), MailError> {
+        self.render(draft, Instant::now() + self.timeout)
+            .await
+            .map(drop)
+    }
+
     /// Check that the transport can deliver (SMTP: connect and authenticate).
     pub async fn check(&self) -> Result<(), MailError> {
         if self.closed.load(Ordering::Acquire) {
