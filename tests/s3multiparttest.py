@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from datetime import UTC, datetime, tzinfo
 from io import BytesIO
@@ -11,11 +13,12 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from hinoki.core import ClientTimeoutError
 from hinoki.fields import Secret
 from hinoki.http.clients import HTTPClient
-from hinoki.s3 import S3FileStorage, S3Settings
+from hinoki.s3 import CompletedPart, S3FileStorage, S3Settings
 from hinoki.s3_types import _parse_xml, _xml_list, _xml_str
-from hinoki.storage import FileTooLarge, StorageError
+from hinoki.storage import FileTooLarge, StorageError, StorageUnavailable
 
 ACCESS = "AKIATESTSYNTHETIC00"
 SECRET = "synthetic-secret-access-key-value"
@@ -306,3 +309,125 @@ def test_streaming_multipart_upload_sync_and_asave_threshold() -> None:
         big = storage.save(big_payload, content_type="application/octet-stream")
         assert big.size == len(big_payload)
         assert fake.objects[big.key][0] == big_payload
+
+
+async def test_asave_aborts_multipart_upload_on_first_flush_part_failure() -> None:
+    fake = MultipartFakeS3()
+    fake.fail_part = 2
+    storage = make_storage(
+        fake,
+        part_bytes=PART_SIZE,
+        threshold_bytes=PART_SIZE,
+        max_multipart_bytes=PART_SIZE * 4,
+        concurrency=2,
+    )
+    with pytest.raises(StorageUnavailable):
+        await storage.asave(b"x" * (PART_SIZE * 3), content_type="text/plain")
+    assert fake.uploads == {}
+    assert len(fake.aborted) == 1
+
+
+class _SlowMultipartFakeS3(MultipartFakeS3):
+    async def __call__(
+        self,
+        scope: Mapping[str, object],
+        receive: Callable[[], Awaitable[Mapping[str, object]]],
+        send: Callable[[Mapping[str, object]], Awaitable[None]],
+    ) -> None:
+        await asyncio.sleep(0.05)
+        await super().__call__(scope, receive, send)
+
+
+def _run_stream_in_thread(
+    storage: S3FileStorage,
+    chunks: int,
+    *,
+    max_bytes: int | None = None,
+) -> tuple[bool, list[BaseException]]:
+    errors: list[BaseException] = []
+
+    def target() -> None:
+        try:
+            storage.save_stream(
+                (b"z" * (1024 * 1024) for _ in range(chunks)),
+                max_bytes=max_bytes,
+            )
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(5.0)
+    return thread.is_alive(), errors
+
+
+def test_save_stream_threaded_does_not_block_on_early_failure() -> None:
+    oversize_fake = _SlowMultipartFakeS3()
+    oversize_storage = make_storage(oversize_fake, max_multipart_bytes=40 * 1024 * 1024)
+    with oversize_storage:
+        alive, errors = _run_stream_in_thread(
+            oversize_storage, 30, max_bytes=PART_SIZE * 2 + 100
+        )
+    assert not alive
+    assert len(errors) == 1
+    assert isinstance(errors[0], FileTooLarge)
+    assert oversize_fake.uploads == {}
+
+    failing_fake = _SlowMultipartFakeS3()
+    failing_fake.fail_part = 1
+    failing_storage = make_storage(failing_fake, max_multipart_bytes=40 * 1024 * 1024)
+    with failing_storage:
+        alive, errors = _run_stream_in_thread(failing_storage, 30)
+    assert not alive
+    assert len(errors) == 1
+    assert isinstance(errors[0], StorageUnavailable)
+    assert failing_fake.uploads == {}
+    assert len(failing_fake.aborted) == 1
+
+
+async def test_complete_multipart_upload_is_not_retried_blindly() -> None:
+    calls: list[tuple[str, str]] = []
+
+    async def timeout_on_complete(
+        scope: Mapping[str, object],
+        receive: Callable[[], Awaitable[Mapping[str, object]]],
+        send: Callable[[Mapping[str, object]], Awaitable[None]],
+    ) -> None:
+        while (await receive()).get("more_body"):
+            pass
+        method = str(scope["method"])
+        raw_qs = scope.get("query_string", b"")
+        qs = raw_qs.decode() if isinstance(raw_qs, bytes) else ""
+        calls.append((method, qs))
+        if len(calls) == 1:
+            raise ClientTimeoutError("lost response after completion")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 404,
+                "headers": [(b"content-type", b"application/xml")],
+            }
+        )
+        await send(
+            {
+                "type": "http.response.body",
+                "body": b"<Error><Code>NoSuchUpload</Code></Error>",
+            }
+        )
+
+    storage = S3FileStorage(
+        S3Settings(
+            bucket="photos",
+            endpoint=ENDPOINT,
+            access_key_id=Secret(ACCESS),
+            secret_access_key=Secret(SECRET),
+            retries=3,
+        ),
+        client=HTTPClient.fake(app=timeout_on_complete),
+        clock=FixedClock,
+    )
+    with pytest.raises(StorageUnavailable):
+        await storage.acomplete_multipart_upload(
+            "ab/cd", "u1", [CompletedPart(1, '"etag1"')]
+        )
+    assert len(calls) == 1
