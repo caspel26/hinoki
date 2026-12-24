@@ -1,5 +1,7 @@
 """The admin's Users section: a superuser manages the other users."""
 
+import asyncio
+import os
 import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -7,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from urllib.parse import urlencode
+from uuid import uuid4
 
 import pytest
 
@@ -18,13 +21,16 @@ from hinoki.admin.users import (
     AdminGrant,
     AdminSession,
     AdminUser,
+    AdminUserError,
     migrations_path,
 )
-from hinoki.auth import BaseAuth
+from hinoki.admin.users.useradmin import UserAdmin
+from hinoki.auth import BaseAuth, Caller
 from hinoki.crypto import PasswordHasher
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.orm import Model, migrator, pk, use_database
+from hinoki.orm.migrations import statements
 from hinoki.settings import AdminSettings, AppSettings, Secret
 from hinoki.testing import ASGIClient, Response
 
@@ -511,9 +517,6 @@ async def test_users_forms_hash_before_the_write_and_hold_no_route_connection() 
 async def test_the_guard_refuses_a_write_that_would_leave_no_active_superuser(
     world: tuple[ASGIClient, Database],
 ) -> None:
-    from hinoki.admin.users import AdminUserError  # noqa: PLC0415 - only this test
-    from hinoki.admin.users.useradmin import UserAdmin  # noqa: PLC0415
-
     _ = world
     only = await accounts().create_user("only", PASSWORD, superuser=True)
     await UserAdmin.keep_a_superuser()  # one active superuser: fine
@@ -774,3 +777,68 @@ async def test_slash_redirect_never_leaves_the_site_or_breaks_the_header(
     response = await view(None, cast(Any, request))
     assert response.status == 308
     assert dict(response.headers)[b"location"] == expected.encode()
+
+
+async def test_concurrent_demotions_preserve_a_superuser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = os.getenv("HINOKI_TEST_DATABASE_URL")
+    if not url or not url.startswith(("postgres:", "postgresql:")):
+        pytest.skip("needs PostgreSQL")
+    table = "demote_" + uuid4().hex
+    sql = statements((migrations_path() / "0001-initial.sql").read_text())[0]
+    db = await Database.connect(url)
+    other = await Database.connect(url)
+    try:
+        await db.aexecute(sql.replace(AdminUser.__table__, table))
+        monkeypatch.setattr(AdminUser, "__table__", table)
+        with use_database(db):
+            await racing_demotions(db, other)
+    finally:
+        await db.aexecute(f"DROP TABLE IF EXISTS {table}")
+        other.close()
+        db.close()
+
+
+async def racing_demotions(db: Database, other: Database) -> None:
+    service = accounts()
+    admin = UserAdmin()
+    admin.site = Admin(users=service)
+    a = await service.create_user("one", PASSWORD, superuser=True)
+    b = await service.create_user("two", PASSWORD, superuser=True)
+
+    async def second() -> None:
+        with use_database(other):
+            await admin.save({"is_superuser": False}, Caller(str(b.id), b), a)
+
+    async with db.atomic():
+        await admin.save({"is_superuser": False}, Caller(str(a.id), a), b)
+        task = asyncio.create_task(second())
+        # The second write must wait for the first transaction to commit.
+        await asyncio.wait({task}, timeout=0.25)
+    with pytest.raises(AdminUserError, match="at least one active"):
+        await asyncio.wait_for(task, 5)
+    assert await AdminUser.filter(is_superuser=True, is_active=True).acount() == 1
+
+
+async def test_nul_username_never_reaches_a_text_comparison(
+    world: tuple[ASGIClient, Database],
+) -> None:
+    client, database = world
+    # SQLite accepts NUL. A stored name containing it must still be unusable.
+    user = await accounts().create_user("guest", PASSWORD)
+    await database.aexecute(
+        "UPDATE hinoki_admin_users SET username = ? WHERE username = ?",
+        "a\x00b",
+        user.username,
+    )
+    page = await client.get("/admin/login")
+    csrf = token_of(page)
+    reply = await client.post(
+        "/admin/login",
+        body=urlencode(
+            {"username": "a\x00b", "password": PASSWORD, "csrf": csrf}
+        ).encode(),
+        headers={**FORM, "cookie": f"hinoki_csrf={csrf}"},
+    )
+    assert reply.status == 401

@@ -234,6 +234,10 @@ async def test_the_choices_and_the_search_are_bounded(
     narrow = await client.request(
         "GET", f"/admin/posts/{post.id}", query="link_q_tag_ids=beta", headers=STAFF
     )
+    nul = await client.request(
+        "GET", f"/admin/posts/{post.id}", query="link_q_tag_ids=be%00ta", headers=STAFF
+    )
+    assert option_values(nul.body) == option_values(narrow.body)
     assert len(option_values(narrow.body)) == 1
     long_search = "x" * 5000
     huge = await client.request(

@@ -97,6 +97,7 @@ REQUESTS = [
     ("GET", "/direct/required", ""),
     ("GET", "/direct/required", "name=%20ADA%20"),
     ("GET", "/direct/required", "name=ada&dump=x"),
+    ("GET", "/direct/plain", "q=a%00b"),
 ]
 
 
@@ -111,6 +112,7 @@ async def asgi_answers() -> list[tuple[int, Any]]:
 
 async def test_values_defaults_and_problems() -> None:
     found = await asgi_answers()
+    assert found[-1][0] == 422
     assert found[0] == (200, {"q": None, "limit": 20, "code": None, "ratio": None})
     assert found[1] == (200, {"q": "abc", "limit": 7, "code": "x", "ratio": 0.5})
     assert [(d["path"], d["code"]) for d in found[2][1]] == [

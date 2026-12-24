@@ -8,6 +8,8 @@ from uuid import UUID, uuid4
 import pytest
 
 from hinoki import API, Access, Field, Hinoki, Schema, db, http
+from hinoki.auth import Public
+from hinoki.cli.check import public_actions
 from hinoki.errors import RegistrationError
 from hinoki.http import Request
 from hinoki.orm import Model, OnDelete, field, foreign_key
@@ -579,3 +581,45 @@ def test_require_atomic_leaves_the_admins_own_routes_alone() -> None:
     found = RuleSet(Transactions.require_atomic()).run(Project(app))
 
     assert failing(found) == []
+
+
+def test_websocket_rules_and_public_report() -> None:
+    @http.websocket("/feed", message=Address, reply=AccountOut)
+    async def feed(socket: http.WebSocket) -> None: ...
+
+    @http.websocket("/news", access=Public("announcements"))
+    async def news(socket: http.WebSocket) -> None: ...
+
+    @http.websocket("/chat", subprotocols={"chat": Access(auth=TokenAuth())})
+    async def chat(socket: http.WebSocket) -> None: ...
+
+    @http.websocket("/mixed", subprotocols={"one": editor, "two": None})
+    async def mixed(socket: http.WebSocket) -> None: ...
+
+    checked = project(feed, news, chat, mixed)
+    rules = RuleSet(
+        Actions.require_access(),
+        Actions.require_permissions(),
+        Schemas.require_string_limits(),
+        Schemas.forbid_exposure("password_hash"),
+    )
+    found = rules.run(checked)
+    assert sorted(d.rule_id for d in found) == [
+        "HNK-ACC-001",
+        "HNK-ACC-001",
+        "HNK-ACC-002",
+        "HNK-SCH-001",
+        "HNK-SCH-002",
+    ]
+    assert {d.message.split()[1] for d in found if d.rule_id == "HNK-ACC-001"} == {
+        "/feed",
+        "/mixed",
+    }
+    assert public_actions(checked.app) == [
+        {
+            "method": "WEBSOCKET",
+            "path": "/news",
+            "handler": f"{__name__}.{news.__qualname__}",
+            "reason": "announcements",
+        }
+    ]

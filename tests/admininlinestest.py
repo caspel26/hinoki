@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 import pytest
 
 from hinoki import Access, Caller, Hinoki
-from hinoki.admin import Admin, Inline, ModelAdmin
+from hinoki.admin import Admin, AuditEntry, Inline, ModelAdmin
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
 from hinoki.orm import (
@@ -569,3 +569,51 @@ def test_inline_limit_must_be_in_range() -> None:
         )
         with pytest.raises(RegistrationError, match="inlines"):
             site.register(Team, bad_admin)
+
+
+async def test_audit_each_inline_write_under_the_registered_child_slug(
+    database: str,
+) -> None:
+    class Limited(TeamAdmin):
+        inlines = (Inline(Member, fields=("person_id", "role", "active"), limit=2),)
+
+    entries: list[AuditEntry] = []
+
+    async def audit(entry: AuditEntry) -> None:
+        entries.append(entry)
+
+    site = Admin(
+        access=Access(auth=Open(), permissions=[]),
+        secret=SECRET,
+        audit=audit,
+        audit_models=True,
+    )
+    site.register(Team, Limited, slug="teams")
+    site.register(Person, PersonAdmin, slug="people")
+    site.register(Member, MemberAdmin, slug="staff")
+    app = Hinoki(include=[site], modules=[DatabaseModule(database)])
+    data = {
+        **sent(0, key="1", person_id="1", role="dev", active="on"),
+        **sent(1, person_id="1", role="dev"),
+    }
+    assert (await post(app, data)).status == 303
+    assert (await post(app, sent(0, key="1", delete="on"))).status == 303
+    staff = [e for e in entries if e.target_type == "staff"]
+    assert [e.action for e in staff] == ["staff.change", "staff.add", "staff.delete"]
+    assert staff[0].summary == "role"
+    assert staff[0].target_id == staff[2].target_id == "1"
+    assert staff[1].target_id.startswith("new")
+
+
+async def test_custom_inline_limit_on_submit(
+    database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        TeamAdmin,
+        "inlines",
+        (Inline(Member, fields=("person_id", "role", "active"), limit=2),),
+    )
+    assert (
+        await post(application(database), sent(2, person_id="1", role="dev"))
+    ).status == 303
+    assert await members() == BEFORE

@@ -206,15 +206,16 @@ async def test_the_shipped_migration_applies_on_mysql_with_a_long_message() -> N
         await database.aexecute("DROP TABLE IF EXISTS hinoki_email_outbox")
         await migrator.ensure_ledger(database)
         await database.aexecute(
-            "DELETE FROM hinoki_migrations WHERE name = ?",
+            "DELETE FROM hinoki_migrations WHERE name IN (?, ?)",
             "mailqueue-test:0001-initial",
+            "mailqueue-test:0002-key-collation",
         )
         assert await migrator.apply(
             database, MIGRATION.parent, namespace="mailqueue-test"
-        ) == ["0001-initial"]
+        ) == ["0001-initial", "0002-key-collation"]
         assert await migrator.status(
             database, MIGRATION.parent, namespace="mailqueue-test"
-        ) == [("0001-initial", "applied")]
+        ) == [("0001-initial", "applied"), ("0002-key-collation", "applied")]
         (column,) = await database.afetch(
             "SELECT data_type AS kind FROM information_schema.columns WHERE "
             "table_schema = DATABASE() AND table_name = 'hinoki_email_outbox' "
@@ -240,8 +241,9 @@ async def test_the_shipped_migration_applies_on_mysql_with_a_long_message() -> N
     finally:
         await database.aexecute("DROP TABLE IF EXISTS hinoki_email_outbox")
         await database.aexecute(
-            "DELETE FROM hinoki_migrations WHERE name = ?",
+            "DELETE FROM hinoki_migrations WHERE name IN (?, ?)",
             "mailqueue-test:0001-initial",
+            "mailqueue-test:0002-key-collation",
         )
         database.close()
 
@@ -831,3 +833,67 @@ async def test_a_stop_while_waiting_for_a_slot_gives_up_quietly() -> None:
     await asyncio.sleep(0)
     stop.set()
     assert await task is False
+
+
+@pytest.mark.parametrize("operation", ["aclaim", "areclaim_stale"])
+async def test_poll_recovers_from_database_failure(
+    file_db: Database, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    queue = EmailQueue(database=file_db)
+    queued = await queue.aenqueue(hello())
+    original = getattr(queue, operation)
+
+    async def fail_once(*args: object) -> None:
+        monkeypatch.setattr(queue, operation, original)
+        raise db.DatabaseError("temporarily unavailable")
+
+    monkeypatch.setattr(queue, operation, fail_once)
+    mailer = mail.Mailer(EmailSettings(backend="memory"))  # type: ignore[arg-type]
+    stop = asyncio.Event()
+    worker = EmailQueueWorker(queue, mailer, concurrency=1, poll_interval=0.01)
+    task = asyncio.create_task(worker.run(stop))
+    try:
+        async with asyncio.timeout(3):
+            while not task.done() and not mailer.outbox:
+                await asyncio.sleep(0.01)
+    finally:
+        stop.set()
+        try:
+            await asyncio.wait_for(task, 3)
+        finally:
+            await mailer.aclose()
+    assert (await row_of(queue, queued.id)).status == "sent"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        hello("hello\r\nBcc: extra@example.com"),
+        mail.Message(to=("invalid",), sender="a@example.com", subject="x", text="test"),
+        mail.Message(to=("b@example.com",), sender="a@example.com", subject="x"),
+        mail.Message(
+            to=("b@example.com", "c@example.com"),
+            sender="a@example.com",
+            subject="x",
+            text="body",
+        ),
+        mail.Message(
+            to=("b@example.com",), sender="a@example.com", subject="x", text="x" * 950
+        ),
+    ],
+)
+async def test_queue_refuses_the_same_invalid_mail_as_send(
+    file_db: Database, message: mail.Message
+) -> None:
+    settings = EmailSettings(backend="memory", max_recipients=1, max_message_bytes=1024)  # type: ignore[arg-type]
+    queue = EmailQueue(database=file_db, settings=settings)
+    mailer = mail.Mailer(settings)
+    try:
+        with pytest.raises(mail.EmailError) as direct:
+            await mailer.asend(message)
+        with pytest.raises(mail.EmailError) as queued:
+            await queue.aenqueue(message)
+        assert direct.value.kind == queued.value.kind
+        assert (await queue.astats())["pending"] == 0
+    finally:
+        await mailer.aclose()

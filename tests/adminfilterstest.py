@@ -7,6 +7,7 @@ import enum
 import re
 from collections.abc import AsyncIterator
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import urlencode
@@ -17,7 +18,16 @@ from hinoki import Access, Caller, Hinoki
 from hinoki.admin import Admin, Filter, ModelAdmin, listfilters
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
-from hinoki.orm import Model, OnDelete, QuerySet, field, foreign_key, use_database
+from hinoki.jsonvalue import JsonValue
+from hinoki.orm import (
+    Model,
+    OnDelete,
+    QuerySet,
+    current_database,
+    field,
+    foreign_key,
+    use_database,
+)
 from hinoki.testing import ASGIClient
 from tests.adminpagestest import SECRET, Open
 
@@ -411,3 +421,35 @@ async def test_a_related_admin_without_a_row_check_matches_in_the_database(
     monkeypatch.setattr(listfilters, "RELATED_MATCHES", 0)
     status, html = await get(app, **{"f.team__name.eq": "Red"})
     assert status == 400 and "narrow the filter" in html
+
+
+class Product(Model, table="alf_products"):
+    id: int = field(primary_key=True)
+    price: Decimal
+    meta: JsonValue
+
+
+class ProductAdmin(ModelAdmin[Product]):
+    columns = ("id", "price", "meta")
+    filters = ("price",)
+
+
+async def test_sqlite_offers_only_supported_order_and_filters(database: str) -> None:
+    await current_database().aexecute(
+        "CREATE TABLE alf_products (id integer PRIMARY KEY, price text, meta text)"
+    )
+    site = Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+    site.register(Product, ProductAdmin, slug="products")
+    app = Hinoki(include=[site], modules=[DatabaseModule(database)])
+    async with ASGIClient(app) as client:
+        page = await client.get("/admin/products")
+        html = page.raw.decode()
+        assert (
+            "sort=id" in html and "sort=price" not in html and "sort=meta" not in html
+        )
+        assert 'name="f.price.eq"' in html and 'name="f.price.gte"' not in html
+        for query in ("sort=price", "sort=meta", "f.price.eq=1.5"):
+            assert (await client.get("/admin/products", query=query)).status == 200
+        assert (
+            await client.get("/admin/products", query="f.price.gte=1")
+        ).status == 400
