@@ -162,6 +162,7 @@ class UserAdmin(ModelAdmin[AdminUser], model=AdminUser):
                     hashed=hashed,
                 )
             else:
+                await self.lock_superuser()
                 user = await self.update(row, values)
             if hashed and row is not None:
                 await accounts.set_password(user, "", hashed=hashed)
@@ -181,15 +182,25 @@ class UserAdmin(ModelAdmin[AdminUser], model=AdminUser):
         return row
 
     @staticmethod
+    async def lock_superuser() -> AdminUser | None:
+        # Take the same lock before editing different users. Without it two
+        # demotions can each count the other's uncommitted row as still active.
+        active = AdminUser.filter(is_superuser=True, is_active=True).order_by("id")
+        if current_database().active() is not None:
+            active = active.for_update()
+        return await active.afirst()
+
+    @staticmethod
     async def keep_a_superuser() -> None:
         """Inside the write's transaction: some active superuser must remain."""
-        if not await AdminUser.filter(is_superuser=True, is_active=True).acount():
+        if await UserAdmin.lock_superuser() is None:
             raise AdminUserError("There must be at least one active superuser.")
 
     async def remove(self, row: AdminUser, principal: Caller[Any]) -> None:
         if row.id == principal.user.id:
             raise AdminUserError("You cannot delete yourself.")
         async with current_database().atomic():
+            await self.lock_superuser()
             await AdminSession.filter(user_id=row.id).adelete()
             await AdminGrant.filter(user_id=row.id).adelete()
             await AdminUser.filter(id=row.id).adelete()

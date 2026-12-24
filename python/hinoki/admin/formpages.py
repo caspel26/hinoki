@@ -17,8 +17,8 @@ from hinoki.admin.forms import (
     render_field,
 )
 from hinoki.admin.linkfields import (
-    SEARCH_LENGTH,
     bounded_choices,
+    choice_search,
     link_form_fields,
     link_lists,
     lock_unviewable,
@@ -100,7 +100,7 @@ async def option_lists(
             chosen = _chosen_fk_keys(
                 site, field, values.get(field.name) if values else None
             )
-            search = site.request.GET.get(f"q_{field.name}", "")[:SEARCH_LENGTH]
+            search = choice_search(site, f"q_{field.name}")
             lists[field.name], more = await bounded_choices(
                 site, related, target, chosen, search, max_chosen=1
             )

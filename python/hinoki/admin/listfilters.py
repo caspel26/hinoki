@@ -37,7 +37,8 @@ from hinoki.admin.site import (
 from hinoki.admin.templates import Raw, escape
 from hinoki.auth import Caller
 from hinoki.errors import RegistrationError
-from hinoki.orm import Model, QuerySet
+from hinoki.orm import Model, QuerySet, current_database
+from hinoki.orm.queryset import TEXT_DECIMAL_OPERATORS
 from hinoki.orm.relations import Relation
 from hinoki.settings import is_secret_hint
 
@@ -259,6 +260,20 @@ def parse_value(spec: FilterSpec, op: str, raw: str) -> Any:
 Parsed = tuple[FilterSpec, str, Any]
 
 
+def available_filters(entry: ModelAdmin[Any]) -> tuple[FilterSpec, ...]:
+    """Offer and accept only comparisons supported by the active database."""
+    if not entry.filter_specs or current_database().dialect != "sqlite":
+        return entry.filter_specs
+    return tuple(
+        dataclasses.replace(
+            spec, ops=tuple(op for op in spec.ops if op in TEXT_DECIMAL_OPERATORS)
+        )
+        if spec.kind == "decimal"
+        else spec
+        for spec in entry.filter_specs
+    )
+
+
 def parse_filters(
     entry: ModelAdmin[Any], pairs: tuple[tuple[str, str], ...]
 ) -> list[Parsed]:
@@ -267,7 +282,7 @@ def parse_filters(
     condition or a value that does not fit."""
     if len(pairs) > MAX_FILTERS:
         refuse(f"At most {MAX_FILTERS} filters per request.")
-    declared = {spec.name: spec for spec in entry.filter_specs}
+    declared = {spec.name: spec for spec in available_filters(entry)}
     parsed: list[Parsed] = []
     seen: set[str] = set()
     for key, raw in pairs:
@@ -367,7 +382,8 @@ def filter_cell(spec: FilterSpec, op: str, value: str) -> str:
 
 def filter_form(site: Site, slug: str, entry: ModelAdmin[Any]) -> Raw:
     """The form that sets the filters; it keeps the search, view and sort."""
-    if not entry.filter_specs:
+    specs = available_filters(entry)
+    if not any(spec.ops for spec in specs):
         return Raw("")
     state = site.state
     given = dict(state.filters)
@@ -378,7 +394,7 @@ def filter_form(site: Site, slug: str, entry: ModelAdmin[Any]) -> Raw:
     )
     cells = "".join(
         filter_cell(spec, op, given.get(f"{spec.name}.{op}", ""))
-        for spec in entry.filter_specs
+        for spec in specs
         for op in spec.ops
     )
     clear = ""

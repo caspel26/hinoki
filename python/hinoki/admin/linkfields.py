@@ -155,6 +155,10 @@ async def load_links(
         values[field.name] = frozenset(str(getattr(item, key)) for item in found)
 
 
+def choice_search(site: Site, param: str) -> str:
+    return site.request.GET.get(param, "").replace("\x00", "")[:SEARCH_LENGTH]
+
+
 def narrow_note(param: str, more: bool) -> str:
     if not more:
         return ""
@@ -242,7 +246,7 @@ async def link_lists(
             note = f"You may not view {side.target.__name__} rows."
             updated.append(dataclasses.replace(field, shown_only=True, note=note))
             continue
-        search = site.request.GET.get(SEARCH_PARAM + field.name, "")[:SEARCH_LENGTH]
+        search = choice_search(site, SEARCH_PARAM + field.name)
         selected = values.get(field.name) or ()
         lists[field.name], more = await choices_of(
             site, related, side, selected, search

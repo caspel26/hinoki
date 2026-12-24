@@ -172,7 +172,7 @@ class AdminAccounts:
 
     async def _verify(self, name: str, password: str) -> AdminUser | None:
         user = None
-        if len(password.encode()) <= MAX_PASSWORD_BYTES:
+        if USERNAME.fullmatch(name) and len(password.encode()) <= MAX_PASSWORD_BYTES:
             user = await AdminUser.aget_or_none(username=name)
         stored = user.password_hash if user is not None else self.decoy
         genuine = await self.hasher.averify(password, stored)
