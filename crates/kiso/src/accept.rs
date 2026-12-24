@@ -57,6 +57,11 @@ const H2_MAX_LOCAL_ERROR_RESET: usize = 128;
 /// Pause after a failed `accept` (descriptor exhaustion), so the loop does not spin.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
 
+/// Grace period given during stop to an accepted HTTP/1 connection that has
+/// sent no bytes yet, so a request already in flight is answered while silent
+/// preconnects do not hold shutdown back for `header_read_timeout`.
+const UNREAD_GRACE: Duration = Duration::from_millis(100);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConfig {
     /// Connections served at once; at the bound the loop stops accepting and
@@ -191,6 +196,8 @@ async fn serve_h1<S, B>(
     let first = Arc::new(Notify::new());
     let first_seen = Arc::clone(&first);
     let saw_first = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saw_first_after = Arc::clone(&saw_first);
+    let signals_after = Arc::clone(&signals);
     let service = service_fn(move |request| {
         if !saw_first.load(std::sync::atomic::Ordering::Relaxed) {
             saw_first.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -223,23 +230,60 @@ async fn serve_h1<S, B>(
         _ = connection.as_mut() => return switched(&handover, &config, stop).await,
         () = stopped(&mut stop) => {}
     }
-    // `first` holds a permit once any request has reached the service. Without
-    // one, the connection was accepted before the stop but not yet read: answer
-    // its first request (with `Connection: close`) instead of resetting it.
-    // Bounded by the header timeout, like any client that sends nothing.
-    let arrived = timeout(config.header_read_timeout, async {
+    // If a request already reached the service, close after it finishes.
+    // Otherwise the connection was accepted before the stop and has not
+    // finished a head yet: wait briefly for an in-flight request, and only
+    // wait the full `header_read_timeout` if the client has actually sent
+    // bytes, so silent sockets do not stall shutdown.
+    if saw_first_after.load(std::sync::atomic::Ordering::Relaxed)
+        || wait_first_request(
+            connection.as_mut(),
+            &first,
+            &signals_after,
+            config.header_read_timeout,
+        )
+        .await
+    {
+        connection.as_mut().graceful_shutdown();
+        let _ = connection.await;
+    }
+    switched(&handover, &config, stop).await;
+}
+
+async fn wait_first_request<F>(
+    mut connection: std::pin::Pin<&mut F>,
+    first: &Notify,
+    signals: &Signals,
+    header_read_timeout: Duration,
+) -> bool
+where
+    F: std::future::Future,
+{
+    let grace = header_read_timeout.min(UNREAD_GRACE);
+    match timeout(grace, async {
         tokio::select! {
             _ = connection.as_mut() => false,
             () = first.notified() => true,
         }
     })
-    .await;
-    if arrived != Ok(true) {
-        return switched(&handover, &config, stop).await;
+    .await
+    {
+        Ok(arrived) => arrived,
+        Err(_) if !signals.received.load(std::sync::atomic::Ordering::Acquire) => false,
+        Err(_) => {
+            let rest = header_read_timeout.saturating_sub(grace);
+            matches!(
+                timeout(rest, async {
+                    tokio::select! {
+                        _ = connection.as_mut() => false,
+                        () = first.notified() => true,
+                    }
+                })
+                .await,
+                Ok(true)
+            )
+        }
     }
-    connection.as_mut().graceful_shutdown();
-    let _ = connection.await;
-    switched(&handover, &config, stop).await;
 }
 
 /// Run the WebSocket session an upgrade left in `handover`, if one did. A stop
