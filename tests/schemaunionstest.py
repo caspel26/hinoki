@@ -349,3 +349,11 @@ def test_nested_unions_with_a_late_failure_stay_bounded() -> None:
     for _ in range(levels):
         good = {"kids": [good], "leaf": 0}
     assert Branch.validate(good).kids is not None
+
+
+class Scalars(Schema):
+    values: list[int | str]
+
+
+def test_a_large_valid_union_list_is_not_refused_for_its_size() -> None:
+    assert len(Scalars.validate({"values": ["a"] * 100_000}).values) == 100_000

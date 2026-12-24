@@ -12,7 +12,7 @@ import pytest
 
 from hinoki.orm import Model, OnDelete, field, foreign_key
 from hinoki.runtime import nativeproof
-from hinoki.runtime.nativeproof import native_refusal
+from hinoki.runtime.nativeproof import is_context_free, native_refusal
 from hinoki.runtime.pipeline import announce_rate_limited as _foreign_helper
 
 
@@ -613,3 +613,35 @@ def test_unsafe_or_non_local_helpers_are_refused(
     handler: Callable[..., Any], reason: str
 ) -> None:
     assert native_refusal(handler) == reason
+
+
+async def _plain() -> dict[str, list[int]]:
+    """A literal answer."""
+    return {"items": [1, 2]}
+
+
+async def _operator() -> int:
+    return LEFT + LEFT
+
+
+async def _subscript() -> int:
+    return ITEMS[0]
+
+
+async def _unpacked() -> dict[str, int]:
+    return {**MAPPING}
+
+
+LEFT = 1
+ITEMS = [1]
+MAPPING = {"a": 1}
+
+
+@pytest.mark.parametrize(
+    ("handler", "free"),
+    [(_plain, True), (_operator, False), (_subscript, False), (_unpacked, False)],
+)
+def test_only_code_that_runs_nothing_is_context_free(
+    handler: Callable[..., object], free: bool
+) -> None:
+    assert is_context_free(handler) is free

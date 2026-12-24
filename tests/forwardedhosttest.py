@@ -513,7 +513,9 @@ def test_a_value_with_a_control_byte_is_not_a_host(control: str) -> None:
 def test_the_wsgi_adapter_refuses_the_setting() -> None:
     with pytest.raises(WSGIStartupError, match="trust_forwarded_host"):
         WSGIAdapter(make_app()).start()
-    adapter = WSGIAdapter(make_app(forwarded=False))
+    with pytest.raises(WSGIStartupError, match="trusted_proxies"):
+        WSGIAdapter(make_app(forwarded=False)).start()
+    adapter = WSGIAdapter(make_app(trusted=(), forwarded=False))
     adapter.start()
     adapter.close()
 
