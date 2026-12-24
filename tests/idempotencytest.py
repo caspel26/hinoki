@@ -13,7 +13,7 @@ from hinoki import API, Hinoki, Public, RouteGroup, Schema, http
 from hinoki.cache import CacheModule, MemoryCache
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
-from hinoki.http import Stream
+from hinoki.http import Response, Stream
 from hinoki.idempotency import (
     CacheIdempotency,
     DatabaseIdempotency,
@@ -23,6 +23,12 @@ from hinoki.idempotency import (
 from hinoki.idempotency_store.models import IdempotencyKeyRow
 from hinoki.orm.migrations import create_table_sql, table_state
 from hinoki.runtime.kiso import KisoWorker
+from hinoki.sessions import (
+    MemorySessionStore,
+    Session,
+    SessionModule,
+    SessionSettings,
+)
 from hinoki.testing import ASGIClient
 from tests.kisoservertest import fetch
 
@@ -362,3 +368,48 @@ async def test_kiso_claims_and_replays_on_routes_the_native_path_could_serve() -
             assert missing.status == 400
     finally:
         await worker.stop()
+
+
+async def test_a_session_cookie_is_neither_stored_nor_replayed() -> None:
+    class Recording(MemoryIdempotency):
+        stored: tuple[tuple[str, str], ...] = ()
+
+        async def complete(
+            self,
+            storage_key: str,
+            request_hash: str,
+            status: int,
+            headers: tuple[tuple[str, str], ...],
+            body: bytes,
+            ttl: int,
+        ) -> None:
+            self.stored = headers
+            await super().complete(
+                storage_key, request_hash, status, headers, body, ttl
+            )
+
+    store = Recording()
+
+    @http.post(
+        "/sign-in",
+        access=Public("sign in route"),
+        idempotent=Idempotency(storage=store),
+    )
+    async def sign_in(session: Session) -> Response:
+        await session.rotate()
+        session["user"] = "ana"
+        return Response(201, b"{}", [("Set-Cookie", "theme=dark"), ("x-kept", "yes")])
+
+    settings = SessionSettings(csrf_secret=b"t" * 32)
+    app = Hinoki(
+        include=[sign_in], modules=[SessionModule(MemorySessionStore(), settings)]
+    )
+    async with ASGIClient(app) as client:
+        headers = {"Idempotency-Key": "sign-in-1"}
+        first = await client.post("/sign-in", headers=headers)
+        again = await client.post("/sign-in", headers=headers)
+    assert "hinoki_session=" in first.headers["set-cookie"]
+    assert "set-cookie" not in {name.lower() for name, _ in store.stored}
+    assert (again.status, again.headers["idempotency-replayed"]) == (201, "true")
+    assert again.headers["x-kept"] == "yes"
+    assert "set-cookie" not in again.headers
