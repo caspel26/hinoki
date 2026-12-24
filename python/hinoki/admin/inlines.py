@@ -58,6 +58,8 @@ class InlineForm:
     prefix: str
     rows: list[RowForm] = dataclasses.field(default_factory=list)
     more: bool = False
+    # Related rows offered in the selects, loaded once for all the rows.
+    choices: dict[type[Any], list[Any]] = dataclasses.field(default_factory=dict)
 
 
 def child_admin(site: Site, inline: Inline) -> ModelAdmin[Any] | None:
@@ -401,7 +403,7 @@ async def render_row(site: Site, form: InlineForm, row: RowForm, number: int) ->
         dataclasses.replace(f, required=f.required and row.row is not None)
         for f in row.fields
     ]
-    fields, options = await option_lists(site, fields)
+    fields, options = await option_lists(site, fields, loaded=form.choices)
     inputs = "".join(
         render_field(
             site.admin.templates,
