@@ -55,8 +55,6 @@ from {name}.settings import ProjectSettings
 app = Hinoki(
     settings=ProjectSettings,  # {upper}_* variables and .env
     title="{title}",
-    openapi_url="/openapi.json",
-    docs_url="/docs",
 )  # routes, rules and middleware come from hinoki.toml
 '''
 
@@ -81,6 +79,12 @@ from hinoki import settings
 
 class ProjectSettings(settings.AppSettings, prefix="{upper}_", dotenv=".env"{toml}):
 {fields}'''
+
+DOCS_FIELD = """    # Leave {upper}_DOCS__DOCS_URL empty to turn the page off.
+    docs: settings.DocsSettings = settings.DocsSettings(
+        openapi_url="/openapi.json", docs_url="/docs"
+    )
+"""
 
 SERVER_TOML = """# Which server `hinoki dev` and `hinoki serve` run: "kiso" (Hinoki's Rust
 # server, the default) or "granian" (a general-purpose ASGI server).
@@ -198,7 +202,7 @@ uv run hinoki migrations apply      # initialize the local SQLite database
 uv run hinoki manage                # list project management commands
 ```
 
-Hinoki is pre-alpha and published on PyPI as `hinoki-api`. To use a checkout or a
+Hinoki is published on PyPI as `hinoki-api`. To use a checkout or a
 Git revision instead, name it under `[tool.uv.sources]` in `pyproject.toml`
 (`hinoki new --hinoki` writes that entry). `AGENTS.md` describes the conventions for people and agents.
 In a project with `hinoki.toml`, migration commands root the implicit SQLite file
@@ -339,9 +343,8 @@ def settings_source(name: str, database: str, server: str) -> str:
             else "      (after you add: database: settings.DatabaseSettings)"
         ),
         fields=(
-            "    database: settings.DatabaseSettings\n"
-            if database != "none"
-            else "    pass\n"
+            ("    database: settings.DatabaseSettings\n" if database != "none" else "")
+            + DOCS_FIELD.format(upper=name.upper())
         ),
     )
 
