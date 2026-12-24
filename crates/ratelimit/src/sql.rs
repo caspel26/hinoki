@@ -80,7 +80,7 @@ fn postgres(t: &str) -> Statements {
             case(2, 3, 4)
         ),
         sweep: format!(
-            "DELETE FROM {t} WHERE bucket IN \
+            "DELETE FROM {t} WHERE state < $1 AND bucket IN \
              (SELECT bucket FROM {t} WHERE state < $1 ORDER BY state LIMIT $2)"
         ),
         count: format!("SELECT COUNT(*) FROM (SELECT 1 FROM {t} LIMIT $1) s"),
