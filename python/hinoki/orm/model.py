@@ -38,7 +38,7 @@ from uuid import UUID, uuid4
 
 from hinoki import core, events
 from hinoki.blocking import is_coroutine_hook, refuse_event_loop, run_sync
-from hinoki.db import Database, UniqueViolation, lent_transaction, stored_rows
+from hinoki.db import Database, lent_transaction, stored_rows
 from hinoki.errors import (
     ErrorDetail,
     FieldError,
@@ -2724,27 +2724,40 @@ async def _mysql_upsert(
 ) -> tuple[int, object | None]:
     """Return MySQL's affected count and the stored key (None for DO NOTHING).
 
-    ON DUPLICATE KEY can select an unrelated unique index. Try a normal
-    insert and resolve only the requested conflict with a locking read.
+    ON DUPLICATE KEY can fire on a unique index other than the requested one, so
+    it changes nothing here: it only locks the duplicate row, exclusively (a
+    plain INSERT takes a shared lock, and two writers then deadlock). The
+    requested conflict is resolved with a locking read.
     """
     key = model.__primary_key__
-    sql, params = core.compile_query(
-        "insert",
+    sql, params = core.compile_upsert(
         model.__table__,
-        assignments=list(row.items()),
+        list(row),
+        [list(row.values())],
+        list(targets),
+        [],
+        returning=None,
         dialect=database.dialect,
     )
-    try:
-        return await database.aexecute(sql, *params), row[key]
-    except UniqueViolation:
-        # A NULL in a unique key cannot be the cause of the conflict.
-        if any(row[name] is None for name in targets):
-            raise
-        keys = await locked_keys(
+    if await database.aexecute(sql, *params):
+        return 1, row[key]
+    # A NULL in a unique key cannot be the cause of the conflict.
+    keys = (
+        []
+        if any(row[name] is None for name in targets)
+        else await locked_keys(
             model, [(name, "eq", [row[name]]) for name in targets], database.dialect
         )
-        if len(keys) != 1:
-            raise
+    )
+    if len(keys) != 1:
+        # Another unique index refused the row: a plain insert reports it.
+        sql, params = core.compile_query(
+            "insert",
+            model.__table__,
+            assignments=list(row.items()),
+            dialect=database.dialect,
+        )
+        return await database.aexecute(sql, *params), row[key]
     if not updates:
         return 0, None
     sql, params = core.compile_query(
