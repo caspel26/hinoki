@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import datetime as dt
 import time
-from typing import Annotated, Any, Literal, Union
+from functools import reduce
+from operator import or_
+from typing import Annotated, Any, Literal
 
 import pytest
 from openapi_spec_validator import validate
@@ -369,7 +371,7 @@ def test_many_failing_variants_do_not_refuse_a_large_valid_list() -> None:
         )
         for index in range(15)
     ]
-    union: Any = Union.__getitem__((*variants, str))
+    union: Any = reduce(or_, [*variants, str])
     wide: Any = type(
         "Wide", (Schema,), {"__annotations__": {"items": list.__class_getitem__(union)}}
     )
