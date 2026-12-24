@@ -2,11 +2,13 @@
 disposable Redis, including Redis absent at startup, lost mid-use and back."""
 
 import asyncio
+import contextlib
 import threading
 from pathlib import Path
 
 import pytest
 
+from hinoki import core
 from hinoki.cache import CacheUnavailable
 from hinoki.fields import Secret
 from hinoki.modules import ModuleContext
@@ -153,3 +155,75 @@ async def test_a_rejecting_redis_is_unavailable_without_leaking_the_password() -
             with pytest.raises(CacheUnavailable) as caught:
                 await ctx.get(Redis).cache.aget_bytes("k")
         assert caught.value.cause == "auth" and PASSWORD not in str(caught.value)
+
+
+async def _read_resp_command(reader: asyncio.StreamReader) -> list[bytes] | None:
+    line = await reader.readline()
+    if not line:
+        return None
+    count = int(line[1:])
+    parts: list[bytes] = []
+    for _ in range(count):
+        size = int((await reader.readline())[1:])
+        raw = await reader.readexactly(size + 2)
+        parts.append(raw[:-2])
+    return parts
+
+
+async def test_pool_drops_dead_idle_connections_after_server_close() -> None:
+    writers: list[asyncio.StreamWriter] = []
+
+    async def handle(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        writers.append(writer)
+        with contextlib.suppress(OSError, asyncio.IncompleteReadError):
+            while await _read_resp_command(reader) is not None:
+                await asyncio.sleep(0.01)
+                writer.write(b"$1\r\nx\r\n")
+                await writer.drain()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    client = core.RedisClient(f"redis://127.0.0.1:{port}/0", pool_size=8)
+    try:
+        replies = await asyncio.gather(*(client.get_bytes("k") for _ in range(8)))
+        assert replies == [b"x"] * 8
+        assert len(writers) == 8
+        for writer in writers:
+            writer.close()
+        await asyncio.sleep(0.1)
+        for _ in range(10):
+            assert await client.get_bytes("k") == b"x"
+    finally:
+        await client.aclose()
+        for writer in writers:
+            writer.close()
+        server.close()
+        await server.wait_closed()
+
+
+async def test_pool_never_blindly_retries_command_lost_mid_flight() -> None:
+    received = 0
+
+    async def handle(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        nonlocal received
+        with contextlib.suppress(OSError, asyncio.IncompleteReadError):
+            while await _read_resp_command(reader) is not None:
+                received += 1
+                writer.close()
+                return
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    client = core.RedisClient(f"redis://127.0.0.1:{port}/0", pool_size=4)
+    try:
+        with pytest.raises(RuntimeError, match="io:"):
+            await client.get_bytes("k")
+        assert received == 1
+    finally:
+        await client.aclose()
+        server.close()
+        await server.wait_closed()
