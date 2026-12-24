@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,9 @@ from hinoki.idempotency import (
 )
 from hinoki.idempotency_store.models import IdempotencyKeyRow
 from hinoki.orm.migrations import create_table_sql, table_state
+from hinoki.runtime.kiso import KisoWorker
 from hinoki.testing import ASGIClient
+from tests.kisoservertest import fetch
 
 
 class PaymentIn(Schema):
@@ -315,3 +318,47 @@ def test_route_group_api_inheritance_stream_refusal_and_openapi() -> None:
     bad_app = Hinoki()
     with pytest.raises(RegistrationError, match="idempotent="):
         bad_app.include(bad_stream)
+
+
+async def test_kiso_claims_and_replays_on_routes_the_native_path_could_serve() -> None:
+    calls: list[str] = []
+    policy = Idempotency(storage=MemoryIdempotency(), required=True)
+
+    @http.post("/charge", idempotent=policy)
+    async def charge(body: PaymentIn) -> PaymentOut:
+        calls.append("charge")
+        return PaymentOut(charge_id=str(len(calls)), amount=body.amount)
+
+    @http.post("/charge-sync", idempotent=policy)
+    def charge_sync(body: PaymentIn) -> PaymentOut:
+        calls.append("sync")
+        return PaymentOut(charge_id=str(len(calls)), amount=body.amount)
+
+    @http.delete("/thing", idempotent=policy)
+    async def remove() -> None:
+        calls.append("remove")
+
+    worker = KisoWorker(Hinoki(include=[charge, charge_sync, remove]), "127.0.0.1", 0)
+    port = await worker.start()
+    try:
+        key = "Idempotency-Key: k1\r\n"
+        for method, path, body in (
+            ("POST", "/charge", b'{"amount": 5}'),
+            ("POST", "/charge-sync", b'{"amount": 5}'),
+            ("DELETE", "/thing", b""),
+        ):
+            send = partial(fetch, port, method, path, body=body)
+            json_type = f"Content-Length: {len(body)}\r\n"
+            if body:
+                json_type += "Content-Type: application/json\r\n"
+            before = len(calls)
+            first = await send(extra=key + json_type)
+            again = await send(extra=key + json_type)
+            missing = await send(extra=json_type)
+            assert len(calls) == before + 1, path
+            assert again.status == first.status
+            assert again.body == first.body
+            assert again.header("idempotency-replayed") == "true"
+            assert missing.status == 400
+    finally:
+        await worker.stop()
