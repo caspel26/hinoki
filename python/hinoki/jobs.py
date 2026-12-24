@@ -54,6 +54,8 @@ R = TypeVar("R")
 MAX_ERROR_CHARS = 2000
 DEFAULT_LEASE_SECONDS = 300
 RECLAIM_INTERVAL = 10.0
+LEASE_EXPIRED_ERROR = "lease expired after max attempts"
+MAX_ERROR_BACKOFF = 5.0
 _JOB_BACKEND_VAR: ContextVar[JobBackend | None] = ContextVar(
     "hinoki_job_backend", default=None
 )
@@ -111,7 +113,9 @@ class JobBackend(Protocol):
         self, queues: Sequence[str], worker_id: str, lease_seconds: int
     ) -> JobRecord | None: ...
 
-    async def ack(self, job_id: str, worker_id: str) -> None: ...
+    async def ack(
+        self, job_id: str, worker_id: str, *, attempt: int | None = None
+    ) -> None: ...
 
     async def fail(
         self,
@@ -121,6 +125,7 @@ class JobBackend(Protocol):
         *,
         next_available_at: int | None,
         dead: bool,
+        attempt: int | None = None,
     ) -> None: ...
 
     async def reclaim_stale(self, now: int) -> int: ...
@@ -322,22 +327,34 @@ class MemoryJobBackend:
             self._rows[chosen.id] = claimed
             return claimed
 
-    async def ack(self, job_id: str, worker_id: str) -> None:
+    def _matches_owner(
+        self, row: JobRecord | None, worker_id: str, attempt: int | None
+    ) -> bool:
+        return (
+            row is not None
+            and row.status == "running"
+            and row.worker_id == worker_id
+            and (attempt is None or row.attempt == attempt)
+        )
+
+    async def ack(
+        self, job_id: str, worker_id: str, *, attempt: int | None = None
+    ) -> None:
         now = int(time.time())
         with self._lock:
             row = self._rows.get(job_id)
-            if row is not None and row.worker_id == worker_id:
-                already_done = row.status == "done"
-                self._rows[job_id] = replace(
-                    row, status="done", locked_until=None, updated_at=now
-                )
-                if self._max_completed is not None and not already_done:
-                    self._completed_order.append(job_id)
-                    while len(self._completed_order) > self._max_completed:
-                        oldest = self._completed_order.popleft()
-                        old_row = self._rows.get(oldest)
-                        if old_row is not None and old_row.status == "done":
-                            self._rows.pop(oldest, None)
+            if not self._matches_owner(row, worker_id, attempt) or row is None:
+                return
+            self._rows[job_id] = replace(
+                row, status="done", locked_until=None, updated_at=now
+            )
+            if self._max_completed is not None:
+                self._completed_order.append(job_id)
+                while len(self._completed_order) > self._max_completed:
+                    oldest = self._completed_order.popleft()
+                    old_row = self._rows.get(oldest)
+                    if old_row is not None and old_row.status == "done":
+                        self._rows.pop(oldest, None)
 
     async def fail(
         self,
@@ -347,11 +364,12 @@ class MemoryJobBackend:
         *,
         next_available_at: int | None,
         dead: bool,
+        attempt: int | None = None,
     ) -> None:
         now = int(time.time())
         with self._lock:
             row = self._rows.get(job_id)
-            if row is None or row.worker_id != worker_id:
+            if not self._matches_owner(row, worker_id, attempt) or row is None:
                 return
             self._rows[job_id] = replace(
                 row,
@@ -361,9 +379,28 @@ class MemoryJobBackend:
                 else row.available_at,
                 locked_until=None,
                 worker_id=None,
+                idempotency_key=None if dead else row.idempotency_key,
                 last_error=error[:MAX_ERROR_CHARS],
                 updated_at=now,
             )
+
+    async def renew(
+        self,
+        job_id: str,
+        worker_id: str,
+        lease_seconds: int,
+        *,
+        attempt: int | None = None,
+    ) -> bool:
+        now = int(time.time())
+        with self._lock:
+            row = self._rows.get(job_id)
+            if not self._matches_owner(row, worker_id, attempt) or row is None:
+                return False
+            self._rows[job_id] = replace(
+                row, locked_until=now + lease_seconds, updated_at=now
+            )
+            return True
 
     async def reclaim_stale(self, now: int) -> int:
         reclaimed = 0
@@ -372,13 +409,18 @@ class MemoryJobBackend:
                 if (
                     row.status == "running"
                     and row.locked_until is not None
-                    and row.locked_until <= now
+                    and row.locked_until < now
                 ):
+                    exhausted = row.attempt >= row.max_attempts
                     self._rows[job_id] = replace(
                         row,
-                        status="pending",
+                        status="dead" if exhausted else "pending",
                         locked_until=None,
                         worker_id=None,
+                        idempotency_key=None if exhausted else row.idempotency_key,
+                        last_error=(
+                            LEASE_EXPIRED_ERROR if exhausted else row.last_error
+                        ),
                         updated_at=now,
                     )
                     reclaimed += 1
@@ -406,21 +448,55 @@ class DatabaseJobBackend:
     async def enqueue(self, record: JobRecord) -> JobRecord:
         database = self._db()
         if record.idempotency_key is not None:
-            p1, p2 = _holders(database.dialect, 2)
-            existing = await database.afetch_one(
-                f"SELECT * FROM {self.table} "  # noqa: S608
-                f"WHERE job_name = {p1} AND idempotency_key = {p2} "
-                "AND status IN ('pending', 'running', 'done')",
-                record.job_name,
-                record.idempotency_key,
+            return await self._enqueue_idempotent(
+                database, record, record.idempotency_key
             )
-            if existing is not None:
-                return _row_to_record(existing)
         cols = _JOB_COLUMNS
         holders = ", ".join(_holders(database.dialect, len(cols)))
         sql = f"INSERT INTO {self.table} ({', '.join(cols)}) VALUES ({holders})"  # noqa: S608
         await database.aexecute(sql, *(_record_params(record)))
         return record
+
+    async def _enqueue_idempotent(
+        self, database: Database, record: JobRecord, key: str
+    ) -> JobRecord:
+        for _ in range(3):
+            if await self._insert_idempotent(database, record):
+                return record
+            existing = await self._fetch_by_key(database, record.job_name, key)
+            if existing is not None:
+                return existing
+        raise JobError("idempotency key contended concurrently; retry enqueue")
+
+    async def _insert_idempotent(self, database: Database, record: JobRecord) -> bool:
+        cols = ", ".join(_JOB_COLUMNS)
+        holders = ", ".join(_holders(database.dialect, len(_JOB_COLUMNS)))
+        if database.dialect in ("mysql", "mariadb"):
+            sql = (
+                f"INSERT INTO {self.table} ({cols}) VALUES ({holders}) "  # noqa: S608
+                "ON DUPLICATE KEY UPDATE id = id"
+            )
+            await database.aexecute(sql, *(_record_params(record)))
+            # Always resolve the winning row by key regardless of CLIENT_FOUND_ROWS.
+            return False
+        sql = (
+            f"INSERT INTO {self.table} ({cols}) VALUES ({holders}) "  # noqa: S608
+            "ON CONFLICT (job_name, idempotency_key) DO NOTHING"
+        )
+        inserted = await database.aexecute(sql, *(_record_params(record)))
+        return inserted > 0
+
+    async def _fetch_by_key(
+        self, database: Database, job_name: str, idempotency_key: str
+    ) -> JobRecord | None:
+        p1, p2 = _holders(database.dialect, 2)
+        existing = await database.afetch_one(
+            f"SELECT * FROM {self.table} "  # noqa: S608
+            f"WHERE job_name = {p1} AND idempotency_key = {p2}",
+            job_name,
+            idempotency_key,
+        )
+        return _row_to_record(existing) if existing is not None else None
 
     async def claim(
         self, queues: Sequence[str], worker_id: str, lease_seconds: int
@@ -475,17 +551,25 @@ class DatabaseJobBackend:
         )
         return await database.afetch_one(sql, *q_list, now)
 
-    async def ack(self, job_id: str, worker_id: str) -> None:
+    async def ack(
+        self, job_id: str, worker_id: str, *, attempt: int | None = None
+    ) -> None:
         database = self._db()
         now = int(time.time())
-        p1, p2, p3 = _holders(database.dialect, 3)
+        params: list[Any] = [now, job_id, worker_id]
+        if attempt is not None:
+            p1, p2, p3, p4 = _holders(database.dialect, 4)
+            attempt_clause = f" AND attempt = {p4}"
+            params.append(attempt)
+        else:
+            p1, p2, p3 = _holders(database.dialect, 3)
+            attempt_clause = ""
         await database.aexecute(
             f"UPDATE {self.table} "  # noqa: S608
             f"SET status = 'done', locked_until = NULL, updated_at = {p1} "
-            f"WHERE id = {p2} AND worker_id = {p3}",
-            now,
-            job_id,
-            worker_id,
+            f"WHERE id = {p2} AND worker_id = {p3} AND status = 'running'"
+            f"{attempt_clause}",
+            *params,
         )
 
     async def fail(
@@ -496,36 +580,89 @@ class DatabaseJobBackend:
         *,
         next_available_at: int | None,
         dead: bool,
+        attempt: int | None = None,
     ) -> None:
         database = self._db()
         now = int(time.time())
         status = "dead" if dead else "pending"
-        p1, p2, p3, p4, p5, p6 = _holders(database.dialect, 6)
-        avail_expr = p2 if next_available_at is not None else "available_at"
+        count = (
+            5
+            + (1 if next_available_at is not None else 0)
+            + (1 if attempt is not None else 0)
+        )
+        holders = iter(_holders(database.dialect, count))
+        p_status = next(holders)
         params: list[Any] = [status]
         if next_available_at is not None:
+            avail_expr = next(holders)
             params.append(next_available_at)
         else:
-            p3, p4, p5, p6 = p2, p3, p4, p5
+            avail_expr = "available_at"
+        p_err, p_now, p_id, p_worker = (
+            next(holders),
+            next(holders),
+            next(holders),
+            next(holders),
+        )
         params.extend([error[:MAX_ERROR_CHARS], now, job_id, worker_id])
+        attempt_clause = ""
+        if attempt is not None:
+            attempt_clause = f" AND attempt = {next(holders)}"
+            params.append(attempt)
+        key_clear = "idempotency_key = NULL, " if dead else ""
         await database.aexecute(
             f"UPDATE {self.table} "  # noqa: S608
-            f"SET status = {p1}, available_at = {avail_expr}, "
-            f"locked_until = NULL, worker_id = NULL, "
-            f"last_error = {p3}, updated_at = {p4} "
-            f"WHERE id = {p5} AND worker_id = {p6}",
+            f"SET status = {p_status}, available_at = {avail_expr}, "
+            f"locked_until = NULL, worker_id = NULL, {key_clear}"
+            f"last_error = {p_err}, updated_at = {p_now} "
+            f"WHERE id = {p_id} AND worker_id = {p_worker} AND status = 'running'"
+            f"{attempt_clause}",
             *params,
         )
 
+    async def renew(
+        self,
+        job_id: str,
+        worker_id: str,
+        lease_seconds: int,
+        *,
+        attempt: int | None = None,
+    ) -> bool:
+        database = self._db()
+        now = int(time.time())
+        params: list[Any] = [now + lease_seconds, now, job_id, worker_id]
+        if attempt is not None:
+            p1, p2, p3, p4, p5 = _holders(database.dialect, 5)
+            attempt_clause = f" AND attempt = {p5}"
+            params.append(attempt)
+        else:
+            p1, p2, p3, p4 = _holders(database.dialect, 4)
+            attempt_clause = ""
+        updated = await database.aexecute(
+            f"UPDATE {self.table} "  # noqa: S608
+            f"SET locked_until = {p1}, updated_at = {p2} "
+            f"WHERE id = {p3} AND worker_id = {p4} AND status = 'running'"
+            f"{attempt_clause}",
+            *params,
+        )
+        return updated > 0
+
     async def reclaim_stale(self, now: int) -> int:
         database = self._db()
-        p1, p2 = _holders(database.dialect, 2)
+        p1, p2, p3 = _holders(database.dialect, 3)
         return await database.aexecute(
             f"UPDATE {self.table} "  # noqa: S608
-            "SET status = 'pending', locked_until = NULL, "
-            f"worker_id = NULL, updated_at = {p1} "
+            "SET status = CASE WHEN attempt >= max_attempts "
+            "THEN 'dead' ELSE 'pending' END, "
+            "locked_until = NULL, worker_id = NULL, "
+            f"last_error = CASE WHEN attempt >= max_attempts "
+            f"THEN {p1} ELSE last_error END, "
+            "idempotency_key = CASE WHEN attempt >= max_attempts "
+            "THEN NULL ELSE idempotency_key END, "
+            f"updated_at = {p2} "
             "WHERE status = 'running' AND locked_until IS NOT NULL "
-            f"AND locked_until <= {p2}",
+            f"AND locked_until < {p3}",
+            LEASE_EXPIRED_ERROR,
             now,
             now,
         )
@@ -573,6 +710,8 @@ class JobWorker:
     ) -> None:
         if concurrency < 1:
             raise ValueError("concurrency must be >= 1")
+        if lease_seconds < 1:
+            raise ValueError("lease_seconds must be >= 1")
         self.backend = backend
         self.registry = registry
         self.queues = tuple(queues)
@@ -610,33 +749,101 @@ class JobWorker:
         sem = asyncio.Semaphore(self.concurrency)
         in_flight: set[asyncio.Task[None]] = set()
         last_reclaim = 0.0
-        while not stop.is_set():
-            now_mono = time.monotonic()
-            if now_mono - last_reclaim >= RECLAIM_INTERVAL:
-                await self.backend.reclaim_stale(int(time.time()))
-                last_reclaim = now_mono
-            await sem.acquire()
-            if stop.is_set():
-                sem.release()
-                break
+        claim_failures = 0
+        try:
+            while not stop.is_set():
+                last_reclaim = await self._maybe_reclaim(last_reclaim)
+                await sem.acquire()
+                if stop.is_set():
+                    sem.release()
+                    break
+                record, failed = await self._try_claim()
+                if record is None:
+                    sem.release()
+                    claim_failures = claim_failures + 1 if failed else 0
+                    delay = self._idle_delay(claim_failures)
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(stop.wait(), timeout=delay)
+                    continue
+                claim_failures = 0
+                task = asyncio.create_task(self._run_released(record, sem))
+                in_flight.add(task)
+                task.add_done_callback(in_flight.discard)
+        finally:
+            await _drain_tasks(in_flight, self.shutdown_timeout)
+
+    def _idle_delay(self, claim_failures: int) -> float:
+        if claim_failures == 0:
+            return self.poll_interval
+        scaled: float = self.poll_interval * (2 ** min(claim_failures, 6))
+        return min(MAX_ERROR_BACKOFF, scaled)
+
+    async def _maybe_reclaim(self, last_reclaim: float) -> float:
+        now_mono = time.monotonic()
+        if now_mono - last_reclaim < RECLAIM_INTERVAL:
+            return last_reclaim
+        try:
+            await self.backend.reclaim_stale(int(time.time()))
+        except Exception:
+            log.warning("reclaim_stale failed; will retry", exc_info=True)
+        return now_mono
+
+    async def _try_claim(self) -> tuple[JobRecord | None, bool]:
+        try:
             record = await self.backend.claim(
                 self.queues, self.worker_id, self.lease_seconds
             )
-            if record is None:
-                sem.release()
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), timeout=self.poll_interval)
-                continue
-            task = asyncio.create_task(self._run_released(record, sem))
-            in_flight.add(task)
-            task.add_done_callback(in_flight.discard)
-        await _drain_tasks(in_flight, self.shutdown_timeout)
+        except Exception:
+            log.warning("job claim failed; backing off", exc_info=True)
+            return None, True
+        return record, False
 
     async def _run_released(self, record: JobRecord, sem: asyncio.Semaphore) -> None:
         try:
             await self._execute(record)
+        except Exception:
+            log.warning("unhandled error finalizing job %s", record.id, exc_info=True)
         finally:
             sem.release()
+
+    def _start_heartbeat(self, record: JobRecord) -> asyncio.Task[None] | None:
+        renew_fn = getattr(self.backend, "renew", None)
+        if not callable(renew_fn):
+            return None
+        interval = max(0.1, min(self.lease_seconds / 3.0, 30.0))
+        return asyncio.create_task(self._heartbeat(record, renew_fn, interval))
+
+    async def _heartbeat(
+        self,
+        record: JobRecord,
+        renew_fn: Callable[..., Any],
+        interval: float,
+    ) -> None:
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                kept = await renew_fn(
+                    record.id,
+                    self.worker_id,
+                    self.lease_seconds,
+                    attempt=record.attempt,
+                )
+            except Exception:
+                log.warning("lease renewal failed for job %s", record.id, exc_info=True)
+                continue
+            if not kept:
+                log.warning(
+                    "lost lease for job %s attempt %d", record.id, record.attempt
+                )
+                return
+
+    @staticmethod
+    async def _stop_heartbeat(task: asyncio.Task[None] | None) -> None:
+        if task is None:
+            return
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
     async def _execute(self, record: JobRecord) -> None:
         job_cls = self.registry.get(record.job_name)
@@ -647,6 +854,7 @@ class JobWorker:
                 f"unregistered job {record.job_name!r}",
                 next_available_at=None,
                 dead=True,
+                attempt=record.attempt,
             )
             return
         parent = (
@@ -654,45 +862,84 @@ class JobWorker:
             if record.traceparent
             else TraceContext.from_headers()
         )
-        with (
-            use_trace(parent),
-            start_span(
-                job_cls.name,
-                kind="job",
-                attributes={"job.id": record.id, "job.queue": record.queue},
-            ) as span_ctx,
-        ):
-            ctx = JobContext(
-                job_id=record.id,
-                queue=record.queue,
-                attempt=record.attempt,
-                max_attempts=record.max_attempts,
-                trace=span_ctx,
-                lookup=self._lookup,
-            )
-            try:
-                payload = job_cls.payload_type.validate_json(
-                    record.payload_json.encode("utf-8")
+        heartbeat = self._start_heartbeat(record)
+        try:
+            with (
+                use_trace(parent),
+                start_span(
+                    job_cls.name,
+                    kind="job",
+                    attributes={"job.id": record.id, "job.queue": record.queue},
+                ) as span_ctx,
+            ):
+                ctx = JobContext(
+                    job_id=record.id,
+                    queue=record.queue,
+                    attempt=record.attempt,
+                    max_attempts=record.max_attempts,
+                    trace=span_ctx,
+                    lookup=self._lookup,
                 )
-                await asyncio.wait_for(
-                    self._invoke_handler(job_cls, payload, ctx),
-                    timeout=job_cls.timeout,
+                try:
+                    payload = job_cls.payload_type.validate_json(
+                        record.payload_json.encode("utf-8")
+                    )
+                    await self._run_handler_bounded(job_cls, payload, ctx)
+                except Exception as exc:
+                    await self._handle_failure(job_cls, record, exc)
+                    return
+                await self.backend.ack(
+                    record.id, self.worker_id, attempt=record.attempt
                 )
-            except Exception as exc:
-                await self._handle_failure(job_cls, record, exc)
-                return
-            await self.backend.ack(record.id, self.worker_id)
+        finally:
+            await self._stop_heartbeat(heartbeat)
 
-    async def _invoke_handler(
+    async def _run_handler_bounded(
         self, job_cls: type[Job[Any]], payload: Any, ctx: JobContext
     ) -> None:
         instance = job_cls()
         if type(instance).arun is not Job.arun:
-            await instance.arun(payload, ctx)
+            await asyncio.wait_for(instance.arun(payload, ctx), timeout=job_cls.timeout)
             return
+        await self._invoke_sync_handler(instance, payload, ctx, job_cls.timeout)
+
+    async def _invoke_sync_handler(
+        self,
+        instance: Job[Any],
+        payload: Any,
+        ctx: JobContext,
+        timeout: float,
+    ) -> None:
         if self._executor._pool is None:
             self._executor.start()
-        await self._executor.run(lambda: instance.run(payload, ctx))
+        timed_out = threading.Event()
+
+        def _guarded() -> None:
+            if timed_out.is_set():
+                return
+            instance.run(payload, ctx)
+
+        run_task = asyncio.create_task(self._executor.run(_guarded))
+        done, _ = await asyncio.wait((run_task,), timeout=timeout)
+        if run_task in done:
+            run_task.result()
+            return
+        timed_out.set()
+        log.warning(
+            "sync job %s timed out after %.2fs; waiting for thread to return",
+            ctx.job_id,
+            timeout,
+        )
+        try:
+            await run_task
+        except asyncio.CancelledError:
+            run_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await run_task
+            raise
+        except Exception:
+            log.debug("timed-out sync job %s raised after timeout", ctx.job_id)
+        raise TimeoutError(f"job timed out after {timeout}s")
 
     async def _handle_failure(
         self, job_cls: type[Job[Any]], record: JobRecord, exc: Exception
@@ -705,6 +952,7 @@ class JobWorker:
             f"{type(exc).__name__}: {exc}",
             next_available_at=next_at,
             dead=dead,
+            attempt=record.attempt,
         )
 
 
