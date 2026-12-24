@@ -609,7 +609,7 @@
           <h1 id="crud-mixins">CRUD mixins<a class="headerlink" href="#crud-mixins" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 17:26:38 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>7 min read</span>
           </p>
           
@@ -701,11 +701,14 @@ ones; the second resource below keeps the mixin and changes only the column.</p>
 <h2 id="soft-delete-and-restore-softdeletemixin">Soft delete and restore: <code>SoftDeleteMixin</code><a class="headerlink" href="#soft-delete-and-restore-softdeletemixin" title="Permanent link">&para;</a></h2>
 <p>For a <code>@db.soft_delete()</code> model the list, retrieve and update already hide deleted
 rows and the generated <code>delete</code> marks them. <code>SoftDeleteMixin</code> shares the one remaining
-part, <code>POST /{item_id}/restore</code>: it reads <code>Model.only_deleted()</code> narrowed by the row
-scope (another owner's deleted row is a <code>404</code>, a live row is a <code>404</code>), calls
-<code>arestore()</code> in the route's transaction and answers the <code>read</code> schema through
-<code>to_schema</code>. Restoring needs the <code>update</code> access. Declare your own <code>restore</code> to
-replace it; a model that is not a soft-delete model is a <code>RegistrationError</code>.</p>
+part, <code>POST /{item_id}/restore</code>: it reads the deleted rows of <code>get_queryset</code>,
+narrowed by the row scope and the <code>owner=</code> column (a row outside them is a <code>404</code>,
+and so is a live row), calls <code>arestore()</code> in the route's transaction and answers the
+<code>read</code> schema through <code>to_schema</code>. Restoring needs the <code>update</code> access, also on a
+resource with no update action (<code>CrudAccess(update=...)</code>); without it the class is a
+<code>RegistrationError</code> unless it passes <code>public_writes=True</code> or states
+<code>CrudAccess(update=Public("reason"))</code>. Declare your own <code>restore</code>
+to replace it; a model that is not a soft-delete model is a <code>RegistrationError</code>.</p>
 <!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@crud</span><span class="p">(</span><span class="n">Note</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/notes"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">NoteOut</span><span class="p">,</span> <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">signed_in</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Notes</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">,</span> <span class="n">SoftDeleteMixin</span><span class="p">):</span> <span class="o">...</span>
@@ -894,7 +897,7 @@ mixins combine with it: <code>class Notes(UserOwned, SoftDeleteMixin)</code> plu
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 17:26:38 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud-mixins.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -948,7 +951,7 @@ mixins combine with it: <code>class Notes(UserOwned, SoftDeleteMixin)</code> plu
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

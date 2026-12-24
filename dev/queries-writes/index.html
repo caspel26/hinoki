@@ -609,8 +609,8 @@
           <h1 id="write-rows">Write rows<a class="headerlink" href="#write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:07 UTC">December 16, 2026</span></span>
-            <span>8 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>9 min read</span>
           </p>
           
         </header>
@@ -886,10 +886,20 @@ conflict:</p>
     <span class="n">qty</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
-<p>PostgreSQL and SQLite compile to <code>ON CONFLICT (...) DO UPDATE</code> (or <code>DO NOTHING</code>
-with <code>update_fields=()</code>), while MySQL and MariaDB compile to
-<code>ON DUPLICATE KEY UPDATE</code> (or <code>INSERT IGNORE</code>). <code>abulk_upsert</code> / <code>bulk_upsert</code>
-write validated rows in bounded batches inside a single transaction.</p>
+<p>Use a primary key or a unique key for <code>conflict_target</code>. An update returns
+the stored row even when all assigned values already match. Pass
+<code>update_fields=()</code> to skip an existing row and return <code>None</code> on that
+conflict. With <code>returning=False</code>, both inserts and updates return <code>None</code>.</p>
+<p>PostgreSQL and SQLite use <code>ON CONFLICT</code>. MySQL and MariaDB require the key
+to be declared on the model. Hinoki tries the insert in a transaction, with an
+<code>ON DUPLICATE KEY UPDATE</code> that changes nothing and locks the duplicate row, so
+concurrent upserts of one key wait for each other instead of deadlocking. Then
+it locks the row matching the requested key and updates only that row. If only a different unique key conflicts, the write raises
+<code>UniqueViolation</code>, including with <code>update_fields=()</code>.</p>
+<p><code>abulk_upsert</code> and <code>bulk_upsert</code> write validated rows in bounded batches
+inside one transaction. MySQL and MariaDB resolve each row separately and
+count one for an insert, two for a changed update and zero for a skipped
+or unchanged row.</p>
         
         <aside class="related" aria-label="Related pages">
           <p class="related__label">Related</p>
@@ -918,7 +928,7 @@ write validated rows in bounded batches inside a single transaction.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:07 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries-writes.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -972,7 +982,7 @@ write validated rows in bounded batches inside a single transaction.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

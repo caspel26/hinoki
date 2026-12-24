@@ -609,8 +609,8 @@
           <h1 id="requests-and-responses">Requests and responses<a class="headerlink" href="#requests-and-responses" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 19:57:04 UTC">December 19, 2026</span></span>
-            <span>27 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>28 min read</span>
           </p>
           
         </header>
@@ -741,6 +741,7 @@ allow: GET
 <li>In the OpenAPI document a <code>QUERY</code> operation appears under the path's <code>query</code> field (<code>x-query</code> with <code>openapi_version="3.1"</code>); see <a href="../openapi/#query-operations">OpenAPI</a>.</li>
 </ul>
 <h2 id="bind-request-values">Bind request values<a class="headerlink" href="#bind-request-values" title="Permanent link">&para;</a></h2>
+<p>A NUL character in a bound HTTP path or query parameter fails validation before the handler runs. For example, <code>?q=a%00b</code> for <code>q: str</code> returns <code>422</code> on both ASGI and Kiso.</p>
 <p>Typed path parameters come from the path, query parameters from the query string, and a body parameter from the request body. Declare <code>request: Request</code> as the first parameter when you need headers, cookies or raw request data; it is injected only when that parameter is annotated.</p>
 <!-- doctest: skip reason="fragment: Schema is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (continued)</span>
@@ -924,7 +925,7 @@ allow: GET
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">limits</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">"max_items"</span><span class="p">:</span> <span class="mi">100</span><span class="p">}</span>
 </code></pre></div>
-<p>The handler does not run per request, so its side effects (logging, counters) do not happen and its result is frozen until the worker restarts. Use it only for static data. Startup fails with a clear error when the action cannot be answered this way: a handler that is not an <code>async def</code> without parameters, one that returns <code>None</code> or a <code>Response</code>, or an action with an <code>access</code> policy. <code>rate_limit=</code>, <code>middleware=</code> and <code>pagination</code> are refused at declaration. With CORS configured, and on servers other than Kiso, the action runs normally on each request.</p>
+<p>The handler does not run per request, so its side effects (logging, counters) do not happen and its result is frozen until the worker restarts. Use it only for static data. Startup fails with a clear error when the action cannot be answered this way: a handler that is not an <code>async def</code> without parameters, one that uses <code>await</code>, one that returns <code>None</code> or a <code>Response</code>, or an action with an <code>access</code> policy. <code>rate_limit=</code>, <code>middleware=</code> and <code>pagination</code> are refused at declaration. With CORS configured, and on servers other than Kiso, the action runs normally on each request.</p>
 <h3 id="rate-limit-an-action">Rate limit an action<a class="headerlink" href="#rate-limit-an-action" title="Permanent link">&para;</a></h3>
 <p><code>RedisRateLimit</code> counts the same budget in Redis instead of a table: see <a href="../redis/#rate-limits">Redis</a>.</p>
 <p><code>RateLimit(limit, window)</code> admits <code>limit</code> requests per <code>window</code> seconds for one key. Its counters live in a database table that every worker and host shares, so the limit holds across workers and after a restart. A route names it with <code>rate_limit=</code>:</p>
@@ -990,7 +991,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 </tr>
 </tbody>
 </table>
-<p><code>window</code> is a whole number of seconds from 1 to 86,400. Arguments are checked when the route is declared: <code>limit</code> is a whole number from 1 to 4,294,967,295 and at most one request per microsecond of the <code>window</code>, and <code>timeout</code> is from 0.001 to 5 seconds; anything else is a <code>ValueError</code>. Keys are hashed in the native core and only the digest is stored: no address, user id or custom key reaches SQL, logs or metrics. The table holds at most <code>max_rows</code> buckets (default 1,000,000) and the migration indexes its <code>state</code> column; expired rows are deleted in small batches, oldest first, while requests are counted, and once the table is full of live rows every new key of a <code>scope</code> counts in one shared overflow bucket of that <code>scope</code>, <code>unknown_factor</code> times as large, until rows expire. Keys already in the table keep their own buckets; the overflow bucket adds at most one row per <code>scope</code>, and while it is in use the <code>tenant</code> segment does not separate new keys. A flood of new keys therefore spends the overflow bucket and is refused, never admitted without a count. A key part is limited to 1,024 bytes, and an oversized one is answered <code>503</code>. One check, the wait for a connection, the sweep of expired rows and the count included, is bounded by <code>timeout</code> seconds (default 0.5, at most 5); the sweep gets at most half of it and runs before the count, so a stale "full" mark never refuses the first new key after rows expire. Hosts stamp buckets with their own clock, so keep host clocks in sync. A refusal and the unavailable and failed-open outcomes are counted in the <a href="../metrics/#what-is-exported">metrics</a>; an <code>unavailable</code> outcome also counts a key, tenant or clock function that raised.</p>
+<p><code>window</code> is a whole number of seconds from 1 to 86,400. Arguments are checked when the route is declared: <code>limit</code> is a whole number from 1 to 4,294,967,295 and at most one request per microsecond of the <code>window</code>, and <code>timeout</code> is from 0.001 to 5 seconds; anything else is a <code>ValueError</code>. Keys are hashed in the native core and only the digest is stored: no address, user id or custom key reaches SQL, logs or metrics. The table holds about <code>max_rows</code> buckets (default 1,000,000): each worker counts them every <code>sweep_every</code> hits, so the cap can be exceeded by the new keys that arrive between two counts. The migration indexes its <code>state</code> column; expired rows are deleted in small batches, oldest first, while requests are counted (on PostgreSQL a bucket renewed meanwhile is kept), and once the table is full of live rows every new key of a <code>scope</code> counts in one shared overflow bucket of that <code>scope</code>, <code>unknown_factor</code> times as large, until rows expire. Keys already in the table keep their own buckets; the overflow bucket adds at most one row per <code>scope</code>, and while it is in use the <code>tenant</code> segment does not separate new keys. A flood of new keys therefore spends the overflow bucket and is refused, never admitted without a count. A key part is limited to 1,024 bytes, and an oversized one is answered <code>503</code>. One check, the wait for a connection, the sweep of expired rows and the count included, is bounded by <code>timeout</code> seconds (default 0.5, at most 5); the sweep gets at most half of it and runs before the count, so a stale "full" mark never refuses the first new key after rows expire. Hosts stamp buckets with their own clock, so keep host clocks in sync. A refusal and the unavailable and failed-open outcomes are counted in the <a href="../metrics/#what-is-exported">metrics</a>; an <code>unavailable</code> outcome also counts a key, tenant or clock function that raised.</p>
 <p>Any object with a <code>check</code> method is a policy too, when the application needs another store or rule:</p>
 <!-- doctest: skip reason="relative import inside the reader's project package" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/api.py</span>
@@ -1115,7 +1116,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 19:57:04 UTC">December 19, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1169,7 +1170,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

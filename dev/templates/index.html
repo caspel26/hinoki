@@ -609,8 +609,8 @@
           <h1 id="page-templates-and-components">Page templates and components<a class="headerlink" href="#page-templates-and-components" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>13 min read</span>
           </p>
           
         </header>
@@ -744,6 +744,10 @@ RegistrationError: PageRenderer(templates='pages_ui'): the directory /srv/shop/p
 <span class="p">&lt;</span><span class="nt">p</span><span class="p">&gt;</span>No orders.<span class="p">&lt;/</span><span class="nt">p</span><span class="p">&gt;</span>
 {% endfor %}
 </code></pre></div>
+<p>The <code>empty</code> branch runs outside the loop body. In the example above,
+neither <code>order</code> nor <code>loop.index</code> is available in the “No orders” paragraph.
+Using either there fails compilation. Inside a nested loop’s <code>empty</code>
+branch, <code>loop.index</code> refers to the enclosing iteration.</p>
 <h2 id="from-python-uiuse">From Python: <code>ui.use</code><a class="headerlink" href="#from-python-uiuse" title="Permanent link">&para;</a></h2>
 <!-- doctest: skip reason="signature sketch, not code" -->
 <div class="language-python highlight"><pre><span></span><code><span class="n">ui</span><span class="o">.</span><span class="n">use</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">/</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ui</span><span class="o">.</span><span class="n">Use</span>
@@ -874,7 +878,7 @@ templates/components/Bad.html:1:4: {% for href in rows %}: the loop variable hre
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/templates.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -928,7 +932,7 @@ templates/components/Bad.html:1:4: {% for href in rows %}: the loop variable hre
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

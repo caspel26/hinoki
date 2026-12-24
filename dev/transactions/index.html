@@ -609,8 +609,8 @@
           <h1 id="run-writes-in-transactions">Run writes in transactions<a class="headerlink" href="#run-writes-in-transactions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -725,7 +725,7 @@ you record the decision, on the route as above or by listing the action in
 <p>The sync forms work on a worker thread served by Hinoki or inside <a href="../sync-async/#scripts-and-other-synchronous-code"><code>app.blocking()</code></a>, as the sync model methods do; on the event loop they raise <code>RuntimeError</code> (use <code>async with</code> there). A nested sync scope is a savepoint, like the async one. Raw <code>Database.aexecute</code> and <code>afetch</code> remain async-only (see <a href="../sync-async/">sync and async</a>).</p>
 <p><code>db.atomic()</code> is <code>current_database().atomic()</code> resolved when the block is entered or the function is called. When you hold a <code>Database</code> yourself (a script, a module lifespan, <code>ctx.get(Database)</code>), call <code>database.atomic()</code> directly; it behaves the same. <code>Database.migration()</code> is the separate, exclusive scope used for migrations.</p>
 <h3 id="nesting-and-savepoints">Nesting and savepoints<a class="headerlink" href="#nesting-and-savepoints" title="Permanent link">&para;</a></h3>
-<p>A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from <code>atomic=True</code>, <code>async with</code>, or a decorated function. An exception inside the inner scope rolls back only that savepoint; the outer transaction continues and commits when it ends. A decorated function called from an <code>atomic=True</code> action therefore joins the request's transaction as a savepoint rather than committing on its own.</p>
+<p>A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from <code>atomic=True</code>, <code>async with</code>, or a decorated function. If the database keeps the transaction open, an inner exception rolls back to that savepoint and the outer block can continue. A decorated function called from an <code>atomic=True</code> action therefore joins the request's transaction as a savepoint rather than committing on its own.</p>
 <!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/operations.py</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_with_discount</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">InvoiceIn</span><span class="p">,</span> <span class="n">coupon_id</span><span class="p">:</span> <span class="n">UUID</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Invoice</span><span class="p">:</span>
@@ -739,7 +739,17 @@ you record the decision, on the route as above or by listing the action in
             <span class="k">pass</span>  <span class="c1"># only the coupon update is undone</span>
     <span class="k">return</span> <span class="n">invoice</span>  <span class="c1"># the invoice committed when the outer block ended</span>
 </code></pre></div>
-<p>A child task cannot share its parent's active transaction: opening a nested scope from another task raises <code>DatabaseError</code>.</p>
+<p>Only the owning task can open a nested scope. Avoid concurrent statements
+on the same transaction. If a cancelled inner block cannot roll back to its
+savepoint, the cancellation still propagates. Even if you catch the resulting
+<code>TimeoutError</code> inside the outer block, the outer transaction must roll back
+and an attempted commit raises <code>DatabaseError</code>.</p>
+<p>On MySQL and MariaDB, an InnoDB deadlock (1213) ends the whole transaction.
+Catching the inner error cannot restore a savepoint. Later statements and
+commit fail, so retry the entire outer operation if it is safe to repeat.
+A lock wait timeout (1205) leaves the transaction usable only if the server
+keeps it open. Avoid DDL in <code>atomic()</code>. An implicit commit can make earlier
+changes permanent before Hinoki detects that the transaction has ended.</p>
 <h3 id="decorated-functions-and-routes">Decorated functions and routes<a class="headerlink" href="#decorated-functions-and-routes" title="Permanent link">&para;</a></h3>
 <p>A function decorated with <code>@db.atomic</code> can also be a route handler (put the HTTP decorator outermost). Binding, OpenAPI and the native server see the original signature, and the handler runs inside its own atomic scope. That scope covers the handler call only: it commits when the handler returns, before the response is encoded. <code>atomic=True</code> on the action is the declaration that also covers response encoding, and it is what <code>HNK-TXN-001</code> (<code>rules.Transactions.require_atomic</code>) reads: the rule does not inspect decorators, so an action that is only decorated with <code>@db.atomic</code> is still reported. Prefer <code>atomic=True</code> on actions and keep <code>db.atomic</code> for application code that the action calls.</p>
 <p>On the native server lane, a handler is still Python code: Rust calls the Python function, so a <code>@db.atomic</code> function behaves exactly as on the Python pipeline, including the rollback when it raises.</p>
@@ -799,7 +809,7 @@ on. See <a href="../queries-writes/#lock-rows">lock rows</a> and
         <span class="n">current_database</span><span class="p">()</span><span class="o">.</span><span class="n">after_commit</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">publish</span><span class="p">(</span><span class="s2">"invoice.issued"</span><span class="p">,</span> <span class="n">invoice</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">invoice</span>
 </code></pre></div>
-<p>A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. Do not use <code>after_commit</code> for work whose failure the response must reflect. For an email, <code>current_database().after_commit(lambda: mail.asend(message))</code> sends only once the data is durable and never on rollback; see <a href="../email/#send-after-a-commit">send email</a>.</p>
+<p>A callback failure is logged and never reported to the client: the commit has already happened, the callback is not retried, and the remaining callbacks still run. <code>sys.exit()</code> in a callback, or an <code>asyncio.CancelledError</code> of its own (it awaited a task somebody cancelled), is a failure like any other. When the request itself is cancelled while a callback runs, by its deadline or at shutdown, the callbacks that are left do not run. Do not use <code>after_commit</code> for work whose failure the response must reflect. For an email, <code>current_database().after_commit(lambda: mail.asend(message))</code> sends only once the data is durable and never on rollback; see <a href="../email/#send-after-a-commit">send email</a>.</p>
 <h3 id="observe-callback-failures-with-on_error">Observe callback failures with <code>on_error</code><a class="headerlink" href="#observe-callback-failures-with-on_error" title="Permanent link">&para;</a></h3>
 <p>Pass <code>on_error=</code> (a sync or async callable taking <code>BaseException</code>) to observe or record a post-commit failure — for example incrementing a metric or alerting — in addition to logging it:</p>
 <!-- doctest: skip reason="fragment: current_database is defined outside this block" -->
@@ -855,7 +865,7 @@ on. See <a href="../queries-writes/#lock-rows">lock rows</a> and
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/transactions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -909,7 +919,7 @@ on. See <a href="../queries-writes/#lock-rows">lock rows</a> and
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

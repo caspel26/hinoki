@@ -132,6 +132,11 @@ A parameter is **optional** when every read of it is guarded by an `{% if %}` or
 {% endfor %}
 ```
 
+The `empty` branch runs outside the loop body. In the example above,
+neither `order` nor `loop.index` is available in the “No orders” paragraph.
+Using either there fails compilation. Inside a nested loop’s `empty`
+branch, `loop.index` refers to the enclosing iteration.
+
 ## From Python: `ui.use`
 
 <!-- doctest: skip reason="signature sketch, not code" -->

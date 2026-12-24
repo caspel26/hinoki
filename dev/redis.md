@@ -99,7 +99,7 @@ or `idle_timeout`: connections open on first use and stay until shutdown. The
 | Down at startup, `startup_check="none"` | The worker starts; each request that needs the session gets 503 | `on_error="closed"` (default): 503. `"open"`: the request is admitted and counted as failed open |
 | Down on first use, or lost during an operation | 503 (`SessionUnavailable`), never an anonymous session | As above |
 | A command times out | 503. The write may or may not have been applied: each script is atomic, never half applied | As above |
-| Redis answers again | Requests work again, with no restart | Counting resumes |
+| Redis answers again | Requests work again, with no restart; idle connections already closed by Redis are dropped before checkout, and a transport failure evicts stale idle connections from the same pool generation without blindly retrying the failed command | Counting resumes |
 | Redis restarted without its data | Sessions are gone (users sign in again); revocation tombstones are gone too | Buckets are forgotten: a fresh burst is admitted |
 
 A session store never fails open, because an unreadable session cannot be told

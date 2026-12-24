@@ -663,7 +663,7 @@ does not start. The message never names the address or the credentials.</p>
 
         <p>Shared store in Redis: every worker and host sees the same sessions.</p>
 <p>Each session is a hash that Redis expires at the earlier of its absolute and
-idle expiry, so <code>purge_expired</code> has nothing to do and returns 0. Saves,
+idle expiry, so <code>purge_expired</code> has nothing to do and returns 0. Saves, touches,
 revocations and <code>delete_by_subject</code> are one Lua script each, atomic across
 workers. A revoked token cannot be saved back (<code>SessionUnavailable</code>), as in
 the other stores. Any Redis failure raises <code>SessionUnavailable</code> (503): a
@@ -953,7 +953,7 @@ forgets the buckets, which admits a fresh burst.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

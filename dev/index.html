@@ -224,8 +224,8 @@
           </div>
           <div id="hn-ip-0" role="tabpanel" aria-labelledby="hn-it-0" class="hn-install__panel">
             <pre class="hn-code"><span class="k">$</span> uv tool install hinoki-api
-<span class="k">$</span> hinoki new blog &amp;&amp; cd blog &amp;&amp; hinoki dev</pre>
-            <button type="button" class="hn-copy" data-hn-copy data-copy-text="uv tool install hinoki-api && hinoki new blog && cd blog && hinoki dev">Copy</button>
+<span class="k">$</span> hinoki new blog &amp;&amp; cd blog &amp;&amp; uv run hinoki dev</pre>
+            <button type="button" class="hn-copy" data-hn-copy data-copy-text="uv tool install hinoki-api && hinoki new blog && cd blog && uv run hinoki dev">Copy</button>
           </div>
           <div id="hn-ip-1" role="tabpanel" aria-labelledby="hn-it-1" class="hn-install__panel" hidden>
             <pre class="hn-code"><span class="k">$</span> git clone https://github.com/caspel26/hinoki
@@ -1296,7 +1296,7 @@ app.include(*mcp)  <span class="c"># mounts POST /mcp</span></pre>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

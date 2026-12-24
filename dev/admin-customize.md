@@ -161,6 +161,14 @@ class StaffAdmin(admin.ModelAdmin[AdminUser]):
         return super().display_for(principal, row, column)
 ```
 
+`display_for` changes what is shown, not what a search, a sort or a filter reads: with only the override, a caller can still find and order rows by the stored value. List each such column in `masked`:
+
+```python
+masked = ("email",)
+```
+
+A `masked` column is left out of the default search and has no sort link. Naming it in `search`, `sort_fields` or `filters`, in this admin or through a relation from another one, stops startup with a `RegistrationError`. `ordering` and `tabs` are fixed by your code, so they may still use it.
+
 `display_for` covers list cells, badges and titles. The edit form still holds the stored value, so also refuse `change` in `can`, or `exclude` the column, for a value the caller must never read.
 
 ## Show and search a related column
@@ -181,8 +189,9 @@ class OrganizationAdmin(admin.ModelAdmin[Organization]):
 The related row is read through the admin registered for its model, so that admin must be registered. Its `queryset`, `can(principal, "view", row)`, `exclude` and `display_for` apply: a row the caller may not see leaves the cell empty and never matches a search. A search matches only when the text is in both the stored value and the value `display_for` shows, so a masked value cannot be searched for.
 
 * One forward relation per name: `reseller__name`, not reverse or many-to-many relations and not `reseller__owner__name`. `search` takes text columns only.
-* A relation column is sortable only through `sort_fields`, which maps it to an own column (`sort_fields = {"reseller__name": "reseller_id"}`) or to a column of the related row (`{"reseller__name": "reseller__name"}`, a LEFT JOIN: rows with no related row sort as empty instead of dropping out). `ordering` takes the same `relation__column` names. The sort uses the stored value, not what `display_for` shows, so do not sort by a column whose values the caller may not see. A `Tab` filter may also cross a forward relation (`Tab("Ada", {"reseller__name__contains": "Ada"})`).
+* A relation column is sortable only through `sort_fields`, which maps it to an own column (`sort_fields = {"reseller__name": "reseller_id"}`) or to a column of the related row (`{"reseller__name": "reseller__name"}`, a LEFT JOIN: rows with no related row sort as empty instead of dropping out). `ordering` takes the same `relation__column` names. The sort uses the stored value, not what `display_for` shows, so do not sort by a column whose values the caller may not see (list it in `masked` on its admin). A `Tab` filter may also cross a forward relation (`Tab("Ada", {"reseller__name__contains": "Ada"})`).
 * `autocomplete_fields = ("reseller_id",)` keeps a foreign key as a `<select>` when more than 200 target rows are visible, showing the chosen row plus up to 200 matches narrowed with `?q_<field>=text` (the target model must be registered and declare `search`; an unviewable target stays read-only).
+* Autocomplete and link searches remove NUL characters just like list search. For example, `?q_reseller_id=A%00da` searches for `Ada`.
 * A relation whose key column is in `exclude` is refused.
 * A search looks at the first 1000 related rows that match, per relation column, before `can` and `display_for` are applied. Past that, results can be missing.
 
@@ -196,6 +205,8 @@ The related row is read through the admin registered for its model, so that admi
 | Integer, float, `Decimal`, `date`, `time`, datetime | `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `isnull` | `eq`, `gte`, `lte` |
 | Boolean | `eq` (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`), `isnull` | `eq` |
 | UUID, `Enum` (member names) | `eq`, `ne`, `in`, `isnull` | `eq` |
+
+The admin omits sort links for `JsonValue` columns and, on SQLite, for `Decimal` columns. It ignores a requested sort on these columns. SQLite stores decimals as text, so a filter such as `?f.price.eq=1.50` compares the stored spelling. Range operators such as `gte` are hidden and return `400` if requested directly.
 
 `in` takes comma-separated values and `isnull` takes `true` or `false`; `isnull` needs a nullable column. JSON, bytes and other types cannot be filtered. Datetimes without an offset are read as UTC.
 
@@ -236,7 +247,7 @@ They reach `check` and `save` next to the columns, so `save` takes them out befo
 
 ### Many-to-many fields
 
-A model's [`many_to_many`](https://hinoki.caspel.dev/dev/relations.md#many-to-many) field appears in its add and edit forms as a multi-select named after its ids field (`<field>_ids`, or its `ids_name`) when the target model is registered with the same admin and the signed-in user may view it. The options are what that target's admin lists for the user (its `queryset`), at most 200, with the linked rows first. Saving replaces only the links to rows the user can see; links to rows outside that scope are kept. A key that is unknown, hidden from the user or longer than 200 characters is refused with one message (`Some choices are not available.`) and nothing is saved, so a hidden row cannot be told from a missing one. More than the field's `max_items` selections is refused the same way.
+A model's [`many_to_many`](https://hinoki.caspel.dev/dev/relations.md#many-to-many) field appears in its add and edit forms as a multi-select named after its ids field (`<field>_ids`, or its `ids_name`) when the target model is registered with the same admin and the signed-in user may view it. The options are what that target's admin lists for the user (its `queryset`, then `can(principal, "view", row)`), at most 200, with the linked rows first. Saving replaces only the links to rows the user can see; links to rows outside that scope, or refused by `can`, are kept. Foreign-key selects follow the same rule, and saving a key of a row the user may not view is refused. A key that is unknown, hidden from the user or longer than 200 characters is refused with one message (`Some choices are not available.`) and nothing is saved, so a hidden row cannot be told from a missing one. More than the field's `max_items` selections is refused the same way.
 
 When the options are truncated the form says so; narrow them with `?link_q_<ids_name>=text` on the form URL (the text is cut at 100 characters and matched against the target admin's `search` columns, or its primary key). A target that is not registered or not viewable leaves the field read-only: the form shows no count and ignores any posted value. A name in `readonly` shows the links without changing them. The row and its links are written in the request's transaction, so a refused link rolls the row back too.
 
@@ -823,7 +834,7 @@ async def remove_member(
 * **Permissions & CSRF**: The permission check runs before CSRF, parameter binding, and form parsing; an unauthorized `POST` receives `404` without touching the handler or the audit sink. A missing or invalid CSRF token receives `403`.
 * **Object scope**: `await action.row(Team, team_id, "change")` reads the target through the registered admin, as [`page.row`](https://hinoki.caspel.dev/dev/admin-customize.md#read-rows-on-a-page) does, and answers `404` otherwise. `narrow=` adds to the query, as in `page.row`. The read takes no lock, so write by key, or lock the row until the transaction ends with `narrow=lambda teams: teams.for_update()` in an action that keeps the default `atomic=True`. Lookups of your own (such as `TeamMember.filter(team_id=team.id, account_id=account_id)`) enforce relationship and tenant boundaries on the database write itself. Raise `NotFound` or `OutOfScope` for `404`, `FormError` for `422`, or `Refusal` for `409`.
 * **Transactional audit**: When `audit="..."` is declared, the handler must call `action.audit(target_type=..., target_id=..., summary=..., metadata=...)` (otherwise the transaction rolls back with `500`). The `Admin(audit=...)` sink runs inside the same `atomic()` savepoint before commit, so any failure or `Refusal` rolls back both the domain write and the audit entry. `AuditEntry.metadata` accepts only scalar values (`str`, `int`, `float`, `bool`, `None`) and rejects `Secret` or nested structures.
-* **Automatic model audit (`Admin(audit_models=False)`)**: Pass `Admin(audit=..., audit_models=True)` to emit an `AuditEntry` inside the view savepoint after every built-in model add, change, delete, bulk delete, bulk restore/hard-delete, or bulk `@action` (one entry per affected row); passing `audit_models=True` without `audit=` raises `RegistrationError`. Off by default so applications with custom `ModelAdmin` auditing do not duplicate entries. Summaries record only changed non-secret, non-excluded field names (never values), capped at 500 characters. For a History page, see [Show a row's history](https://hinoki.caspel.dev/dev/admin-customize.md#show-a-rows-history).
+* **Automatic model audit (`Admin(audit_models=False)`)**: Pass `Admin(audit=..., audit_models=True)` to emit an `AuditEntry` inside the view savepoint after every built-in model add, change, delete, bulk delete, bulk restore/hard-delete, or bulk `@action` (one entry per affected row, including children saved through an inline); passing `audit_models=True` without `audit=` raises `RegistrationError`. Off by default so applications with custom `ModelAdmin` auditing do not duplicate entries. Summaries record only changed non-secret, non-excluded field names (never values), capped at 500 characters. For a History page, see [Show a row's history](https://hinoki.caspel.dev/dev/admin-customize.md#show-a-rows-history).
 * **Confirmation**: `@site.action(..., confirm="Revoke this voucher?")` enforces confirmation on the server: any `POST` without a signed `_confirmed` token (bound to the caller, CSRF nonce, action, and concrete path, valid for 10 minutes) answers `200` with the declared question instead of running the handler, and a tampered or mismatched token answers `403`. `_label` and `_tone` on `ActionButton` remain cosmetic. For actions without `form=` or file parameters, the signed token is valid for its 10-minute lifetime, so confirmed handlers should be idempotent. When `confirm=` is combined with `form=` or file parameters, validated form data and temporary uploads are staged server-side behind a single-use token (double submits answer `409`), and **Cancel** discards the staged upload and returns to `return_to`. `confirm=` also takes a function of an `admin.ConfirmContext` that returns an `admin.Confirmation(title, body, blocks=..., submit=..., tone=..., can_confirm=...)`, run inside a rolled-back savepoint: `context.params` holds typed path parameters, `context.data` and `context.files` hold the validated form and uploads, `await context.row(Model, key)` and `await context.scoped_rows(Model, ...)` read scoped rows (`404` when out of scope), and `blocks=` renders read-only `hinoki.ui` preview blocks (`Stats`, `Table`, `Details`, `Section`, `Text`, `Notice`, `Chart`). `ActionButton(confirm=)` stays text, built by the page that shows the button. `page.button("Revoke", revoke, key=voucher.id, confirm="Revoke this voucher?")` on an action without `confirm=` keeps client-driven confirmation that only catches slips, not a caller posting directly.
 * **Open-redirect protection**: `Redirect(to=...)` and `action.return_to(fallback)` only accept relative paths inside the mounted admin prefix; external URLs, protocol-relative URLs, and path traversal are rejected.
 
@@ -1137,6 +1148,8 @@ The foreign key to the parent is set by the admin and is never read from the for
 ```python
 admin.Inline(Review, fields=("body",), fk="author_id")
 ```
+
+With `limit=2`, the form processes only row indexes `0` and `1`. When `audit_models=True`, adding a child registered as `members` records `members.add` with the new child's key in the parent's savepoint.
 
 One invalid or refused row saves nothing, the parent included. An inline shows and saves at most 50 rows (`limit=50`, configurable from `1` to `50`); edit the others on the child model's own list. Pass `readonly=True` to view child rows on the parent's edit page without edit inputs, blank add rows, delete checkboxes or hidden row keys (forged inline fields on a `POST` are refused, and a read-only inline is omitted on the add page):
 

@@ -309,7 +309,7 @@
           <h1 id="database-api">Database API<a class="headerlink" href="#database-api" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -368,7 +368,7 @@ as a distinct backend even though it uses the MySQL wire driver and SQL dialect.
 <tr>
 <td>MariaDB</td>
 <td>Supported</td>
-<td>Tested independently on MariaDB 11.4. Its <code>JSON</code> alias is text, so typed ORM <code>dict</code>/<code>list</code> fields are decoded from the model declaration. Low-level <code>Database.afetch()</code> returns JSON values as bytes because arbitrary text columns cannot be safely inferred as JSON. DDL can implicitly commit. <code>for_update()</code> and <code>F</code> expressions behave as on MySQL. TLS is required by default.</td>
+<td>Tested independently on MariaDB 11.4. Its <code>JSON</code> alias is text, so typed ORM <code>dict</code>/<code>list</code> fields are decoded from the model declaration. Low-level <code>Database.afetch()</code> returns the JSON text as a string. DDL can implicitly commit. <code>for_update()</code> and <code>F</code> expressions behave as on MySQL. TLS is required by default.</td>
 </tr>
 </tbody>
 </table>
@@ -1103,14 +1103,14 @@ lets a scope opened by a different task of a sync handler's thread nest.</p>
   </span>
 
 <a href="#hinoki.db.AtomicScope.leave_savepoint" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">leave_savepoint</span><span class="p">(</span><span class="n">state</span><span class="p">:</span> <span class="n">ActiveTransaction</span><span class="p">,</span> <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">leave_savepoint</span><span class="p">(</span>
+    <span class="n">state</span><span class="p">:</span> <span class="n">ActiveTransaction</span><span class="p">,</span> <span class="n">exc</span><span class="p">:</span> <span class="ne">BaseException</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Release the savepoint, or roll back to it and then release it: a
-<code>ROLLBACK TO</code> keeps the savepoint open. A failed release counts as a
-rollback, so the block's <code>after_commit</code> callbacks are dropped.</p>
+        <p>A failed release also drops the block's after_commit callbacks.</p>
 
 
     </div>
@@ -1129,12 +1129,15 @@ rollback, so the block's <code>after_commit</code> callbacks are dropped.</p>
   </span>
 
 <a href="#hinoki.db.AtomicScope.undo_savepoint" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">undo_savepoint</span><span class="p">(</span><span class="n">state</span><span class="p">:</span> <span class="n">ActiveTransaction</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">undo_savepoint</span><span class="p">(</span>
+    <span class="n">state</span><span class="p">:</span> <span class="n">ActiveTransaction</span><span class="p">,</span> <span class="n">original</span><span class="p">:</span> <span class="ne">BaseException</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Best effort after a failed release; the release error propagates.</p>
+        <p>Keep the original error, including cancellation, if cleanup fails.
+ROLLBACK TO keeps the savepoint open, so release it afterwards.</p>
 
 
     </div>
@@ -1725,7 +1728,7 @@ max_size), so <code>Hinoki(settings=..., modules=[DatabaseModule])</code> works.
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/database.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1779,7 +1782,7 @@ max_size), so <code>Hinoki(settings=..., modules=[DatabaseModule])</code> works.
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

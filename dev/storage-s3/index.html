@@ -609,8 +609,8 @@
           <h1 id="store-files-in-s3-compatible-storage">Store files in S3-compatible storage<a class="headerlink" href="#store-files-in-s3-compatible-storage" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
-            <span>9 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>10 min read</span>
           </p>
           
         </header>
@@ -791,7 +791,7 @@ IMDSv2 and STS require <code>start()</code> or <code>apresign_*</code>).</p>
 <h2 id="operations">Operations<a class="headerlink" href="#operations" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>asave(file_or_bytes, ...)</code> and <code>aput_object(key, data, ...)</code> (sync: <code>save</code>, <code>put_object</code>) upload an object with optional <code>content_type</code>, <code>cache_control</code>, <code>content_disposition</code>, <code>metadata</code>, <code>tags</code>, <code>acl</code>, <code>sse</code> (<code>"AES256"</code> or <code>"aws:kms"</code> with <code>sse_kms_key_id</code>), <code>storage_class</code> and <code>checksum_sha256=True</code> (verified against the reply header).</li>
-<li><code>asave_stream(source, ...)</code> / <code>save_stream(source, ...)</code> upload an async iterator, sync iterator or <code>BinaryIO</code> in bounded multipart chunks with bounded concurrency, a total size limit (<code>max_multipart_bytes</code>) and automatic abort on failure. Low-level <code>acreate_multipart_upload</code>, <code>aupload_part</code>, <code>acomplete_multipart_upload</code>, <code>aabort_multipart_upload</code> and <code>alist_parts</code> (plus sync twins) are also available.</li>
+<li><code>asave_stream(source, ...)</code> / <code>save_stream(source, ...)</code> upload an async iterator, sync iterator or <code>BinaryIO</code> in bounded multipart chunks with bounded concurrency, a total size limit (<code>max_multipart_bytes</code>) and automatic abort on failure (including failures during the first part flush, unblocking sync producers immediately). Low-level <code>acreate_multipart_upload</code>, <code>aupload_part</code>, <code>acomplete_multipart_upload</code>, <code>aabort_multipart_upload</code> and <code>alist_parts</code> (plus sync twins) are also available. <code>acomplete_multipart_upload</code> is not retried automatically because <code>CompleteMultipartUpload</code> consumes the <code>uploadId</code> on success and a blind retry after an ambiguous failure can return <code>NoSuchUpload</code>.</li>
 <li><code>alist_objects(...)</code> / <code>list_objects(...)</code> iterate objects matching <code>prefix</code> and <code>delimiter</code> across pages (<code>alist_objects_page</code> / <code>list_objects_page</code>).</li>
 <li><code>ahead_object(key)</code> / <code>head_object(key)</code> return <code>ObjectMetadata</code> (size, content type, ETag, <code>last_modified</code>, user metadata, <code>version_id</code>, <code>storage_class</code>, <code>sse</code>).</li>
 <li><code>acopy_object(source_key, dest_key, ...)</code> / <code>copy_object(...)</code> copy within or across buckets (<code>source_bucket</code>, <code>metadata_directive</code>).</li>
@@ -932,7 +932,7 @@ until they expire; the server cannot revoke them.</p>
 answers <code>403</code> for a missing key when the credentials may not list the bucket, so
 <code>aexists</code> can raise <code>StorageAccessDenied</code> in that setup; grant <code>s3:ListBucket</code>.</p>
 <h2 id="credentials">Credentials<a class="headerlink" href="#credentials" title="Permanent link">&para;</a></h2>
-<p>When <code>access_key_id</code> and <code>secret_access_key</code> are omitted, <code>S3FileStorage</code> uses <code>DefaultCredentialChain</code> lazily (no I/O at import or construction): static, environment variables (<code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>, <code>AWS_SESSION_TOKEN</code> and <code>*_FILE</code>), OIDC web identity (<code>AssumeRoleWithWebIdentity</code>), shared <code>~/.aws/credentials</code> and <code>~/.aws/config</code> profiles (<code>AWS_PROFILE</code>), container credentials (ECS relative/full URI) and EC2 IMDSv2, plus <code>AssumeRole</code> via STS. Network credentials are cached and refreshed before expiration under an async lock, and secrets are wrapped in <code>Secret</code>.</p>
+<p>When <code>access_key_id</code> and <code>secret_access_key</code> are omitted, <code>S3FileStorage</code> uses <code>DefaultCredentialChain</code> lazily (no I/O at import or construction): static, environment variables (<code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>, <code>AWS_SESSION_TOKEN</code> and <code>*_FILE</code>), OIDC web identity (<code>AssumeRoleWithWebIdentity</code>), shared <code>~/.aws/credentials</code> and <code>~/.aws/config</code> profiles (<code>AWS_PROFILE</code>), container credentials (ECS relative/full URI) and EC2 IMDSv2, plus <code>AssumeRole</code> via STS. Unconfigured providers are skipped, but a failure from an explicitly configured provider (such as an OIDC STS timeout, ECS endpoint error, explicit <code>profile</code>/<code>AWS_PROFILE</code>, or configured <code>role_arn</code>) propagates instead of falling back to a later provider such as IMDSv2. Self-referential or cyclic <code>source_profile</code> chains are rejected with <code>StorageAccessDenied</code>. Network credentials are cached and refreshed before expiration under an async lock, and secrets are wrapped in <code>Secret</code>.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <p>The backend is checked against MinIO in the test suite; the AWS, IMDSv2 and STS credential providers are tested against in-memory fakes and have not been run against live AWS. Keep application authorization on your routes: storage does not know who owns a key.</p>
         
@@ -962,7 +962,7 @@ answers <code>403</code> for a missing key when the credentials may not list the
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/storage-s3.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1016,7 +1016,7 @@ answers <code>403</code> for a missing key when the credentials may not list the
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

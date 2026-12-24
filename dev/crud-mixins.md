@@ -75,11 +75,14 @@ class Invoices(OrgScoped): ...
 
 For a `@db.soft_delete()` model the list, retrieve and update already hide deleted
 rows and the generated `delete` marks them. `SoftDeleteMixin` shares the one remaining
-part, `POST /{item_id}/restore`: it reads `Model.only_deleted()` narrowed by the row
-scope (another owner's deleted row is a `404`, a live row is a `404`), calls
-`arestore()` in the route's transaction and answers the `read` schema through
-`to_schema`. Restoring needs the `update` access. Declare your own `restore` to
-replace it; a model that is not a soft-delete model is a `RegistrationError`.
+part, `POST /{item_id}/restore`: it reads the deleted rows of `get_queryset`,
+narrowed by the row scope and the `owner=` column (a row outside them is a `404`,
+and so is a live row), calls `arestore()` in the route's transaction and answers the
+`read` schema through `to_schema`. Restoring needs the `update` access, also on a
+resource with no update action (`CrudAccess(update=...)`); without it the class is a
+`RegistrationError` unless it passes `public_writes=True` or states
+`CrudAccess(update=Public("reason"))`. Declare your own `restore`
+to replace it; a model that is not a soft-delete model is a `RegistrationError`.
 
 <!-- doctest: skip reason="fragment: Note and NoteOut are defined outside this block" -->
 ```python

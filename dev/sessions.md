@@ -99,7 +99,10 @@ The cookie defaults to `HttpOnly`, `SameSite=Lax`, `Secure`, and `Path=/`.
 timeout defaults to 14 days and the idle timeout to one day. A successful
 request refreshes the idle expiry after the 60-second touch interval. Missing,
 malformed and expired cookies start as an anonymous session; they do not emit a
-cookie unless the handler changes the session.
+cookie unless the handler changes the session. A request that only read the
+session extends its expiry and leaves the stored data alone, so it cannot undo a
+change another request saved meanwhile. Two requests that both change the session
+still save it whole: the last one wins.
 
 ## CSRF
 
@@ -108,7 +111,7 @@ session or `SessionAuth` require a valid `X-CSRF-Token` when the request carries
 an existing session cookie. The token is an HMAC-SHA256 value bound to that
 session; `session.csrf_token()` returns it for a frontend to place in the
 header. When `Origin` is present it must match the request origin, and an
-explicit `Sec-Fetch-Site: cross-site` or `none` is rejected. `GET`, `HEAD` and
+explicit `Sec-Fetch-Site: cross-site` or `same-site` is rejected. `GET`, `HEAD` and
 `OPTIONS` are safe methods.
 
 For example, a page or JSON bootstrap action can return `session.csrf_token()`;
@@ -145,9 +148,11 @@ retired key is removed.
 | `DatabaseSessionStore()` | Shared by workers through the application's `Database` | No configured row cap; call `purge_expired()` from a scheduled maintenance task |
 
 `DatabaseSessionStore` depends on `DatabaseModule` when it is not given a
-database directly. It expects the `hinoki_sessions` table. Apply the SQL at
-`migrations_path() / "0001-initial.sql"` through an explicit project migration
-and review/apply that migration before starting the application. Importing the
+database directly. It expects the `hinoki_sessions` table. Review and apply the numbered files from
+`hinoki.sessions.migrations_path()` in order through your project's migrations.
+On MySQL and MariaDB use `0002-subject-collation.mysql.sql` for the second
+migration, including for existing stores. Subject matching is case-sensitive,
+so `await store.delete_by_subject("aB")` leaves sessions for `"ab"` active. Importing the
 module and starting the worker do not create or alter tables.
 `purge_expired()` deletes rows past their absolute expiry, including revoked
 token tombstones; revoked rows remain until that expiry.
@@ -159,6 +164,31 @@ revocation with `delete_by_subject`; they do not implement user ownership or
 authorization by themselves. The application still owns account checks and
 permission policy. Database cleanup is explicit; Hinoki does not start a
 background purge task.
+
+`delete_by_subject` revokes the sessions stored at that moment. A handler that
+calls it together with `session.rotate()`, in either order, keeps its own session
+under the new token and ends the others:
+
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
+```python
+@http.post("/sign-out-others", access=Access(auth=session_auth))
+async def sign_out_others(
+    caller: Caller[User], session: Session, store: SessionStore
+) -> dict[str, str]:
+    await session.rotate()
+    await store.delete_by_subject(caller.id)
+    return {"status": "signed_out"}
+```
+
+For the same reason, another request that is rotating its token at that instant
+can keep its session too. When every older session must end, also keep a version
+number on the account: copy it into the session at sign-in, increase it when you
+revoke, and refuse a session with an older number in the `SessionAuth` resolver.
+
+A custom `SessionStore` implements `load`, `save`, `delete`, `delete_by_subject`
+and `purge_expired`. `touch`, which extends a session that was only read, loads
+and saves the record by default; override it with one atomic update of the two
+times when several workers share the store.
 
 `SessionTooLarge` is a 413 response. A malformed store row or database failure
 is reported as `SessionUnavailable` (503) without exposing the token, SQL or

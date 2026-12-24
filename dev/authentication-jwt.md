@@ -122,7 +122,7 @@ application, and `hinoki check`, fetch nothing; a refused setting fails at impor
 | Setting | Default (range) | Meaning |
 | --- | --- | --- |
 | `ttl` | 300 s (30 to 86400) | How long fetched keys are used before they are fetched again |
-| `min_refresh` | 30 s (1 to 3600, at most `ttl`) | The shortest time between two fetches, whatever tokens arrive |
+| `min_refresh` | 30 s (1 to 3600, at most `ttl`) | The shortest time between two fetches, whatever tokens arrive; see below for a fetch abandoned before it answers |
 | `stale_for` | 3600 s (0 to 86400) | How long past `ttl` the keys are still used while fetching fails |
 | `max_keys` | 64 (1 to 256) | A document with more entries is refused |
 | `max_bytes` | 65536 (1024 to 1048576) | A larger response is refused |
@@ -132,8 +132,10 @@ A fetch is one `GET` without retries or redirects. It runs when a request needs
 it: on first use, after `ttl`, or for a `kid` the cached keys do not hold.
 Requests that arrive meanwhile on the same event loop wait for that single fetch.
 Cancelling one of them (its deadline, or shutdown) leaves the fetch to the others;
-cancelling the last one cancels it, and the next fetch still waits for
-`min_refresh`. Each worker process has its own cache. Keys removed by the identity provider stay accepted until the next
+cancelling the last one cancels it. The next fetch still waits for `min_refresh`
+when the abandoned one was for an unknown `kid`, which anyone can send; without
+fresh keys it starts at once, so a caller that gives up cannot keep the source
+from loading them. Each worker process has its own cache. Keys removed by the identity provider stay accepted until the next
 successful fetch, so up to `ttl`, and up to `ttl + stale_for` if it cannot be
 reached: lower both to revoke faster.
 
@@ -222,8 +224,7 @@ recently used leaves first) and all of them together fetch at most
 budget behaves as one waiting for `min_refresh`. Refetches caused by a token
 that names an unknown `kid` (input anyone can send) draw on a smaller budget of
 their own, a quarter of `fetches_per_minute`, so they cannot keep a cold or
-expired source from loading its keys. A fetch abandoned before it answers does
-not use up `min_refresh`. The other settings are those of
+expired source from loading its keys. The other settings are those of
 `JWKSSource`. `KeySet(keys, issuer=..., audience=...)` and
 `KeySet.from_jwks(document, algorithms=[...])` give fixed keys without a fetch.
 

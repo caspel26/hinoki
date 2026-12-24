@@ -609,8 +609,8 @@
           <h1 id="application-sessions">Application sessions<a class="headerlink" href="#application-sessions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></span>
-            <span>6 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -702,14 +702,17 @@ session's data immediately and keeps only a bounded record of revoked tokens.</p
 timeout defaults to 14 days and the idle timeout to one day. A successful
 request refreshes the idle expiry after the 60-second touch interval. Missing,
 malformed and expired cookies start as an anonymous session; they do not emit a
-cookie unless the handler changes the session.</p>
+cookie unless the handler changes the session. A request that only read the
+session extends its expiry and leaves the stored data alone, so it cannot undo a
+change another request saved meanwhile. Two requests that both change the session
+still save it whole: the last one wins.</p>
 <h2 id="csrf">CSRF<a class="headerlink" href="#csrf" title="Permanent link">&para;</a></h2>
 <p>Unsafe methods (<code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>, <code>QUERY</code>) on a route that uses a
 session or <code>SessionAuth</code> require a valid <code>X-CSRF-Token</code> when the request carries
 an existing session cookie. The token is an HMAC-SHA256 value bound to that
 session; <code>session.csrf_token()</code> returns it for a frontend to place in the
 header. When <code>Origin</code> is present it must match the request origin, and an
-explicit <code>Sec-Fetch-Site: cross-site</code> or <code>none</code> is rejected. <code>GET</code>, <code>HEAD</code> and
+explicit <code>Sec-Fetch-Site: cross-site</code> or <code>same-site</code> is rejected. <code>GET</code>, <code>HEAD</code> and
 <code>OPTIONS</code> are safe methods.</p>
 <p>For example, a page or JSON bootstrap action can return <code>session.csrf_token()</code>;
 the browser then sends that value in <code>X-CSRF-Token</code> for writes. A missing or
@@ -758,9 +761,11 @@ retired key is removed.</p>
 </tbody>
 </table>
 <p><code>DatabaseSessionStore</code> depends on <code>DatabaseModule</code> when it is not given a
-database directly. It expects the <code>hinoki_sessions</code> table. Apply the SQL at
-<code>migrations_path() / "0001-initial.sql"</code> through an explicit project migration
-and review/apply that migration before starting the application. Importing the
+database directly. It expects the <code>hinoki_sessions</code> table. Review and apply the numbered files from
+<code>hinoki.sessions.migrations_path()</code> in order through your project's migrations.
+On MySQL and MariaDB use <code>0002-subject-collation.mysql.sql</code> for the second
+migration, including for existing stores. Subject matching is case-sensitive,
+so <code>await store.delete_by_subject("aB")</code> leaves sessions for <code>"ab"</code> active. Importing the
 module and starting the worker do not create or alter tables.
 <code>purge_expired()</code> deletes rows past their absolute expiry, including revoked
 token tombstones; revoked rows remain until that expiry.</p>
@@ -771,6 +776,26 @@ revocation with <code>delete_by_subject</code>; they do not implement user owner
 authorization by themselves. The application still owns account checks and
 permission policy. Database cleanup is explicit; Hinoki does not start a
 background purge task.</p>
+<p><code>delete_by_subject</code> revokes the sessions stored at that moment. A handler that
+calls it together with <code>session.rotate()</code>, in either order, keeps its own session
+under the new token and ends the others:</p>
+<!-- doctest: skip reason="fragment: http is defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@http</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/sign-out-others"</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">Access</span><span class="p">(</span><span class="n">auth</span><span class="o">=</span><span class="n">session_auth</span><span class="p">))</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sign_out_others</span><span class="p">(</span>
+    <span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">User</span><span class="p">],</span> <span class="n">session</span><span class="p">:</span> <span class="n">Session</span><span class="p">,</span> <span class="n">store</span><span class="p">:</span> <span class="n">SessionStore</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rotate</span><span class="p">()</span>
+    <span class="k">await</span> <span class="n">store</span><span class="o">.</span><span class="n">delete_by_subject</span><span class="p">(</span><span class="n">caller</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"signed_out"</span><span class="p">}</span>
+</code></pre></div>
+<p>For the same reason, another request that is rotating its token at that instant
+can keep its session too. When every older session must end, also keep a version
+number on the account: copy it into the session at sign-in, increase it when you
+revoke, and refuse a session with an older number in the <code>SessionAuth</code> resolver.</p>
+<p>A custom <code>SessionStore</code> implements <code>load</code>, <code>save</code>, <code>delete</code>, <code>delete_by_subject</code>
+and <code>purge_expired</code>. <code>touch</code>, which extends a session that was only read, loads
+and saves the record by default; override it with one atomic update of the two
+times when several workers share the store.</p>
 <p><code>SessionTooLarge</code> is a 413 response. A malformed store row or database failure
 is reported as <code>SessionUnavailable</code> (503) without exposing the token, SQL or
 stored data. Session migrations and revocation are distinct from file storage
@@ -798,7 +823,7 @@ and cache migrations.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:00:49 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sessions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -852,7 +877,7 @@ and cache migrations.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

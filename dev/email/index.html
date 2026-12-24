@@ -609,8 +609,8 @@
           <h1 id="send-email">Send email<a class="headerlink" href="#send-email" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -813,7 +813,7 @@
 <tr>
 <td><code>timeout</code></td>
 <td><code>60</code></td>
-<td>The whole <code>send</code>, including the wait for a connection and the retries; at least <code>connect_timeout</code></td>
+<td>The whole <code>send</code>, including rendering, the connection wait and retries. At least <code>connect_timeout</code></td>
 </tr>
 <tr>
 <td><code>max_connections</code></td>
@@ -858,6 +858,11 @@
 </tbody>
 </table>
 <p>A value out of range, a duration over one hour, an empty <code>username</code>, <code>username</code> without <code>password</code>, a <code>host</code> longer than 253 characters or with a control character, a <code>default_sender</code>, <code>helo_name</code> or <code>message_id_domain</code> that is not valid, or <code>security=none</code> to a remote host without <code>allow_insecure</code> is refused when the settings load, with the variable named and the value never shown. <code>tls_ca_file</code> is read when the worker starts, not when the settings load.</p>
+<p>When text, HTML, attachments and inline images together exceed 64 KiB, a
+blocking worker renders the message. For example, a 100 KiB inline logo
+alone puts the message over that threshold. The send deadline covers both
+queueing and rendering, including on the <code>memory</code> and <code>console</code> backends.
+A render already running at timeout can finish, but its result is discarded.</p>
 <h2 id="errors-and-retries">Errors and retries<a class="headerlink" href="#errors-and-retries" title="Permanent link">&para;</a></h2>
 <p>Every failure is an <code>EmailError</code> with a <code>kind</code> (<code>EmailErrorKind</code>):</p>
 <table>
@@ -978,7 +983,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:21:13 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1032,7 +1037,7 @@
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

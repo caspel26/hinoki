@@ -609,7 +609,7 @@
           <h1 id="migrations">Migrations<a class="headerlink" href="#migrations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -915,6 +915,15 @@ equivalent to the portable file apart from the dialect difference it exists for.
 </tr>
 </tbody>
 </table>
+<p>For SQLite, adding a nullable column such as <code>note: str | None = None</code> to an
+otherwise unchanged table uses <code>ALTER TABLE ... ADD COLUMN</code> and preserves
+triggers and indexes. The column cannot be a primary or unique key for this
+operation. Every other column change rebuilds the table, and a rebuild does not
+carry over triggers, <code>CHECK</code> or <code>DEFAULT</code> clauses, or indexes outside the
+migration state: the planner works offline and cannot see them. Inspect
+<code>sqlite_master</code> first. Before applying the migration, add SQL that recreates
+triggers and indexes; write <code>CHECK</code> and <code>DEFAULT</code> clauses into the generated
+<code>CREATE TABLE "__hinoki_..."</code> statement, since SQLite cannot add them later.</p>
 <p>SQLite JSON columns are declared <code>jsontext</code>, so SQLite keeps the text as written
 (<a href="../models/#json-columns">JSON columns</a>).</p>
 <p>MySQL and MariaDB foreign keys are table-level constraints. For databases
@@ -995,7 +1004,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1049,7 +1058,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

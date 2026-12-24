@@ -609,8 +609,8 @@
           <h1 id="cache-values">Cache values<a class="headerlink" href="#cache-values" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:27:37 UTC">December 16, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>13 min read</span>
           </p>
           
         </header>
@@ -861,6 +861,17 @@ pool yourself; <code>CacheModule</code> does it at shutdown.</p>
     <span class="k">return</span> <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">aupdate_bytes</span><span class="p">(</span><span class="s2">"readers"</span><span class="p">,</span> <span class="n">add</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="mi">3600</span><span class="p">)</span>
 </code></pre></div>
 <p>It returns the stored value and sets the new <code>ttl</code>. After <code>attempts</code> tries (default 5, from 1 to 100) it raises <code>CacheConflict</code> (409) and leaves the other writer's value. <code>update</code> can run more than once, so it should only compute: no writes, no messages. An exception it raises reaches the caller and nothing is stored. No connection or lock is held while it runs. It works on <code>MemoryCache</code>, <code>DatabaseCache</code> and <code>RedisCache</code>.</p>
+<h2 id="write-only-if-a-key-is-missing-or-present">Write only if a key is missing or present<a class="headerlink" href="#write-only-if-a-key-is-missing-or-present" title="Permanent link">&para;</a></h2>
+<p><code>aset_bytes_when(key, value, ttl=..., nx=True)</code> (blocking: <code>set_bytes_when</code>) stores the value only if the key is missing or expired, and <code>xx=True</code> only if it is present. It returns whether it stored it. The check and the write are one atomic step, so of many callers racing for a key with <code>nx=True</code> exactly one gets <code>True</code>, across workers with <code>DatabaseCache</code> and <code>RedisCache</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.cache</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cache</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">first_delivery</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Cache</span><span class="p">,</span> <span class="n">event_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">cache</span><span class="o">.</span><span class="n">aset_bytes_when</span><span class="p">(</span><span class="sa">f</span><span class="s2">"seen:</span><span class="si">{</span><span class="n">event_id</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="sa">b</span><span class="s2">"1"</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="mi">3600</span><span class="p">,</span> <span class="n">nx</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><code>DatabaseCache</code> uses the number of changed rows to tell whether a conditional
+write succeeded. Hinoki disables <code>client_found_rows</code> on MySQL and MariaDB even
+if the URL requests it, so a refused <code>nx=True</code> write returns <code>False</code>.</p>
 <h2 id="publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers<a class="headerlink" href="#publish-a-message-to-redis-subscribers" title="Permanent link">&para;</a></h2>
 <p><code>RedisCache.apublish(channel, message)</code> (blocking: <code>publish</code>) sends <code>PUBLISH</code> and returns the number of subscribers that received the message, so <code>0</code> means nobody was listening. <code>message</code> is <code>bytes</code> or <code>str</code> and is bounded by <code>max_value_bytes</code>. The channel name is sent exactly as written, also through <code>cache.namespace(...)</code>, which prefixes keys only:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.cache</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cache</span>
@@ -950,13 +961,13 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
           
             <ul><li><a href="#per-namespace-and-per-call-value-size-bounds">Per-namespace and per-call value size bounds</a></li><li><a href="#backends-and-ownership">Backends and ownership</a>
             <ul><li><a href="#purging-expired-rows-from-databasecache">Purging expired rows from DatabaseCache</a></li></ul>
-          </li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#update-a-value-without-losing-a-concurrent-write">Update a value without losing a concurrent write</a></li><li><a href="#publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a></li><li><a href="#failures">Failures</a></li></ul>
+          </li><li><a href="#configure-the-cache-from-settings">Configure the cache from settings</a></li><li><a href="#one-time-state-pop-hashes-ttl-and-health">One-time state: pop, hashes, TTL and health</a></li><li><a href="#update-a-value-without-losing-a-concurrent-write">Update a value without losing a concurrent write</a></li><li><a href="#write-only-if-a-key-is-missing-or-present">Write only if a key is missing or present</a></li><li><a href="#publish-a-message-to-redis-subscribers">Publish a message to Redis subscribers</a></li><li><a href="#typed-records-hashrecord-and-valuerecord">Typed records (HashRecord and ValueRecord)</a></li><li><a href="#failures">Failures</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:27:37 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1010,7 +1021,7 @@ query caching, distributed invalidation, or security-sensitive rate limiting.</p
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

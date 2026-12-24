@@ -609,8 +609,8 @@
           <h1 id="persistent-jobs-and-transactional-outbox">Persistent jobs and transactional outbox<a class="headerlink" href="#persistent-jobs-and-transactional-outbox" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></span>
-            <span>2 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>3 min read</span>
           </p>
           
         </header>
@@ -647,12 +647,35 @@ sync <code>def run(...)</code> (which runs on the worker's bounded thread pool):
 </code></pre></div>
 <h2 id="database-table-and-skip-locked">Database table and <code>SKIP LOCKED</code><a class="headerlink" href="#database-table-and-skip-locked" title="Permanent link">&para;</a></h2>
 <p>Register <code>hinoki.jobs_store.models</code> and <code>hinoki.jobs_store.migrations</code> as an
-explicit app and apply its migration; importing <code>hinoki.jobs</code> never mutates a
-database.</p>
+explicit app and apply its migrations; importing <code>hinoki.jobs</code> never mutates a
+database. Migration <code>0002-idempotency-unique-and-longtext</code> enforces atomic
+idempotency with a unique index on <code>(job_name, idempotency_key)</code> (clearing
+idempotency keys on existing <code>dead</code> and duplicate rows during upgrade) and uses
+<code>LONGTEXT</code> for <code>payload_json</code> on MySQL and MariaDB so payloads over 64 KiB are
+stored without truncation.</p>
 <p><code>DatabaseJobBackend</code> claims pending jobs with <code>FOR UPDATE SKIP LOCKED</code> on
 PostgreSQL, MySQL and MariaDB (and a transactional claim on SQLite), supports
 delayed <code>available_at</code> scheduling, exponential backoff retries, stale-lease
-reclamation and a <code>"dead"</code> dead-letter state after <code>max_attempts</code>.</p>
+reclamation and a <code>"dead"</code> dead-letter state after <code>max_attempts</code>:</p>
+<ul>
+<li><strong>Atomic idempotency</strong>: <code>enqueue</code> deduplicates atomically per
+  <code>(job_name, idempotency_key)</code> without aborting an enclosing transaction.
+  Moving a job to <code>"dead"</code> (via <code>fail</code> or <code>reclaim_stale</code>) clears its
+  <code>idempotency_key</code> so a replacement job may be enqueued with the same key.</li>
+<li><strong>Lease renewal and fencing</strong>: while a job runs, <code>JobWorker</code> periodically
+  renews its lease via <code>renew</code> so long-running jobs are not reclaimed by other
+  workers. <code>ack</code>, <code>fail</code> and <code>renew</code> are fenced on
+  <code>(job_id, worker_id, status='running', attempt)</code>, preventing a stale attempt
+  from overwriting a newer one.</li>
+<li><strong>Stale lease reclamation</strong>: <code>reclaim_stale</code> returns expired jobs to
+  <code>"pending"</code> while <code>attempt &lt; max_attempts</code>, and transitions exhausted jobs
+  (<code>attempt &gt;= max_attempts</code>) directly to <code>"dead"</code> so crashing jobs do not retry
+  indefinitely.</li>
+<li><strong>Sync job timeouts</strong>: because Python threads cannot be killed mid-execution,
+  a timed-out sync job (<code>def run(...)</code>) fails with <code>TimeoutError</code>, but keeps its
+  row <code>"running"</code> (with its lease renewed) and retains its concurrency slot
+  until the thread returns, so retries never overlap a still-running attempt.</li>
+</ul>
 <h2 id="testing-with-an-in-memory-queue">Testing with an in-memory queue<a class="headerlink" href="#testing-with-an-in-memory-queue" title="Permanent link">&para;</a></h2>
 <p>Pass <code>backend=MemoryJobBackend()</code> to <code>JobsModule</code> for tests that do not need a
 database, or <code>MemoryJobBackend(max_completed=N)</code> to evict the oldest completed
@@ -670,7 +693,9 @@ run the worker sharing the same <code>Module</code> lifespan:</p>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>worker<span class="w"> </span>--queues<span class="w"> </span>default,mail<span class="w"> </span>--concurrency<span class="w"> </span><span class="m">8</span>
 </code></pre></div>
 <p>The worker restores the W3C <code>traceparent</code> captured at enqueue time, enforces
-each job's <code>timeout</code>, and drains in-flight jobs gracefully on <code>SIGTERM</code>/<code>SIGINT</code>.</p>
+each job's <code>timeout</code>, survives transient database/backend errors on reclaim or
+claim with bounded backoff, and always drains in-flight jobs gracefully on
+<code>SIGTERM</code>/<code>SIGINT</code>. An explicit application exit such as <code>SystemExit(2)</code> during startup gives <code>hinoki worker</code> the same exit status.</p>
         
         <aside class="related" aria-label="Related pages">
           <p class="related__label">Related</p>
@@ -699,7 +724,7 @@ each job's <code>timeout</code>, and drains in-flight jobs gracefully on <code>S
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 21:58:22 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/jobs.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -753,7 +778,7 @@ each job's <code>timeout</code>, and drains in-flight jobs gracefully on <code>S
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

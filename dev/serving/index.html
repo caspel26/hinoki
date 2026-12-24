@@ -609,15 +609,15 @@
           <h1 id="serve-an-application">Serve an application<a class="headerlink" href="#serve-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 17:48:01 UTC">December 19, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>15 min read</span>
           </p>
           
         </header>
         
 <p>From the project directory:</p>
-<div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>dev
-hinoki<span class="w"> </span>serve
+<div class="language-sh highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>dev
+uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </span>serve
 </code></pre></div>
 <p><code>hinoki dev</code> reloads on every change while you work; <code>hinoki serve</code> runs without
 reload, with the workers your settings ask for. Both read the application from
@@ -630,7 +630,7 @@ the documentation page under the <code>listening on</code> line, for example
 terminal that takes colour (plain text in a pipe, in CI or with <code>NO_COLOR</code> set);
 nothing is printed when <code>docs_url</code> is unset.
 <code>hinoki serve</code> prints it too when it runs a supervisor (more than one worker),
-but not with a single worker, which runs in the command's own process.</p>
+which it always does unless there is one worker and <code>server.sighup = "stop"</code>.</p>
 <p>Each worker imports the target, then opens what the application owns (database
 pool, modules) in its lifespan and closes it on shutdown. Importing your code
 never opens a connection. See <a href="../settings/#8-database-connection-ownership">database connection ownership</a>.</p>
@@ -858,7 +858,7 @@ because only <code>hinoki serve</code> applies it:</p>
 <div class="language-sh highlight"><pre><span></span><code>granian<span class="w"> </span>--interface<span class="w"> </span>asgi<span class="w"> </span>notes.main:app
 </code></pre></div>
 <h2 id="metrics-and-tracing">Metrics and tracing<a class="headerlink" href="#metrics-and-tracing" title="Permanent link">&para;</a></h2>
-<p>Kiso exports Prometheus metrics (off by default; see <a href="../metrics/">export Prometheus metrics</a>). Hinoki ships no tracing integration and no health route besides the optional <a href="#optional-startup-probe">startup probe</a>. On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:</p>
+<p>Kiso exports Prometheus metrics (off by default; see <a href="../metrics/">export Prometheus metrics</a>). For request traces, register <code>TracingModule</code> (<a href="../tracing/">tracing</a>). Hinoki adds no health route besides the optional <a href="#optional-startup-probe">startup probe</a>. On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:</p>
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/metrics.py</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
@@ -930,7 +930,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
 <li><strong>Request body.</strong> Read in full before the call, up to <code>execution.max_body_bytes</code>: <code>413</code> above it, <code>408</code> if it stalls, <code>400</code> if malformed. Kiso therefore answers <code>413</code> for a body Granian's WSGI interface would pass on (Granian has no limit).</li>
 <li><strong>Request path.</strong> A path whose decoded form holds a NUL byte or a <code>.</code> or <code>..</code> segment (<code>%00</code>, <code>%2e%2e</code>, <code>%2f</code> included) answers <code>400</code> before the application is called.</li>
 <li><strong>Request headers.</strong> Each becomes <code>HTTP_*</code> in the environment, and repeats are joined by a comma; repeated <code>Cookie</code> headers (one per cookie, as HTTP/2 clients send them) are joined by <code>;</code>. A header whose name contains an underscore is dropped, because <code>X_Foo</code> and <code>X-Foo</code> would both become <code>HTTP_X_FOO</code>; a client could otherwise pose as a header your proxy sets, such as <code>Remote-User</code>. Use dashes in custom header names.</li>
-<li><strong>Response.</strong> Streamed: the head goes out with the first piece, a slow client slows the application down (a bounded buffer), and a client that leaves makes the next write fail and closes the iterable. An exception before the head answers <code>500</code> with an empty body and the traceback in the log; after it, the stream is reset instead of ending as complete. A header value with a line break or another control character is an error in <code>start_response</code>, so it answers <code>500</code> with the traceback too. A body shorter or longer than the <code>Content-Length</code> the application set closes the connection with an error line from Kiso. A <code>close()</code> of the iterable that raises after the whole body was sent is logged by the <code>hinoki.runtime</code> logger, and the response still ends normally.</li>
+<li><strong>Response.</strong> Streamed: the head goes out with the first piece, a slow client slows the application down (a bounded buffer), and a client that leaves makes the next write fail and closes the iterable. An exception before the head answers <code>500</code> with an empty body and the traceback in the log; after it, the stream is reset instead of ending as complete. <code>sys.exit()</code> in the application counts as such an exception and does not stop the worker. A header value with a line break or another control character is an error in <code>start_response</code>, so it answers <code>500</code> with the traceback too. A body shorter or longer than the <code>Content-Length</code> the application set closes the connection with an error line from Kiso. A <code>close()</code> of the iterable that raises after the whole body was sent is logged by the <code>hinoki.runtime</code> logger, and the response still ends normally.</li>
 <li><strong>Timeout.</strong> <code>execution.request_timeout</code> bounds the time until the response starts (<code>504</code>) and, once it has started, the silence between two pieces of the body: an application that stays quiet longer has its stream reset and its iterable closed. A slow client does not count, only a slow application. A running sync call cannot be stopped; it keeps its thread until it returns.</li>
 <li><strong>Applies:</strong> TLS and HTTP/2, <code>access_log</code> and <code>access_log_format</code>, <code>server_timing</code>, <code>max_connections</code>, header and body timeouts, <code>--workers</code> and graceful shutdown (<code>lifecycle.shutdown_timeout</code>).</li>
 <li><strong>Does not apply:</strong> the native lane (<code>native_dispatch</code> is refused), host, CORS and redirect policies of the server (a wrapped Hinoki application still applies its own), and <code>trusted_proxies</code> (refused: the client address is the TCP peer).</li>
@@ -954,6 +954,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
 <ul>
 <li>Run <code>uv run hinoki check</code> and <code>uv run pytest</code>; both must pass.</li>
 <li>Set <code>debug</code> off and narrow <a href="../web-security/#allowed_hosts"><code>allowed_hosts</code></a> to your host names.</li>
+<li>Decide whether the API documentation stays public. A generated project turns the page off with an empty <code>&lt;PREFIX&gt;_DOCS__DOCS_URL</code>; to stop serving the OpenAPI document too, leave <code>&lt;PREFIX&gt;_DOCS__OPENAPI_URL</code> empty as well.</li>
 <li>Serve over HTTPS, with the TLS files or a proxy listed in <code>trusted_proxies</code>.</li>
 <li>Give secrets (<code>Secret</code> settings, <code>cursor_secret</code>) through the environment, never the repository.</li>
 <li>Apply migrations once per deployment, from one process, not from every worker's startup.</li>
@@ -966,7 +967,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
 <li><code>hinoki dev</code> reloads with <code>watchfiles</code>, also part of the <code>granian</code> extra, on either server; without it <code>dev</code> exits with that message and <code>serve</code> still works.</li>
 <li><code>--workers</code> outside the supported range is refused on Kiso; <code>0</code> means "use <code>server.workers</code>".</li>
 <li><code>--interface wsgi</code> with <code>server.native_dispatch</code> or <code>server.trusted_proxies</code> set on Kiso exits with status <code>2</code> and names the setting.</li>
-<li><code>WSGIAdapter</code> raises <code>WSGIStartupError</code> when <code>server.trust_forwarded_host</code> is set with the default <code>x-forwarded</code> family, on every WSGI server; with <code>server.forwarded_headers = "forwarded"</code> it starts (see <a href="../web-security/#forwarded-host">forwarded host</a> and <a href="../web-security/#the-forwarded-header">the <code>Forwarded</code> header</a>).</li>
+<li><code>WSGIAdapter</code> raises <code>WSGIStartupError</code> when <code>server.trusted_proxies</code> or <code>server.trust_forwarded_host</code> is set with the default <code>x-forwarded</code> family, on every WSGI server; with <code>server.forwarded_headers = "forwarded"</code> it starts (see <a href="../web-security/#forwarded-host">forwarded host</a> and <a href="../web-security/#the-forwarded-header">the <code>Forwarded</code> header</a>).</li>
 <li><code>--interface wsgi</code> with a <code>Hinoki</code> application or a non-callable exits with an error that points to <code>WSGIAdapter</code>. A factory exits with status <code>2</code>: <code>error: wsgi:create_app is a factory; for --interface wsgi name a WSGI callable, such as WSGIAdapter(app) from hinoki.wsgi</code>. Build the application at import time instead, as in <code>wsgi_app = WSGIAdapter(create_app())</code>.</li>
 <li>A Kiso-only setting under <code>--server granian</code> exits with status <code>2</code> and names the setting.</li>
 </ul>
@@ -1006,7 +1007,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 17:48:01 UTC">December 19, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/serving.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1060,7 +1061,7 @@ sockets, TLS, the access log, the limits and the end of the response.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

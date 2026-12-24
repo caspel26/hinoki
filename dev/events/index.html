@@ -609,7 +609,7 @@
           <h1 id="events">Events<a class="headerlink" href="#events" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -708,7 +708,7 @@
 </tr>
 </tbody>
 </table>
-<p>An <code>in_transaction</code> failure or timeout propagates to the writer, which rolls back before any HTTP error is translated. An <code>after_commit</code> failure is isolated: the remaining handlers still run.</p>
+<p>An <code>in_transaction</code> failure or timeout propagates to the writer, which rolls back before any HTTP error is translated. An <code>after_commit</code> failure is isolated: the remaining handlers still run, also when a handler ends with <code>sys.exit()</code> or an <code>asyncio.CancelledError</code> of its own.</p>
 <h2 id="threads-of-def-handlers">Threads of <code>def</code> handlers<a class="headerlink" href="#threads-of-def-handlers" title="Permanent link">&para;</a></h2>
 <p>A plain <code>def</code> <code>after_commit</code> handler does not run on the sync handler threads. A sync handler waits while its <code>save()</code>, <code>with db.atomic():</code> or <code>run_sync(events.emit(...))</code> delivers the event, and a request of an <code>atomic=True</code> route holds a database connection while it waits for a thread, so a <code>def</code> handler queued behind them could never start. It runs on a second set of threads, opened on first use, with the same <code>execution.sync_workers</code> and <code>execution.sync_queue</code> limits; beyond both, the handler is not run and the failure is logged and counted. A <code>def</code> handler that itself writes or emits to another <code>def</code> handler uses a further set, so a worker can hold up to <code>sync_workers</code> additional threads for each level of nesting in use, bounded by <code>events.max_depth</code>.</p>
 <!-- doctest: continue -->
@@ -925,7 +925,7 @@ hinoki_event_handler_duration_seconds_count{event="NoteSaved",phase="after_commi
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/events.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -979,7 +979,7 @@ hinoki_event_handler_duration_seconds_count{event="NoteSaved",phase="after_commi
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

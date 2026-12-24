@@ -610,17 +610,37 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 00:10:09 UTC">December 17, 2026</span></span>
-            <span>49 min read</span>
+            <span>51 min read</span>
           </p>
           
         </header>
         
 <p>What each Hinoki release contains, newest first. <strong>Unreleased</strong> describes the features of the first release, planned as <code>0.1.0</code>, grouped by area. In the <code>0.1.x</code> line, documented Python, CLI, settings and runtime contracts, plus migration files, stay compatible across patch releases. A later <code>0.y.0</code> may include breaking changes, described in its release notes. The same text lives in <a href="https://github.com/caspel26/hinoki/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
-<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a><a class="cl__ver" href="#v-0-1-0rc2" data-target="v-0-1-0rc2">0.1.0rc2</a><a class="cl__ver" href="#v-0-1-0rc1" data-target="v-0-1-0rc1">0.1.0rc1</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header><section class="cl__sec" data-kind="other"><h3>Added</h3><ul>
-<li>The Kiso server runs two Tokio threads per worker by default (<code>server.runtime_threads</code>, unset means <code>2</code>; Granian and WSGI keep <code>1</code>). On one worker with eight cores for the load generator on the same host, JSON routes served about 1.3 to 2 times as many requests per second as with one thread and database routes were within 3%; the same held with the server limited to two CPUs. Set <code>server.runtime_threads = 1</code> to restore the single thread.</li>
+<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a><a class="cl__ver" href="#v-0-1-0rc3" data-target="v-0-1-0rc3">0.1.0rc3</a><a class="cl__ver" href="#v-0-1-0rc2" data-target="v-0-1-0rc2">0.1.0rc2</a><a class="cl__ver" href="#v-0-1-0rc1" data-target="v-0-1-0rc1">0.1.0rc1</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header></article><article class="cl__card" id="v-0-1-0rc3" data-version="v-0-1-0rc3"><header class="cl__head"><h2>0.1.0rc3</h2><span class="cl__chip">Latest</span><time>2026-12-24</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc3">GitHub release</a></header><section class="cl__sec" data-kind="other"><h3>Upgrading from rc2</h3><ul>
+<li>Apply the new migrations of the apps you use: <code>jobs</code> 0002 (unique idempotency keys), <code>mailqueue</code> 0002 and <code>sessions</code> 0002 (case-sensitive comparisons on MySQL and MariaDB).</li>
+<li>A generated CRUD action with no policy of its own now inherits the access declared on the class.</li>
+<li><code>WSGIAdapter</code> refuses <code>server.trusted_proxies</code> with the default <code>x-forwarded</code> header family.</li>
+<li>A custom <code>Cache</code> used by <code>CacheIdempotency</code> needs <code>aset_bytes_when</code>; a custom <code>JobBackend</code> receives <code>attempt</code> in <code>ack</code> and <code>fail</code>.</li>
+<li>The rule <code>require_access</code> and the other action rules now check WebSocket routes too, so an application that started before may be refused.</li>
+<li>A configured S3 credential provider that fails is an error: no other credentials are tried.</li>
+</ul></section><section class="cl__sec" data-kind="other"><h3>Added</h3><ul>
+<li>
+<p><code>ModelAdmin.masked</code> names columns the admin keeps out of search, sorting and filters.</p>
+</li>
+<li>
+<p>The Kiso server runs two Tokio threads per worker by default (<code>server.runtime_threads</code>, unset means <code>2</code>; Granian and WSGI keep <code>1</code>). On one worker with eight cores for the load generator on the same host, JSON routes served about 1.3 to 2 times as many requests per second as with one thread and database routes were within 3%; the same held with the server limited to two CPUs. Set <code>server.runtime_threads = 1</code> to restore the single thread.</p>
+</li>
 <li><code>@http.get(..., constant=True)</code> serves an answer that never changes straight from Rust. The Kiso server runs the handler once at startup and answers later <code>GET</code> and <code>HEAD</code> requests without calling Python, with the same status and headers as the ordinary path. It is opt-in per action and refused for actions that cannot be answered this way.</li>
 <li>Projected reads (<code>aget_as</code>, <code>aget_or_none_as</code>) on a primary-key equality with one or two <code>prefetch_related</code> relations run the prefetch queries in the same pipelined PostgreSQL round trip as the main query, holding the pooled connection for one round trip instead of two.</li>
-</ul></section></article><article class="cl__card" id="v-0-1-0rc2" data-version="v-0-1-0rc2"><header class="cl__head"><h2>0.1.0rc2</h2><span class="cl__chip">Latest</span><time>2026-12-17</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc2">GitHub release</a></header><section class="cl__sec" data-kind="other"><h3>Fixed</h3><ul>
+</ul></section><section class="cl__sec" data-kind="other"><h3>Fixed</h3><ul>
+<li><strong>Access and data exposure</strong>: restore stays inside the rows the caller may change; admin related choices follow <code>can()</code>; MCP calls only the route a tool exposes; stored idempotent answers carry no cookies; a NUL byte in a bound value is refused.</li>
+<li><strong>Idempotency, cache and sessions</strong>: keys are claimed atomically on every lane; conditional database cache writes are atomic; read-only sessions extend without rewriting data.</li>
+<li><strong>Database and ORM</strong>: SQLite rejects statements after an automatic rollback and keeps foreign keys across cancelled migrations and close timeouts; PostgreSQL bounds connection creation; MySQL upserts no longer deadlock on duplicates; <code>TINYINT</code> wider than <code>(1)</code> reads as an integer; a bulk delete whose <code>OR</code> group matches every row is refused.</li>
+<li><strong>Jobs and email</strong>: leases are renewed and attempts fenced; idempotency keys are unique; <code>enqueue</code> refuses messages that could never be sent; the mail worker survives database errors; the send timeout covers rendering.</li>
+<li><strong>Server, runtime and parsers</strong>: handlers that exit or cancel themselves answer <code>500</code>; work per request is bounded for unions, statement caches and unknown JWT keys; WebSocket timers and close codes hold under load and on ASGI.</li>
+<li><strong>Admin</strong>: inline changes are audited and respect their limit; parallel sign-in guesses are counted; one active superuser always remains.</li>
+<li><strong>Storage, outbound and CLI</strong>: failed multipart uploads are aborted; dead idle Redis connections are dropped; query-only redirects keep the path; worker commands keep the application's exit status.</li>
+</ul></section></article><article class="cl__card" id="v-0-1-0rc2" data-version="v-0-1-0rc2"><header class="cl__head"><h2>0.1.0rc2</h2><time>2026-12-17</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc2">GitHub release</a></header><section class="cl__sec" data-kind="other"><h3>Fixed</h3><ul>
 <li><code>hinoki new</code> run from an installed package generates a project that installs <code>hinoki-api</code> from PyPI. It used to point the project at the repository's default branch, so <code>uv sync</code> needed Git and compiled the Rust extension from unreleased code.</li>
 </ul></section></article><article class="cl__card" id="v-0-1-0rc1" data-version="v-0-1-0rc1"><header class="cl__head"><h2>0.1.0rc1</h2><time>2026-12-17</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc1">GitHub release</a></header><section class="cl__sec" data-kind="summary"><h3>🎯 Summary</h3><p>The first release candidate of Hinoki <code>0.1.0</code>. This is the first release, so every entry below describes what Hinoki does. A short tour first; each step links to its guide.</p>
 <p><strong>1. Declare a model, a schema and generated CRUD</strong> (<code>docs/models.md</code>, <code>docs/crud.md</code>). One declaration drives routing, validation, access, the OpenAPI document and the test client (excerpt of the Blog's posts app):</p>
@@ -1320,7 +1340,7 @@ hinoki routes       # every route with its access policy
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

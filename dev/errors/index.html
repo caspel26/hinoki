@@ -609,7 +609,7 @@
           <h1 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>21 min read</span>
           </p>
           
@@ -843,6 +843,7 @@
 <li><code>app.errors.handle(Kind)</code> is the same call without the <code>app</code> checks.</li>
 <li>The decorator needs the module-level <code>app</code> (<a href="../routes/#the-application-module">Register routes</a>); <code>app.error_handler(Kind)(handler)</code> registers a function defined elsewhere.</li>
 </ul>
+<p>Code that ends with something other than an <code>Exception</code> is an error like any other: <code>sys.exit()</code> (<code>argparse</code> calls it for a bad value), an <code>asyncio.CancelledError</code> your code raised itself, for example by awaiting a task it had cancelled, or a library's own <code>BaseException</code>. An <code>atomic=True</code> action is rolled back, the client receives <code>500 internal_error</code>, and the log names what was raised. To <code>app.error_handler(...)</code> and <code>ErrorEvent.exc</code> it is a <code>RuntimeError</code> whose <code>__cause__</code> is the original. A cancellation the server asked for (the request deadline, a shutdown) and <code>KeyboardInterrupt</code> keep their meaning. This covers the code that serves the request, with what it runs through <a href="../sync-async/"><code>run_sync</code></a> and the blocking model methods; a <code>SystemExit</code> in an <code>asyncio</code> task you start yourself ends the worker process (under <code>WSGIAdapter</code> it is logged and the worker goes on).</p>
 <p>Built in, with nothing to write: <code>ObjectNotFound</code> is answered with <code>404 not_found</code>, and a database <code>UniqueViolation</code> with <code>409 unique_conflict</code> (<code>errors.UniqueConflict</code>) without exposing the constraint name. Register your own handler to replace either, or register <code>@app.error_handler(ForeignKeyViolation)</code> (imported from <code>hinoki.db</code>) to translate foreign-key constraint failures (such as <code>409</code>) instead of returning <code>500 internal_error</code>. To change these answers for one generated CRUD resource only, give <code>crud(...)</code> an <a href="../crud-errors/#choose-the-error-answers"><code>errors=CrudErrors(...)</code></a>; the resource's mapping wins over <code>app.error_handler(...)</code> on its own routes.</p>
 <h2 id="customize-the-error-response-shape">Customize the error response shape<a class="headerlink" href="#customize-the-error-response-shape" title="Permanent link">&para;</a></h2>
 <p>Pass a synchronous <code>error_formatter</code> to <code>Hinoki(..., error_formatter=...)</code> (or <code>app.errors.set_formatter(...)</code>) to replace the default JSON envelope, <code>Content-Type</code>, status or headers for both application and framework errors (<code>ValidationError</code>, <code>InvalidBody</code>, <code>APIError</code>, <code>404</code>, <code>405</code>, <code>400 disallowed_host</code>, and unhandled <code>500</code>):</p>
@@ -1075,7 +1076,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1129,7 +1130,7 @@
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

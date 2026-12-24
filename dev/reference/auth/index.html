@@ -1536,6 +1536,8 @@ wait for that one fetch. When fetching fails, keys are used for up to
 or redirects, bounded by <code>timeouts</code> (at most 60 s in total) and
 <code>max_bytes</code>. It runs in its own task, which requests wait for: cancelling
 one of them leaves it to the others, and cancelling the last one cancels it.
+A fetch cancelled like this before it answers does not count against
+<code>min_refresh</code> when there were no fresh keys; one for an unknown <code>kid</code> does.
 The source does not own <code>client</code>: give it to <code>ClientsModule</code> so it
 closes at shutdown.</p>
 
@@ -2105,7 +2107,7 @@ closed stops its pool when it is garbage-collected.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

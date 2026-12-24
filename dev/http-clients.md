@@ -208,12 +208,15 @@ A redirect whose `Location` cannot be used raises `ClientProtocolError`.
 ## URLs
 
 A request URL is absolute, or is resolved against `base_url`. A path starting
-with `/` replaces the whole path of `base_url`; any other relative path replaces
-its last segment. To keep a prefix, end `base_url` with `/` and use relative
-paths: with `base_url="https://billing.example.com/v2/"`, `aget("invoices")`
-requests `/v2/invoices` and `aget("/health")` requests `/health`. URLs carrying
-userinfo are refused, in `base_url` when the client is built. Fake clients
-resolve URLs and validate headers exactly as real ones do.
+with `/` replaces the whole path of `base_url`; a query-only reference starting
+with `?` keeps the full path of `base_url` (including its last segment) and
+replaces only the query string; any other relative path replaces its last
+segment. To keep a prefix, end `base_url` with `/` and use relative paths: with
+`base_url="https://billing.example.com/v2/"`, `aget("invoices")` requests
+`/v2/invoices`, `aget("?page=2")` requests `/v2/?page=2`, and `aget("/health")`
+requests `/health`. Followed redirects use the same resolution rules. URLs
+carrying userinfo are refused, in `base_url` when the client is built. Fake
+clients resolve URLs and validate headers exactly as real ones do.
 
 ## Host override and repeated response headers
 

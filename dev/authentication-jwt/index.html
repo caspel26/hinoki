@@ -609,7 +609,7 @@
           <h1 id="verify-json-web-tokens">Verify JSON Web Tokens<a class="headerlink" href="#verify-json-web-tokens" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:07 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -736,7 +736,7 @@ application, and <code>hinoki check</code>, fetch nothing; a refused setting fai
 <tr>
 <td><code>min_refresh</code></td>
 <td>30 s (1 to 3600, at most <code>ttl</code>)</td>
-<td>The shortest time between two fetches, whatever tokens arrive</td>
+<td>The shortest time between two fetches, whatever tokens arrive; see below for a fetch abandoned before it answers</td>
 </tr>
 <tr>
 <td><code>stale_for</code></td>
@@ -764,8 +764,10 @@ application, and <code>hinoki check</code>, fetch nothing; a refused setting fai
 it: on first use, after <code>ttl</code>, or for a <code>kid</code> the cached keys do not hold.
 Requests that arrive meanwhile on the same event loop wait for that single fetch.
 Cancelling one of them (its deadline, or shutdown) leaves the fetch to the others;
-cancelling the last one cancels it, and the next fetch still waits for
-<code>min_refresh</code>. Each worker process has its own cache. Keys removed by the identity provider stay accepted until the next
+cancelling the last one cancels it. The next fetch still waits for <code>min_refresh</code>
+when the abandoned one was for an unknown <code>kid</code>, which anyone can send; without
+fresh keys it starts at once, so a caller that gives up cannot keep the source
+from loading them. Each worker process has its own cache. Keys removed by the identity provider stay accepted until the next
 successful fetch, so up to <code>ttl</code>, and up to <code>ttl + stale_for</code> if it cannot be
 reached: lower both to revoke faster.</p>
 <p>Document entries that cannot be used (another type or algorithm, <code>use: enc</code>,
@@ -873,8 +875,7 @@ recently used leaves first) and all of them together fetch at most
 budget behaves as one waiting for <code>min_refresh</code>. Refetches caused by a token
 that names an unknown <code>kid</code> (input anyone can send) draw on a smaller budget of
 their own, a quarter of <code>fetches_per_minute</code>, so they cannot keep a cold or
-expired source from loading its keys. A fetch abandoned before it answers does
-not use up <code>min_refresh</code>. The other settings are those of
+expired source from loading its keys. The other settings are those of
 <code>JWKSSource</code>. <code>KeySet(keys, issuer=..., audience=...)</code> and
 <code>KeySet.from_jwks(document, algorithms=[...])</code> give fixed keys without a fetch.</p>
 <p>A provider that sets <code>jwks</code> or overrides <code>keys_for</code> is authenticated in Python on
@@ -992,7 +993,7 @@ first key that can sign and sets <code>iat</code>, <code>exp</code>, and <code>i
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:07 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/authentication-jwt.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1046,7 +1047,7 @@ first key that can sign and sets <code>iat</code>, <code>exp</code>, and <code>i
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

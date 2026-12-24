@@ -609,8 +609,8 @@
           <h1 id="configure-a-database">Configure a database<a class="headerlink" href="#configure-a-database" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>12 min read</span>
           </p>
           
         </header>
@@ -873,7 +873,7 @@ with operating-system permissions.</p>
 <tr>
 <td>MariaDB</td>
 <td>TLS required by default</td>
-<td>separate backend, tested on MariaDB 11.4 with its own conformance job. <code>JSON</code> is a text alias: typed <code>dict</code>/<code>list</code> fields decode by declaration; low-level <code>Database.afetch()</code> returns JSON values as bytes</td>
+<td>separate backend, tested on MariaDB 11.4 with its own conformance job. <code>JSON</code> is a text alias: typed <code>dict</code>/<code>list</code> fields decode by declaration; low-level <code>Database.afetch()</code> returns JSON values as text</td>
 </tr>
 </tbody>
 </table>
@@ -882,6 +882,28 @@ or <code>mssql://</code>, fails when the pool is created with
 <code>DatabaseError: unsupported database URL scheme</code>; the message does not repeat
 the URL. A supported scheme written without its slashes, such as
 <code>sqlite:./app.db</code>, fails with <code>invalid database URL: the scheme needs ://</code>.</p>
+<p>For PostgreSQL, <code>await Database.connect(url, wait=5)</code> allows up to five
+seconds each to obtain a pool slot, open a connection or recycle one.
+These limits apply separately and do not set a statement timeout.</p>
+<p>Each PostgreSQL connection caches up to 128 prepared statements. For example,
+repeated calls to <code>await database.afetch("SELECT $1::int AS n", 7)</code> reuse the
+same plan on that connection. A new SQL shape evicts the least recently used
+plan when the cache is full. After a plan error (<code>0A000</code> or <code>26000</code>), Hinoki
+evicts the entry. Outside a transaction it retries once. Inside a transaction
+the error reaches the caller so the transaction or savepoint can roll back.</p>
+<p>On MySQL and MariaDB, text columns with a binary collation such as
+<code>utf8mb4_bin</code> still return strings. The binary character set identifies binary
+data, including Hinoki's <code>BINARY(16)</code> UUID columns. Low-level reads of
+<code>DECIMAL</code> expressions return exact text. For example,
+<code>await database.afetch("SELECT CAST(1.50 AS DECIMAL(14,2)) AS amount")</code>
+returns <code>[{"amount": "1.50"}]</code>. On a model with a <code>Decimal</code> field,
+<code>await Item.all().asum("price")</code> returns a <code>Decimal</code> or <code>None</code> for an empty sum.</p>
+<p>On MySQL and MariaDB, <code>BOOLEAN</code> and <code>TINYINT(1)</code> read as Python <code>bool</code>.
+Other <code>TINYINT</code> widths read as <code>int</code>, including unsigned columns.
+For a row with <code>priority TINYINT</code> set to 7 and <code>active BOOLEAN</code> set to true,
+<code>await database.afetch("SELECT priority, active FROM tasks")</code> returns
+<code>[{"priority": 7, "active": True}]</code>. An insert that supplies no columns
+uses <code>INSERT INTO tasks () VALUES ()</code> to apply the table defaults.</p>
 <h3 id="postgresql-tls">PostgreSQL TLS<a class="headerlink" href="#postgresql-tls" title="Permanent link">&para;</a></h3>
 <p>PostgreSQL URLs accept <code>sslmode=disable</code>, <code>prefer</code>, <code>require</code>, <code>verify-ca</code> or
 <code>verify-full</code>, and <code>sslrootcert=/path/to/ca.pem</code>. <code>prefer</code> tries TLS first and
@@ -945,6 +967,11 @@ pool acquisition wait itself remains bounded by <code>wait</code>:</p>
 </code></pre></div>
 <p>This gives SQLite writes up to ten seconds to acquire the writer lock. The
 default <code>wait=5</code> keeps the existing five-second limit.</p>
+<p>If SQLite rolls back the transaction itself, for example after a violation
+of <code>UNIQUE ON CONFLICT ROLLBACK</code>, subsequent statements in the same
+<code>database.atomic()</code> block raise <code>DatabaseError</code>. Leave the block before
+trying again. Cancelling migration preparation leaves foreign keys enabled
+on every connection available to the next request.</p>
 <h2 id="start-from-an-existing-database">Start from an existing database<a class="headerlink" href="#start-from-an-existing-database" title="Permanent link">&para;</a></h2>
 <p><code>hinoki db introspect</code> reads a PostgreSQL or SQLite database and prints models for
 its tables without changing it, and <code>hinoki check --live</code> reports models that
@@ -995,9 +1022,13 @@ succeeded. Concurrent calls wait for each other and report the same outcome.</p>
 <p><code>close()</code> blocks the calling thread. Call it after the work that uses the
 database has finished: called from a coroutine while another coroutine on the
 same event loop still holds a connection, it stalls the loop until <code>wait</code> runs
-out and then raises. A connection thread that is still running a statement
+out and then raises. When a SQLite read or write is cancelled, Hinoki transfers
+the discarded connection to a blocking worker so other requests can keep
+running. The connection keeps its pool slot until the worker finishes.
+A connection thread that is still running a statement
 abandoned by a cancelled request answers only when that statement ends; the
-wait is bounded, but the files stay open until then.
+wait is bounded, but the files stay open until then. After a timeout,
+<code>database.close()</code> waits again for the same pending closes.
 <code>DatabaseModule</code> closes the database when the worker's lifespan ends; if the
 application failed with an error, that error is kept and a failure to close is
 only logged.</p>
@@ -1067,7 +1098,7 @@ per-backend behaviour.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/databases.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1121,7 +1152,7 @@ per-backend behaviour.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

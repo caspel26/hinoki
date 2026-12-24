@@ -609,7 +609,7 @@
           <h1 id="crud-error-answers">CRUD error answers<a class="headerlink" href="#crud-error-answers" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:07 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -725,7 +725,7 @@
 </code></pre></div>
 <p><code>CrudFailure</code> carries <code>kind</code>, <code>action</code>, <code>model</code>, <code>constraint</code> and the original <code>error</code>. Never put the constraint name in the answer. Branch on <code>kind</code> and <code>constraint</code> only: the text of <code>error</code> can differ between the native and the Python lane. <code>declares=</code> lists the classes a function may return, so the <a href="../openapi/">OpenAPI document</a>, MCP and <code>ASGIClient(strict_errors=True)</code> know them; a class given directly is declared on the actions of its kind.</p>
 <ul>
-<li><strong>Statuses are 4xx only</strong>, and an answer never commits: a class with another status, with <code>commit=True</code>, that needs arguments to be built, or that answers <code>422</code> for a kind other than <code>validation</code> is refused with <code>RegistrationError</code> when <code>crud(...)</code> is called, as is a coroutine function, a value that is neither a class nor a function, a kind without a generated action it can happen on, and a <code>declares=</code> that holds a <code>422</code> class unless <code>validation</code> is a class (it would replace the documented validation answer, which a function can still leave in place). A function that raises, returns something that is not an <code>APIError</code>, or returns a non-4xx or committing answer falls back to the default answer and logs one warning (the model, the action, the kind and the exception type, never its message).</li>
+<li><strong>Statuses are 4xx only</strong>, and an answer never commits: a class with another status, with <code>commit=True</code>, that needs arguments to be built, or that answers <code>422</code> for a kind other than <code>validation</code> is refused with <code>RegistrationError</code> when <code>crud(...)</code> is called, as is a coroutine function, a value that is neither a class nor a function, a kind without a generated action it can happen on, and a <code>declares=</code> that holds a <code>422</code> class unless <code>validation</code> is a class (it would replace the documented validation answer, which a function can still leave in place). A function that raises (or ends with <code>sys.exit()</code>), returns something that is not an <code>APIError</code>, or returns a non-4xx or committing answer falls back to the default answer and logs one warning (the model, the action, the kind and the exception type, never its message).</li>
 <li><strong>Validation keeps its problems.</strong> A class mapped to <code>validation</code> is built with the problems as <code>details</code>, so the answer is <code>{"error": &lt;code&gt;, "message": &lt;message&gt;, "details": [{"path", "code", "message"}], "request_id": ...}</code>; the client's value is never echoed. The OpenAPI document of such an action lists the class instead of <code>422</code>; a function leaves <code>422</code> documented and adds <code>declares=</code>. A path id that is not an id on <code>retrieve</code> and <code>delete</code> is not a validation of those actions and stays <code>422</code>; <code>update</code> maps it with the body.</li>
 <li><strong>Not mapped:</strong> <code>InvalidBody</code> (<code>400 invalid_json</code>, <code>415</code>), the list's filter <code>422</code>, a <code>403</code> for access, scope or owner, a server fault such as a stored row the read schema refuses, handwritten actions of a <code>@crud</code> class, and another model's <code>NotFound</code> raised inside a hook. An error raised by an <code>Access</code> provider, rate limit or session check runs before the action and is never remapped.</li>
 <li><strong>After rollback.</strong> The mapping runs after the action's transaction has rolled back. A hook that writes a second row and then fails leaves nothing behind. A <code>store</code> hook that hits another table's unique key also answers <code>duplicate</code>: constraint names are not portable, so only a function on PostgreSQL can tell the tables apart.</li>
@@ -803,7 +803,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:07 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud-errors.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -857,7 +857,7 @@
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

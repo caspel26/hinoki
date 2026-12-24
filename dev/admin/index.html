@@ -609,7 +609,7 @@
           <h1 id="add-an-admin">Add an admin<a class="headerlink" href="#add-an-admin" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>22 min read</span>
           </p>
           
@@ -774,7 +774,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>create-superuser<span
 <td><code>303</code> to the admin root with a new session cookie; any previous session token is closed, never reused</td>
 </tr>
 <tr>
-<td><code>POST login</code>, wrong username or password</td>
+<td><code>POST login</code>, wrong username or password, including a username containing NUL</td>
 <td><code>401</code> "Wrong username or password."</td>
 </tr>
 <tr>
@@ -905,7 +905,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span cl
 <li>Only a superuser opens it. No grant does, because a user who could edit users could grant itself everything.</li>
 <li>The permission checkboxes list <code>view</code>, <code>add</code>, <code>change</code> and <code>delete</code> for each registered model, then one "open" checkbox for each <a href="../admin-customize/#add-a-page">custom page</a> that has its own grant.</li>
 <li>An empty password on edit keeps the current one. A new one signs the user out everywhere. Passwords are never written back into the page.</li>
-<li>You cannot deactivate yourself, remove your own superuser status or delete yourself. Every write checks that an active superuser remains; <code>hinoki admin create-superuser</code> recovers if two superusers demote each other at the same instant.</li>
+<li>You cannot deactivate yourself, remove your own superuser status or delete yourself. The Users section serializes edits and deletions so an active superuser remains. If two superusers try to demote each other at once, only one demotion can succeed.</li>
 <li>Deleting a user removes its sessions and grants.</li>
 </ul>
 <p><code>Admin(users=AdminAccounts(), manage_users=False)</code> leaves the section out, for a site whose users are created another way. <code>AdminAccounts.set_active(user, False)</code> deactivates a user from code and ends its sessions. <code>AdminAccounts(hasher=...)</code> takes your own password hasher; see <a href="#legacy-password-hashes">legacy password hashes</a>. For external user tables or SSO, pass <code>Admin(access=..., logout_url=...)</code> instead of <code>users=</code>.</p>
@@ -1198,7 +1198,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span cl
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/admin.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1252,7 +1252,7 @@ hinoki<span class="w"> </span>admin<span class="w"> </span>mfa-reencrypt<span cl
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

@@ -609,7 +609,7 @@
           <h1 id="class-based-apis">Class-based APIs<a class="headerlink" href="#class-based-apis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -923,7 +923,7 @@
 <li><strong><code>None</code> means inherit.</strong> On the decorators, <code>atomic=None</code>, <code>include_in_schema=None</code> and <code>head=None</code> are the same as leaving the option out: the class or group default applies. <code>access=None</code> and <code>cors=None</code> are real values (public, and the application's CORS policy).</li>
 <li><strong>No silent public.</strong> <code>access=Public(...)</code> on a class raises <code>RegistrationError</code>, and so does <code>access=None</code> on a subclass whose base states an access default: public is written on each action with <code>Public("reason")</code>.</li>
 <li><strong>WebSocket actions</strong> take only the <code>access</code> default.</li>
-<li><strong><code>@crud</code> classes.</strong> The defaults reach handwritten actions only. Generated actions keep what <code>crud(...)</code> states (<code>access=</code>, <code>tags=</code>, <code>cors=</code>, <code>include_in_schema=</code>, <code>deprecated=</code>), and a class <code>access=</code> counts as the explicit access that a handwritten action on a protected <code>@crud</code> class needs.</li>
+<li><strong><code>@crud</code> classes.</strong> A class <code>access=</code> default applies to every generated action that does not declare its own policy in <code>crud(...)</code> (including <code>CrudAccess(...)</code> actions left unset), as well as to handwritten actions. An explicit <code>access=Public(...)</code> or explicit <code>CrudAccess(list=None)</code> stays public, and an explicit policy on <code>crud(...)</code> wins over the class default. Other class defaults (<code>atomic=</code>, <code>tags=</code>, <code>cors=</code>, <code>include_in_schema=</code>, <code>deprecated=</code>, <code>errors=</code>) reach handwritten actions only; generated actions keep what <code>crud(...)</code> states (except <code>renderers=</code>, which <code>crud(...)</code> does not declare).</li>
 <li><strong>Rules read the effective value.</strong> <code>HNK-TXN-001</code> and <code>HNK-ACC-001</code> pass an action that inherits <code>atomic=True</code> or an access policy, and still report <code>atomic=False</code> or <code>access=None</code> written on an action (the <code>HNK-TXN-001</code> message says <code>declares atomic=False, overriding its class/group default</code> when it overrides one) (use <code>Public("reason")</code> for a public one).</li>
 <li><strong>Not covered:</strong> <code>operation_id</code>, <code>status</code>, <code>rate_limit</code>, <code>middleware</code>, <code>parsers</code>, <code>renderers</code>, <code>check_host</code>, security headers and request ids stay per action.</li>
 </ul>
@@ -1036,7 +1036,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 19:48:56 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/class-endpoints.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -1090,7 +1090,7 @@
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

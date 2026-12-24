@@ -150,7 +150,7 @@ All fields are in the `email` group. Durations are seconds, more than 0 and at m
 | `helo_name` | the local address as a literal (`[192.0.2.1]`) | Name sent in `EHLO`: a domain name, `localhost` or an address literal (`[192.0.2.1]`, `[IPv6:::1]`) |
 | `message_id_domain` | domain of `default_sender` (an internationalized domain in its punycode form), else `helo_name`, else `localhost` | Right-hand side of the `Message-ID`; same forms as `helo_name` |
 | `connect_timeout`, `command_timeout`, `data_timeout` | `10`, `30`, `120` | Per connect, per command and per message body |
-| `timeout` | `60` | The whole `send`, including the wait for a connection and the retries; at least `connect_timeout` |
+| `timeout` | `60` | The whole `send`, including rendering, the connection wait and retries. At least `connect_timeout` |
 | `max_connections` | `4` | Connections per worker |
 | `pool_wait` | `5` | How long a send waits for a free connection before a `busy` error |
 | `idle_timeout` | `60` | Idle connections older than this are closed |
@@ -161,6 +161,12 @@ All fields are in the `email` group. Durations are seconds, more than 0 and at m
 | `check_on_startup` | `false` | See above |
 
 A value out of range, a duration over one hour, an empty `username`, `username` without `password`, a `host` longer than 253 characters or with a control character, a `default_sender`, `helo_name` or `message_id_domain` that is not valid, or `security=none` to a remote host without `allow_insecure` is refused when the settings load, with the variable named and the value never shown. `tls_ca_file` is read when the worker starts, not when the settings load.
+
+When text, HTML, attachments and inline images together exceed 64 KiB, a
+blocking worker renders the message. For example, a 100 KiB inline logo
+alone puts the message over that threshold. The send deadline covers both
+queueing and rendering, including on the `memory` and `console` backends.
+A render already running at timeout can finish, but its result is discarded.
 
 ## Errors and retries
 

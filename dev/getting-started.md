@@ -38,7 +38,7 @@ uv run hinoki version
 The last command confirms the installation:
 
 ```text
-hinoki 0.1.0-rc.1
+hinoki 0.1.0-rc.3
 ```
 
 Next: the [Quick start](https://hinoki.caspel.dev/dev/quick-start.md) creates and serves a project.

@@ -2219,7 +2219,7 @@ for every request, startup hook and management command); <code>None</code> clear
 
         <p>The outbox: enqueue, observe and administer queued messages.</p>
 <p>Construction opens nothing. <code>settings</code> (the application's
-<code>EmailSettings</code>) supplies <code>default_sender</code> and <code>max_message_bytes</code> so a
+<code>EmailSettings</code>) supplies the sender and delivery limits so a
 message that could never be sent is refused when it is enqueued, in the
 caller's request, rather than going dead later.</p>
 <p><code>max_pending</code> bounds the messages waiting or being sent (a soft bound:
@@ -2963,7 +2963,7 @@ outcome unknown, so the message may already have been delivered.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

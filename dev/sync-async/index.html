@@ -609,7 +609,7 @@
           <h1 id="sync-and-async-code">Sync and async code<a class="headerlink" href="#sync-and-async-code" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -798,7 +798,7 @@
     <span class="n">row</span> <span class="o">=</span> <span class="n">run_sync</span><span class="p">(</span><span class="n">database</span><span class="o">.</span><span class="n">afetch_one</span><span class="p">(</span><span class="s2">"SELECT count(*) AS count FROM invoices"</span><span class="p">))</span>
     <span class="o">...</span>
 </code></pre></div>
-<p><code>run_sync</code> runs the coroutine on the worker's event loop, preserves the caller's context, and raises <code>RuntimeError</code> if called on the event loop or outside a Hinoki sync context.</p>
+<p><code>run_sync</code> runs the coroutine on the worker's event loop, preserves the caller's context, raises in the calling thread what the coroutine raised (a <code>SystemExit</code> included: it does not end the event loop), and raises <code>RuntimeError</code> if called on the event loop or outside a Hinoki sync context.</p>
 <h2 id="scripts-and-other-synchronous-code">Scripts and other synchronous code<a class="headerlink" href="#scripts-and-other-synchronous-code" title="Permanent link">&para;</a></h2>
 <p>A script has no Hinoki loop. <code>app.blocking()</code> opens the application's modules on
 a private loop for the calling thread, and the blocking model, transaction,
@@ -866,7 +866,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:31:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sync-async.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -920,7 +920,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

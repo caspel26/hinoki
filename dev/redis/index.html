@@ -609,7 +609,7 @@
           <h1 id="redis">Redis<a class="headerlink" href="#redis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 11:14:13 UTC">December 15, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -725,7 +725,7 @@ or <code>idle_timeout</code>: connections open on first use and stay until shutd
 </tr>
 <tr>
 <td>Redis answers again</td>
-<td>Requests work again, with no restart</td>
+<td>Requests work again, with no restart; idle connections already closed by Redis are dropped before checkout, and a transport failure evicts stale idle connections from the same pool generation without blindly retrying the failed command</td>
 <td>Counting resumes</td>
 </tr>
 <tr>
@@ -819,7 +819,7 @@ shared one.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 11:14:13 UTC">December 15, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/redis.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -873,7 +873,7 @@ shared one.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

@@ -1697,6 +1697,37 @@
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.sessions.SessionStore.touch" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">touch</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.sessions.SessionStore.touch" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">touch</span><span class="p">(</span>
+    <span class="n">token_hash</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">idle_expires_at</span><span class="p">:</span> <span class="n">datetime</span><span class="p">,</span>
+    <span class="n">last_seen_at</span><span class="p">:</span> <span class="n">datetime</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Extend a session that a request only read, leaving its data and subject
+as they are stored. Raises <code>SessionUnavailable</code> when it was revoked.
+This default loads and saves the record; a shared store should update the
+two times in one atomic step, so that no concurrent change is lost.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.sessions.SessionStore.delete" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">delete</span>
 
@@ -2220,7 +2251,7 @@ cannot save it back.</p>
           </li><li><a href="#hinoki.sessions.SessionAuth">SessionAuth</a>
             <ul><li><a href="#hinoki.sessions.SessionAuth.challenge">challenge</a></li><li><a href="#hinoki.sessions.SessionAuth.uses_session">uses_session</a></li><li><a href="#hinoki.sessions.SessionAuth.resolve">resolve</a></li><li><a href="#hinoki.sessions.SessionAuth.cookie_name">cookie_name</a></li><li><a href="#hinoki.sessions.SessionAuth.openapi_scheme">openapi_scheme</a></li><li><a href="#hinoki.sessions.SessionAuth.authenticate">authenticate</a></li></ul>
           </li><li><a href="#hinoki.sessions.SessionStore">SessionStore</a>
-            <ul><li><a href="#hinoki.sessions.SessionStore.load">load</a></li><li><a href="#hinoki.sessions.SessionStore.save">save</a></li><li><a href="#hinoki.sessions.SessionStore.delete">delete</a></li><li><a href="#hinoki.sessions.SessionStore.delete_by_subject">delete_by_subject</a></li><li><a href="#hinoki.sessions.SessionStore.purge_expired">purge_expired</a></li></ul>
+            <ul><li><a href="#hinoki.sessions.SessionStore.load">load</a></li><li><a href="#hinoki.sessions.SessionStore.save">save</a></li><li><a href="#hinoki.sessions.SessionStore.touch">touch</a></li><li><a href="#hinoki.sessions.SessionStore.delete">delete</a></li><li><a href="#hinoki.sessions.SessionStore.delete_by_subject">delete_by_subject</a></li><li><a href="#hinoki.sessions.SessionStore.purge_expired">purge_expired</a></li></ul>
           </li><li><a href="#hinoki.sessions.MemorySessionStore">MemorySessionStore</a></li><li><a href="#hinoki.sessions.DatabaseSessionStore">DatabaseSessionStore</a></li><li><a href="#hinoki.sessions.SessionRecord">SessionRecord</a></li><li><a href="#hinoki.sessions.SessionError">SessionError</a></li><li><a href="#hinoki.sessions.SessionUnavailable">SessionUnavailable</a></li><li><a href="#hinoki.sessions.SessionTooLarge">SessionTooLarge</a></li><li><a href="#hinoki.sessions.SessionCapacityExceeded">SessionCapacityExceeded</a></li><li><a href="#hinoki.sessions.migrations_path">migrations_path</a></li></ul>
           
         </nav>
@@ -2281,7 +2312,7 @@ cannot save it back.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

@@ -609,7 +609,7 @@
           <h1 id="queue-email-durably">Queue email durably<a class="headerlink" href="#queue-email-durably" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -623,7 +623,8 @@
 hinoki<span class="w"> </span>migrations<span class="w"> </span>plan<span class="w"> </span>mailqueue
 hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class="w"> </span>mailqueue
 </code></pre></div>
-<p>The shipped migration creates one <code>hinoki_email_outbox</code> table (plus an index). Times in it are Unix milliseconds. The <code>message_json</code> column is a <a href="../models/#long-text-columns">long text column</a>: <code>text</code> on SQLite and PostgreSQL, <code>LONGTEXT</code> on MySQL and MariaDB, where <code>text</code> holds only 64 KiB. The package ships <code>0001-initial.sql</code> and <code>0001-initial.mysql.sql</code>, and <code>hinoki migrations apply</code> runs the MySQL file on MySQL and MariaDB (see <a href="../migrations/#dialect-specific-files">dialect-specific files</a>), so the commands above need no change on any of the four backends.</p>
+<p>The initial migration creates one <code>hinoki_email_outbox</code> table (plus an index). Times in it are Unix milliseconds. The <code>message_json</code> column is a <a href="../models/#long-text-columns">long text column</a>: <code>text</code> on SQLite and PostgreSQL, <code>LONGTEXT</code> on MySQL and MariaDB, where <code>text</code> holds only 64 KiB. The package ships <code>0001-initial.sql</code> and <code>0001-initial.mysql.sql</code>, and <code>hinoki migrations apply</code> runs the MySQL file on MySQL and MariaDB (see <a href="../migrations/#dialect-specific-files">dialect-specific files</a>), so the commands above need no change on any of the four backends.</p>
+<p>On MySQL and MariaDB, <code>0002-key-collation</code> makes the unique key case-sensitive. Run <code>hinoki migrations apply mailqueue</code> for existing outboxes too. The same migration leaves PostgreSQL and SQLite tables unchanged.</p>
 <h2 id="enqueue-in-the-transaction">Enqueue in the transaction<a class="headerlink" href="#enqueue-in-the-transaction" title="Permanent link">&para;</a></h2>
 <!-- doctest: skip reason="needs the hinoki_email_outbox table migrated" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/accounts/operations.py</span>
@@ -647,10 +648,10 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
         <span class="p">)</span>
 </code></pre></div>
 <p><code>aenqueue</code> (and <code>enqueue</code> in sync code) writes one row with the caller's database, in the active transaction: a commit keeps it and a rollback drops it, so there is no message for an invitation that was never saved. Outside a transaction the row is committed at once.</p>
-<p>Pass <code>EmailQueue(settings.email)</code> to take <code>default_sender</code> and <code>max_message_bytes</code> from the application's <code>EmailSettings</code>; without settings a message needs an explicit <code>sender</code>. The message is checked as far as Python can when it is enqueued, so one that can never be sent raises <code>EmailError</code> in the caller's request instead of going dead later. Problems only the SMTP server or the Rust renderer finds (an address the server refuses, say) surface at delivery and make the message <code>dead</code>.</p>
+<p>Pass <code>EmailQueue(settings.email)</code> to use the worker's default sender, message ID domain and limits. Without settings, supply a <code>sender</code> on each message. Before writing a row, <code>aenqueue</code> runs the mailer's address, header and body checks and renders the MIME message to check its final size. For example, <code>to=("invalid",)</code> raises <code>EmailError</code> without storing a message. The worker renders the message again at delivery. Only then can the SMTP server reject a recipient.</p>
 <p>A handler can also take the queue as a resource: install <code>EmailQueueModule(outbox)</code> (<code>modules=[EmailQueueModule(outbox)]</code>) to get the <code>EmailQueue</code> as a resource. The module only provides the queue; it starts no worker and creates no table.</p>
 <h3 id="idempotency-key">Idempotency key<a class="headerlink" href="#idempotency-key" title="Permanent link">&para;</a></h3>
-<p><code>idempotency_key</code> (at most 128 characters) makes an enqueue repeatable: when the table already holds that key, nothing is written and the existing entry is returned, whatever its state (<code>pending</code>, <code>sending</code>, <code>sent</code> or <code>dead</code>). The key is unique in the table, so two concurrent enqueues of one key leave one row. Keys live as long as their rows: <code>apurge</code> removes old <code>sent</code> rows (or <code>dead</code> ones with <code>statuses=</code>) and frees their keys. A key prevents a duplicate <em>enqueue</em>; it does not make delivery exactly-once.</p>
+<p><code>idempotency_key</code> (at most 128 characters) makes an enqueue repeatable: when the table already holds that key, nothing is written and the existing entry is returned, whatever its state (<code>pending</code>, <code>sending</code>, <code>sent</code> or <code>dead</code>). Keys such as <code>invite:aB</code> and <code>invite:ab</code> are distinct. The key is unique in the table, so two concurrent enqueues of one key leave one row. Keys live as long as their rows: <code>apurge</code> removes old <code>sent</code> rows (or <code>dead</code> ones with <code>statuses=</code>) and frees their keys. A key prevents a duplicate <em>enqueue</em>; it does not make delivery exactly-once.</p>
 <h3 id="bounds">Bounds<a class="headerlink" href="#bounds" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -710,6 +711,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 </ul>
 <h3 id="claims-and-leases">Claims and leases<a class="headerlink" href="#claims-and-leases" title="Permanent link">&para;</a></h3>
 <p>A worker claims one ready message at a time: on PostgreSQL, MySQL and MariaDB the candidate row is selected with <code>FOR UPDATE SKIP LOCKED</code>, and on every dialect the claiming <code>UPDATE</code> only succeeds while the row is still <code>pending</code>, so two workers never hold the same message. The claim sets <code>status = 'sending'</code>, counts the attempt and takes a lease of <code>lease_seconds</code>. The worker's <code>ack</code> and <code>fail</code> only apply while it still holds the lease; a worker that lost its lease cannot overwrite the new owner's result (<code>lost_lease</code> in its stats).</p>
+<p>If a claim fails with a database error, the loop logs the failure and waits for <code>poll_interval</code> before polling again. A failed lease scan retries at the next scan interval. The one-shot <code>run_once()</code> reports claim errors to its caller.</p>
 <p>A worker polls for leases that ran out (its own and others') every ten seconds. Such a message was being sent by a worker that died or hung, so the outcome is unknown: it goes back to <code>pending</code> with <code>possibly_sent</code> set, or to <code>dead</code> when it has no attempts left or <code>possibly_sent="hold"</code>.</p>
 <p>SQLite serializes writers; use PostgreSQL, MySQL or MariaDB for more than a few workers.</p>
 <h3 id="retries-and-the-dead-state">Retries and the dead state<a class="headerlink" href="#retries-and-the-dead-state" title="Permanent link">&para;</a></h3>
@@ -773,7 +775,7 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> </span>dead<span class="w"> </span><span class="o">[</span>TARGET<span class="o">]</span><span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span><span class="m">100</span><span class="o">]</span>
 hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> </span>requeue<span class="w"> </span>MAIL_ID<span class="w"> </span><span class="o">[</span>TARGET<span class="o">]</span>
 </code></pre></div>
-<p><code>requeue</code> exits <code>1</code> when no dead message has that id. <code>EmailQueueWorker.stats()</code> returns <code>sent</code>, <code>retried</code>, <code>dead</code>, <code>lost_lease</code>, <code>reclaimed</code> and <code>in_flight</code> for one worker process. The queue exports no Prometheus metrics.</p>
+<p>If the application raises <code>SystemExit(2)</code> during startup, both <code>hinoki mail worker</code> and <code>hinoki mail queue stats</code> exit with status <code>2</code>. <code>requeue</code> exits <code>1</code> when no dead message has that id. <code>EmailQueueWorker.stats()</code> returns <code>sent</code>, <code>retried</code>, <code>dead</code>, <code>lost_lease</code>, <code>reclaimed</code> and <code>in_flight</code> for one worker process. The queue exports no Prometheus metrics.</p>
 <p>Purge old <code>sent</code> and <code>dead</code> rows yourself (<code>apurge</code>, from a <a href="../cli/#manage">management command</a> or a scheduled job): the table is not trimmed automatically.</p>
 <h2 id="test-it">Test it<a class="headerlink" href="#test-it" title="Permanent link">&para;</a></h2>
 <p>Use the <code>memory</code> or <code>console</code> backend for the mailer and a disposable SQLite file for the table; <code>EmailQueueWorker.run_once()</code> delivers one message. The tests in <code>tests/mailqueuetest.py</code> also show a worker process killed in the middle of a send against a fake SMTP server on the loopback, with the resulting duplicate. Never send real mail from a test.</p>
@@ -817,7 +819,7 @@ hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> 
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/email-queue.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -871,7 +873,7 @@ hinoki<span class="w"> </span>mail<span class="w"> </span>queue<span class="w"> 
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

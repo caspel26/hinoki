@@ -609,7 +609,7 @@
           <h1 id="http-clients">HTTP clients<a class="headerlink" href="#http-clients" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:25:52 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>8 min read</span>
           </p>
           
@@ -803,12 +803,15 @@ client or on the call; credentials under other header names are not recognised.
 A redirect whose <code>Location</code> cannot be used raises <code>ClientProtocolError</code>.</p>
 <h2 id="urls">URLs<a class="headerlink" href="#urls" title="Permanent link">&para;</a></h2>
 <p>A request URL is absolute, or is resolved against <code>base_url</code>. A path starting
-with <code>/</code> replaces the whole path of <code>base_url</code>; any other relative path replaces
-its last segment. To keep a prefix, end <code>base_url</code> with <code>/</code> and use relative
-paths: with <code>base_url="https://billing.example.com/v2/"</code>, <code>aget("invoices")</code>
-requests <code>/v2/invoices</code> and <code>aget("/health")</code> requests <code>/health</code>. URLs carrying
-userinfo are refused, in <code>base_url</code> when the client is built. Fake clients
-resolve URLs and validate headers exactly as real ones do.</p>
+with <code>/</code> replaces the whole path of <code>base_url</code>; a query-only reference starting
+with <code>?</code> keeps the full path of <code>base_url</code> (including its last segment) and
+replaces only the query string; any other relative path replaces its last
+segment. To keep a prefix, end <code>base_url</code> with <code>/</code> and use relative paths: with
+<code>base_url="https://billing.example.com/v2/"</code>, <code>aget("invoices")</code> requests
+<code>/v2/invoices</code>, <code>aget("?page=2")</code> requests <code>/v2/?page=2</code>, and <code>aget("/health")</code>
+requests <code>/health</code>. Followed redirects use the same resolution rules. URLs
+carrying userinfo are refused, in <code>base_url</code> when the client is built. Fake
+clients resolve URLs and validate headers exactly as real ones do.</p>
 <h2 id="host-override-and-repeated-response-headers">Host override and repeated response headers<a class="headerlink" href="#host-override-and-repeated-response-headers" title="Permanent link">&para;</a></h2>
 <p><code>HTTPClient.arequest(..., host="tenant.example.test")</code> (and the <code>aget</code>, <code>apost</code>, ... twins) writes that value as the <code>Host</code> header while the connection, the TLS server name and the pool key still use the URL. The value must be <code>name[:port]</code>, an IPv4 address or a bracketed IPv6 address with an optional port; a CR, LF, NUL, space, <code>@</code> or <code>/</code> raises <code>ValueError</code> before any connection is made. A <code>host</code> entry in <code>headers=</code> is still ignored, and the override is dropped if a followed redirect leaves the origin.</p>
 <p><code>ClientResponse.headers</code> keeps the last value of a repeated header. <code>ClientResponse.header_items</code> lists every header in wire order with repeats kept, so several <code>Set-Cookie</code> headers are all there:</p>
@@ -859,7 +862,7 @@ server for those transport behaviors.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:25:52 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/http-clients.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -913,7 +916,7 @@ server for those transport behaviors.</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>

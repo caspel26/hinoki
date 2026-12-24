@@ -609,7 +609,7 @@
           <h1 id="websockets">WebSockets<a class="headerlink" href="#websockets" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -632,7 +632,9 @@ messages with the client: text, binary or JSON checked against a <code>Schema</c
 </code></pre></div>
 <p>Include it like any other action (<code>Hinoki(include=[echo])</code>, <code>routes.py</code>, <code>Mount</code>).
 The connection ends when the handler returns (close code <code>1000</code>), when the
-client closes, or when the handler raises (<code>1011</code>).</p>
+client closes, or when the handler raises (<code>1011</code>; <code>sys.exit()</code> and a
+<code>CancelledError</code> of its own <a href="../errors/#exceptions-you-cannot-change">count as errors</a>).</p>
+<p>Both Kiso and ASGI accept close codes 1000–1003, 1007–1014 and 3000–4999. For example, <code>await socket.close(4001, "signed out")</code> sends an application code. A reserved code such as 1006 raises <code>ValueError</code>. Hinoki shortens the reason at a UTF-8 character boundary to fit 123 bytes.</p>
 <h2 id="what-runs-where">What runs where<a class="headerlink" href="#what-runs-where" title="Permanent link">&para;</a></h2>
 <p>On Kiso, the WebSocket protocol runs in Rust: the handshake, frame parsing and
 masking, text validation, fragmentation, ping and pong, the close handshake,
@@ -943,7 +945,7 @@ group's <code>prefix</code> and <code>access</code>.)</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/websockets.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
@@ -997,7 +999,7 @@ group's <code>prefix</code> and <code>access</code>.)</p>
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc2</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>
