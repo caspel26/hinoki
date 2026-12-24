@@ -267,9 +267,10 @@ the stored row even when all assigned values already match. Pass
 conflict. With `returning=False`, both inserts and updates return `None`.
 
 PostgreSQL and SQLite use `ON CONFLICT`. MySQL and MariaDB require the key
-to be declared on the model. Hinoki tries the insert in a transaction. On a
-duplicate it locks the row matching the requested key and updates only that
-row. If only a different unique key conflicts, the write raises
+to be declared on the model. Hinoki tries the insert in a transaction, with an
+`ON DUPLICATE KEY UPDATE` that changes nothing and locks the duplicate row, so
+concurrent upserts of one key wait for each other instead of deadlocking. Then
+it locks the row matching the requested key and updates only that row. If only a different unique key conflicts, the write raises
 `UniqueViolation`, including with `update_fields=()`.
 
 `abulk_upsert` and `bulk_upsert` write validated rows in bounded batches
