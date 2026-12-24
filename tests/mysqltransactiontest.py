@@ -5,6 +5,7 @@ import contextvars
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -188,6 +189,28 @@ async def test_upsert_insert_and_bulk_counts(db: Database) -> None:
     )
     assert affected == 3
     assert (await Stock.aget(id=1)).price == 4
+
+
+@pytest.mark.parametrize("key", [("sku", "a"), ("id", 1), ("sku", "new")])
+async def test_concurrent_upserts_of_one_key_do_not_deadlock(
+    db: Database, key: tuple[str, str | int]
+) -> None:
+    target, value = key
+    row: dict[str, Any] = {"id": 1 if value in ("a", 1) else 9, "sku": "a" if value == 1 else value}
+    for _ in range(10):
+        await db.aexecute("DELETE FROM tx_stock WHERE sku='new'")
+        await asyncio.gather(
+            *(
+                Stock.aupsert(
+                    conflict_target=target,
+                    price=Decimal(number),
+                    returning=False,
+                    **row,
+                )
+                for number in range(3)
+            )
+        )
+    assert await Stock.all().acount() == (4 if value == "new" else 3)
 
 
 async def write_after_commit(db: Database) -> None:
