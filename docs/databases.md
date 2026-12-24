@@ -204,6 +204,10 @@ or `mssql://`, fails when the pool is created with
 the URL. A supported scheme written without its slashes, such as
 `sqlite:./app.db`, fails with `invalid database URL: the scheme needs ://`.
 
+For PostgreSQL, `await Database.connect(url, wait=5)` allows up to five
+seconds each to obtain a pool slot, open a connection or recycle one.
+These limits apply separately and do not set a statement timeout.
+
 Each PostgreSQL connection caches up to 128 prepared statements. For example,
 repeated calls to `await database.afetch("SELECT $1::int AS n", 7)` reuse the
 same plan on that connection. A new SQL shape evicts the least recently used
@@ -218,6 +222,13 @@ data, including Hinoki's `BINARY(16)` UUID columns. Low-level reads of
 `await database.afetch("SELECT CAST(1.50 AS DECIMAL(14,2)) AS amount")`
 returns `[{"amount": "1.50"}]`. On a model with a `Decimal` field,
 `await Item.all().asum("price")` returns a `Decimal` or `None` for an empty sum.
+
+On MySQL and MariaDB, `BOOLEAN` and `TINYINT(1)` read as Python `bool`.
+Other `TINYINT` widths read as `int`, including unsigned columns.
+For a row with `priority TINYINT` set to 7 and `active BOOLEAN` set to true,
+`await database.afetch("SELECT priority, active FROM tasks")` returns
+`[{"priority": 7, "active": True}]`. An insert that supplies no columns
+uses `INSERT INTO tasks () VALUES ()` to apply the table defaults.
 
 ### PostgreSQL TLS
 
@@ -294,6 +305,12 @@ database = await Database.connect("sqlite://./app.sqlite3", wait=10)
 This gives SQLite writes up to ten seconds to acquire the writer lock. The
 default `wait=5` keeps the existing five-second limit.
 
+If SQLite rolls back the transaction itself, for example after a violation
+of `UNIQUE ON CONFLICT ROLLBACK`, subsequent statements in the same
+`database.atomic()` block raise `DatabaseError`. Leave the block before
+trying again. Cancelling migration preparation leaves foreign keys enabled
+on every connection available to the next request.
+
 ## Start from an existing database
 
 `hinoki db introspect` reads a PostgreSQL or SQLite database and prints models for
@@ -351,12 +368,13 @@ succeeded. Concurrent calls wait for each other and report the same outcome.
 `close()` blocks the calling thread. Call it after the work that uses the
 database has finished: called from a coroutine while another coroutine on the
 same event loop still holds a connection, it stalls the loop until `wait` runs
-out and then raises. When a SQLite write is cancelled, Hinoki transfers
+out and then raises. When a SQLite read or write is cancelled, Hinoki transfers
 the discarded connection to a blocking worker so other requests can keep
 running. The connection keeps its pool slot until the worker finishes.
 A connection thread that is still running a statement
 abandoned by a cancelled request answers only when that statement ends; the
-wait is bounded, but the files stay open until then.
+wait is bounded, but the files stay open until then. After a timeout,
+`database.close()` waits again for the same pending closes.
 `DatabaseModule` closes the database when the worker's lifespan ends; if the
 application failed with an error, that error is kept and a failure to close is
 only logged.
