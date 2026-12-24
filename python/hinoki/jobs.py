@@ -87,6 +87,16 @@ class JobRecord:
     updated_at: int
 
 
+def _payload_of(job_cls: type[Job[Any]], stored: str) -> Any:
+    """The validated payload. ``validate_json`` returns ``None`` when the
+    ordinary path must decide: invalid input, or a schema with hooks or checks."""
+    raw = stored.encode("utf-8")
+    payload = job_cls.payload_type.validate_json(raw)
+    if payload is None:
+        payload = job_cls.payload_type.validate(core.decode_json(raw))
+    return payload
+
+
 @dataclass(frozen=True, slots=True)
 class JobContext:
     """Execution context handed to ``Job.arun`` or ``Job.run``."""
@@ -490,9 +500,12 @@ class DatabaseJobBackend:
         self, database: Database, job_name: str, idempotency_key: str
     ) -> JobRecord | None:
         p1, p2 = _holders(database.dialect, 2)
+        # On MySQL a plain read inside a transaction keeps its old snapshot and
+        # would not see the row another request just committed.
+        lock = " FOR UPDATE" if database.dialect in ("mysql", "mariadb") else ""
         existing = await database.afetch_one(
             f"SELECT * FROM {self.table} "  # noqa: S608
-            f"WHERE job_name = {p1} AND idempotency_key = {p2}",
+            f"WHERE job_name = {p1} AND idempotency_key = {p2}{lock}",
             job_name,
             idempotency_key,
         )
@@ -645,7 +658,24 @@ class DatabaseJobBackend:
             f"{attempt_clause}",
             *params,
         )
-        return updated > 0
+        if updated:
+            return True
+        # MySQL counts changed rows: a second renewal within one second writes
+        # the same values and reports none, although the lease is still held.
+        return await self._still_owns(database, job_id, worker_id, attempt)
+
+    async def _still_owns(
+        self, database: Database, job_id: str, worker_id: str, attempt: int | None
+    ) -> bool:
+        if database.dialect not in ("mysql", "mariadb"):
+            return False
+        row = await database.afetch_one(
+            f"SELECT attempt FROM {self.table} "  # noqa: S608
+            "WHERE id = ? AND worker_id = ? AND status = 'running' FOR UPDATE",
+            job_id,
+            worker_id,
+        )
+        return row is not None and attempt in (None, row["attempt"])
 
     async def reclaim_stale(self, now: int) -> int:
         database = self._db()
@@ -881,9 +911,7 @@ class JobWorker:
                     lookup=self._lookup,
                 )
                 try:
-                    payload = job_cls.payload_type.validate_json(
-                        record.payload_json.encode("utf-8")
-                    )
+                    payload = _payload_of(job_cls, record.payload_json)
                     await self._run_handler_bounded(job_cls, payload, ctx)
                 except Exception as exc:
                     await self._handle_failure(job_cls, record, exc)
