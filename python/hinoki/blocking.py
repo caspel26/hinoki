@@ -20,6 +20,10 @@ from typing import Any
 from hinoki import context
 from hinoki.runtime.endings import HandlerAborted, handler_error
 
+__all__ = [
+    "run_sync",
+]
+
 _CO_COROUTINE = inspect.CO_COROUTINE
 _ASYNC_HOOK_CACHE: weakref.WeakKeyDictionary[object, bool] = weakref.WeakKeyDictionary()
 

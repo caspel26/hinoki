@@ -27,6 +27,13 @@ from hinoki.rules import Rule, RuleSet
 from hinoki.scaffold import NAME, RESERVED_NAMES
 from hinoki.terminal import shown_path
 
+__all__ = [
+    "ProjectApp",
+    "ProjectError",
+    "manifest_routes",
+    "manifest_static",
+]
+
 _MODULE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\Z")
 
 

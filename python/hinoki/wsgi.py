@@ -28,6 +28,11 @@ from typing import Any
 from hinoki.routing import STATIC_ATTR
 from hinoki.runtime.lifespan import lifespan_ended
 
+__all__ = [
+    "WSGIAdapter",
+    "WSGIStartupError",
+]
+
 log = logging.getLogger("hinoki.runtime")
 
 

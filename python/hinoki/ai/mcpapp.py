@@ -41,6 +41,11 @@ from hinoki.runtime.asgi import ASGIBody
 from hinoki.runtime.streaming import discard
 from hinoki.schema.base import schema_fields
 
+__all__ = [
+    "ExposureError",
+    "expose_as_mcp",
+]
+
 SAFE = frozenset({"GET", "HEAD", "QUERY"})
 FORWARDED = (
     "authorization",

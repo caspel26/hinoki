@@ -30,6 +30,11 @@ from hinoki.pagination import LimitOffsetPagination
 from hinoki.schema import Schema
 from hinoki.settings import CookieFormat, ResponseSettings
 
+__all__ = [
+    "Effect",
+    "Profile",
+]
+
 Level = Literal["app", "declaration"]
 
 # (id, field, level): the order ``hinoki check`` lists them in.

@@ -23,6 +23,11 @@ from hinoki.errors import TooManyRequests
 from hinoki.ratelimit import DatabaseLimits, RateLimit, RateLimitContext
 from hinoki.utils import utc_now
 
+__all__ = [
+    "DatabaseLoginWindow",
+    "LoginWindow",
+]
+
 TABLE = "hinoki_admin_rate_limits"
 MAX_CLIENTS = 10_000  # the table never holds more addresses than this
 UNKNOWN_FACTOR = 10  # clients with no known address share one, larger, window
