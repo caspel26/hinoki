@@ -30,7 +30,8 @@ async def echo(socket: http.WebSocket) -> None:
 
 Include it like any other action (`Hinoki(include=[echo])`, `routes.py`, `Mount`).
 The connection ends when the handler returns (close code `1000`), when the
-client closes, or when the handler raises (`1011`).
+client closes, or when the handler raises (`1011`; `sys.exit()` and a
+`CancelledError` of its own [count as errors](errors.md#exceptions-you-cannot-change)).
 
 ## What runs where
 
