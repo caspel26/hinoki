@@ -1132,3 +1132,47 @@ async fn the_observer_sees_every_outcome_including_validation_failures() {
     assert_eq!(seen.sent.load(Ordering::SeqCst), 1);
     assert_eq!(*seen.failed.lock().unwrap(), [Kind::InvalidMessage]);
 }
+
+fn assert_queued_render_times_out(message: Draft) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    let mailer = Mailer::new(Config {
+        backend: Backend::Capture,
+        limits: Limits::default(),
+        message_id_domain: "mail.example.com".to_owned(),
+        timeout: Duration::from_millis(50),
+    })
+    .unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    let busy = runtime.spawn_blocking(move || wait.recv_timeout(Duration::from_secs(2)));
+    let result = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(1), mailer.send(message)).await
+    });
+    release.send(()).unwrap();
+    runtime.block_on(busy).unwrap().unwrap();
+    assert_eq!(result.unwrap().unwrap_err().kind, Kind::Timeout);
+    assert_eq!(mailer.stats().sent, 0);
+}
+
+#[test]
+fn queued_render_obeys_the_send_deadline() {
+    let mut message = draft();
+    message.text = Some("x".repeat(70_000));
+    assert_queued_render_times_out(message);
+}
+
+#[test]
+fn inline_images_count_towards_the_blocking_render_threshold() {
+    let mut message = draft();
+    message.html = Some("<img src=\"cid:logo@example.com\">".to_owned());
+    message.inline_images.push(hinoki_mail::InlineImagePart {
+        content_id: "logo@example.com".to_owned(),
+        content_type: "image/png".to_owned(),
+        content: vec![0; 70_000],
+        filename: None,
+    });
+    assert_queued_render_times_out(message);
+}

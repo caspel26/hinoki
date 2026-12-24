@@ -421,3 +421,13 @@ fn if_and_elif_accept_is_none_and_is_not_none() {
         assert_eq!(codes(bad), [Code::Syntax], "{bad}");
     }
 }
+
+#[test]
+fn empty_sees_only_the_enclosing_scope() {
+    assert!(
+        codes("{% for x in xs %}{% empty %}{{ loop.index }}{% endfor %}")
+            .contains(&Code::InvalidLoop)
+    );
+    assert!(codes("{% for x in xs %}{% empty %}{{ x }}{% endfor %}").contains(&Code::ShadowedName));
+    ok("{% for x in xs %}{% for y in x.ys %}{% empty %}{{ loop.index }}{{ x }}{% endfor %}{% endfor %}");
+}

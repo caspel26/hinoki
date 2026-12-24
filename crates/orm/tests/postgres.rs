@@ -510,3 +510,16 @@ async fn deallocated_statements_are_evicted_on_execute_and_fetch() {
     tx.fetch(select, &[]).await.unwrap();
     tx.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn pool_wait_bounds_a_silent_postgres_handshake() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "postgres://postgres@{}/test?sslmode=disable",
+        listener.local_addr().unwrap()
+    );
+    let db = Database::connect(&url, 1, Duration::from_millis(100)).unwrap();
+    // TCP completes in the listen backlog, but no server handshake follows.
+    let result = timeout(Duration::from_secs(2), db.check()).await.unwrap();
+    assert_eq!(result.unwrap_err().kind, ErrorKind::Pool);
+}

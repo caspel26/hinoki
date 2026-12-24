@@ -376,3 +376,39 @@ async fn memory_store_concurrent_hits_never_exceed_max_rows() {
 fn memory_limiter_rejects_zero_sweep_every() {
     let _ = Limiter::memory(limits(10, 0));
 }
+
+#[tokio::test]
+async fn postgres_sweep_preserves_a_bucket_refreshed_while_waiting() {
+    let Ok(url) = std::env::var("HINOKI_TEST_DATABASE_URL") else {
+        return;
+    };
+    let target = target("postgres", &url).await;
+    let table = target.table.as_str();
+    target
+        .db
+        .execute(&format!("INSERT INTO {table} VALUES ('refresh', 1)"), &[])
+        .await
+        .unwrap();
+    let tx = target.db.begin().await.unwrap();
+    tx.execute(&format!("UPDATE {table} SET state = 9000000"), &[])
+        .await
+        .unwrap();
+    let limiter = Limiter::database(target.db.clone(), &target.table, limits(10, 1));
+    let sweeping =
+        tokio::spawn(async move { limiter.check(&rule(1, 60), &keyed("new"), SECOND).await });
+    // Commit only once the DELETE has selected the old version and is waiting for us.
+    let waiting = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let sql = "SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))";
+            if !tx.fetch(sql, &[]).await.unwrap().is_empty() { break; }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await;
+    tx.commit().await.unwrap();
+    let hit = sweeping.await.unwrap();
+    let count = rows(&target).await;
+    drop_table(&target).await;
+    waiting.unwrap();
+    hit.unwrap();
+    assert_eq!(count, 2);
+}

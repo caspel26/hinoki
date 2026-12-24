@@ -295,3 +295,50 @@ async fn a_discarded_writer_keeps_its_slot_until_the_worker_finishes() {
     let _ = std::fs::remove_file(path);
     assert_eq!(available, 0);
 }
+
+#[tokio::test]
+async fn automatic_rollback_never_turns_later_writes_into_autocommits() {
+    let (db, path) = database();
+    db.execute(
+        "CREATE TABLE notes (id INTEGER UNIQUE ON CONFLICT ROLLBACK)",
+        &[],
+    )
+    .await
+    .unwrap();
+    let tx = db.begin().await.unwrap();
+    let insert = "INSERT INTO notes VALUES (1)";
+    tx.execute(insert, &[]).await.unwrap();
+    assert!(tx.execute(insert, &[]).await.is_err());
+    let write = tx.execute(insert, &[]).await;
+    let returning = "INSERT INTO notes VALUES (2) RETURNING id";
+    let fetch = tx.fetch(returning, &[]).await;
+    let set = tx.fetch_set(returning, &[]).await;
+    assert_eq!(
+        tx.commit().await.unwrap_err().sqlstate.as_deref(),
+        Some("25P02")
+    );
+    assert!(db
+        .fetch("SELECT id FROM notes", &[])
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(write.is_err() && fetch.is_err() && set.is_err());
+    db.close().unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn a_cancelled_standalone_write_keeps_its_slot_until_the_worker_finishes() {
+    let (db, path) = database();
+    db.execute("CREATE TABLE notes (id INTEGER)", &[])
+        .await
+        .unwrap();
+    let held = db.begin().await.unwrap();
+    let write = db.execute("INSERT INTO notes VALUES (1)", &[]);
+    assert!(timeout(Duration::from_millis(30), write).await.is_err());
+    let available = db.status().1;
+    held.rollback().await.unwrap();
+    db.close().unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(available, 0);
+}
