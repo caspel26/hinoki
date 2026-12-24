@@ -46,13 +46,23 @@ impl Deref for Connection {
     }
 }
 
+/// Savepoint names are never reused, so caching these statements would only
+/// push useful plans out.
+fn names_a_savepoint(sql: &str) -> bool {
+    ["SAVEPOINT ", "RELEASE ", "ROLLBACK TO "]
+        .iter()
+        .any(|verb| sql.starts_with(verb))
+}
+
 impl Connection {
     pub(crate) async fn prepare_cached(&self, sql: &str) -> Result<Statement, Error> {
         if let Some(plan) = self.plans.lock().unwrap().get(sql) {
             return Ok(plan.clone());
         }
         let plan = self.client.prepare(sql).await?;
-        self.plans.lock().unwrap().put(sql.to_owned(), plan.clone());
+        if !names_a_savepoint(sql) {
+            self.plans.lock().unwrap().put(sql.to_owned(), plan.clone());
+        }
         Ok(plan)
     }
 
