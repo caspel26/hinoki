@@ -49,9 +49,10 @@ struct Run<'a, V: View> {
 
 /// Failed union work (`check` calls) one whole validation may spend before the
 /// validation is refused, on top of `WASTED_PER_USEFUL` calls for each call
-/// that was not wasted, so a large valid body is never refused for its size.
+/// that was not wasted. A union has at most 16 variants, so a large valid body
+/// stays inside this allowance, which still grows only linearly with the input.
 const MAX_WASTED_WORK: usize = 32_768;
-const WASTED_PER_USEFUL: usize = 8;
+const WASTED_PER_USEFUL: usize = 32;
 
 pub(super) fn is_composite<R: Rules>(kind: &Kind<R>) -> bool {
     matches!(
