@@ -25,6 +25,7 @@ fn rfc3339_shapes() {
         "2026-11-13T10:00:00.",
         "2026-11-13T10:00:00+0100",
         "2026-11-13T10:00:00Zx",
+        "2026-11-13T24:00:00Z",
         "２０２６-11-13T10:00:00",
     ] {
         assert!(!is_rfc3339(bad), "{bad}");
@@ -496,8 +497,8 @@ def node(kind, nullable=False, item=None, index=None, **constraints):
                     }
                 }
             }
-            // Twelve certain shapes in both modes, two rejected by shape.
-            assert_eq!(same, 2 * 14);
+            // Twelve certain shapes in both modes, three rejected by shape.
+            assert_eq!(same, 2 * 15);
             let shaped = r#"{"name": "a", "count": 1, "at": "2026-02-29T00:00:00Z"}"#;
             let document = decode_json_document(shaped.as_bytes()).unwrap();
             let native = compiled.native().unwrap();
