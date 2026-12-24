@@ -2242,6 +2242,10 @@ def _checked_scan_limit(limit: int) -> int:
 
 
 def _encode_hash_field(value: object) -> str:
+    if isinstance(value, Secret):
+        raise ValueError(
+            "HashRecord cannot store Secret values because they serialize masked"
+        )
     if isinstance(value, bool):
         encoded = "1" if value else "0"
     elif isinstance(value, (datetime, date, dt_time)):
@@ -2289,6 +2293,14 @@ class HashRecord(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
 
     @classmethod
     def _store(cls, cache: Cache | None) -> Cache:
+        # Checked here, not at class creation: the fields of a recursive or
+        # generic record are only resolved on first use.
+        secret = _secret_field(cls)
+        if secret is not None:
+            raise ValueError(
+                f"{secret} is a Secret field; HashRecord cannot store secrets "
+                "because they serialize masked"
+            )
         ns = getattr(cls, "namespace", "")
         if not isinstance(ns, str) or not ns:
             raise ValueError(f"{cls.__name__} must define a non-empty namespace")
