@@ -236,13 +236,13 @@ impl Parser {
     fn in_loop(&self, name: &str) -> bool {
         self.stack
             .iter()
-            .any(|frame| matches!(&frame.open, Open::For { var, .. } if var == name))
+            .any(|frame| matches!(&frame.open, Open::For { var, body: None, .. } if var == name))
     }
 
     fn looping(&self) -> bool {
         self.stack
             .iter()
-            .any(|frame| matches!(frame.open, Open::For { .. }))
+            .any(|frame| matches!(frame.open, Open::For { body: None, .. }))
     }
 
     fn read(&mut self, path: Path, at: Pos) -> Read {
