@@ -141,3 +141,27 @@ async def test_after_commit_on_error_dropped_on_savepoint_rollback(
         assert await database.afetch("SELECT name FROM items") == [{"name": "outer"}]
     finally:
         database.close()
+
+
+async def test_after_commit_that_exits_is_logged_and_the_rest_run(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The write is committed: the caller must not be told that it failed."""
+    database = await _sqlite_db(tmp_path)
+    ran: list[str] = []
+
+    def leave(_error: object = None) -> None:
+        raise SystemExit(3)
+
+    try:
+        with caplog.at_level(logging.ERROR, logger="hinoki.db"):
+            async with database.atomic():
+                await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'a')")
+                database.after_commit(leave, on_error=leave)
+                database.after_commit(lambda: ran.append("second"))
+
+        assert ran == ["second"]
+        assert "an after_commit callback failed" in caplog.text
+        assert "an after_commit on_error handler failed" in caplog.text
+    finally:
+        database.close()
