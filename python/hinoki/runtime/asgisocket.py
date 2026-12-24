@@ -58,6 +58,7 @@ class ASGITransport:
         return await self._emit({"type": "websocket.send", "bytes": data})
 
     async def close(self, code: int = 1000, reason: str = "") -> bool:
+        reason = core.websocket_close_reason(code, reason)
         sent = await self._emit(
             {"type": "websocket.close", "code": code, "reason": reason}
         )
