@@ -53,7 +53,7 @@ class WSGIAdapter:
     def start(self) -> None:
         """Start the loop and the application's startup; safe to call twice."""
         with self._lock:
-            self._refuse_forwarded_host()
+            self._refuse_x_forwarded()
             self._refuse_streams()
             if self._loop is not None:
                 if self._failure is not None:
@@ -72,17 +72,25 @@ class WSGIAdapter:
                 raise
             atexit.register(self.close)
 
-    def _refuse_forwarded_host(self) -> None:
-        """A WSGI environ files ``X_Forwarded_Host`` and ``X-Forwarded-Host``
-        under one key, so a client header could replace the proxy's value."""
+    def _refuse_x_forwarded(self) -> None:
+        """A WSGI environ files ``X_Forwarded_*`` and ``X-Forwarded-*`` under
+        one key, so a client header could replace the proxy's value."""
         server = getattr(getattr(self.app, "settings", None), "server", None)
-        if getattr(server, "trust_forwarded_host", False) and (
-            getattr(server, "forwarded_headers", "x-forwarded") == "x-forwarded"
-        ):
+        if getattr(server, "forwarded_headers", "x-forwarded") != "x-forwarded":
+            return
+        if getattr(server, "trust_forwarded_host", False):
             raise WSGIStartupError(
                 "server.trust_forwarded_host is not supported by WSGIAdapter: WSGI "
                 "cannot tell X_Forwarded_Host from X-Forwarded-Host; unset it, set "
                 'server.forwarded_headers = "forwarded", or serve with ASGI or Kiso'
+            )
+        if getattr(server, "trusted_proxies", ()):
+            raise WSGIStartupError(
+                "server.trusted_proxies with server.forwarded_headers = "
+                '"x-forwarded" is not supported by WSGIAdapter: WSGI cannot tell '
+                "X_Forwarded_For/Proto from X-Forwarded-For/Proto; unset "
+                'trusted_proxies, set server.forwarded_headers = "forwarded", or '
+                "serve with ASGI or Kiso"
             )
 
     def _refuse_streams(self) -> None:
