@@ -453,6 +453,8 @@ class JWKSSource:
     or redirects, bounded by ``timeouts`` (at most 60 s in total) and
     ``max_bytes``. It runs in its own task, which requests wait for: cancelling
     one of them leaves it to the others, and cancelling the last one cancels it.
+    A fetch cancelled like this before it answers does not count against
+    ``min_refresh`` when there were no fresh keys; one for an unknown ``kid`` does.
     The source does not own ``client``: give it to ``ClientsModule`` so it
     closes at shutdown.
     """
@@ -544,7 +546,10 @@ class JWKSSource:
                 budget = self._kid_budget if unknown_kid else self._budget
                 if budget is not None and not budget.take():
                     return None
-                previous, self._last_attempt = self._last_attempt, now
+                # What an abandoned fetch restores: nothing for an unknown kid, or
+                # requests that give up at once would fetch without limit.
+                previous = now if unknown_kid else self._last_attempt
+                self._last_attempt = now
                 # An empty context: the fetch belongs to no single request.
                 fetch = _Fetch(
                     loop.create_task(self._refresh(now), context=contextvars.Context()),
