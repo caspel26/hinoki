@@ -4,11 +4,34 @@ What each Hinoki release contains, newest first.
 
 ## [Unreleased]
 
+## [0.1.0rc3] - 2026-12-24
+
+### Upgrading from rc2
+
+- Apply the new migrations of the apps you use: `jobs` 0002 (unique idempotency keys), `mailqueue` 0002 and `sessions` 0002 (case-sensitive comparisons on MySQL and MariaDB).
+- A generated CRUD action with no policy of its own now inherits the access declared on the class.
+- `WSGIAdapter` refuses `server.trusted_proxies` with the default `x-forwarded` header family.
+- A custom `Cache` used by `CacheIdempotency` needs `aset_bytes_when`; a custom `JobBackend` receives `attempt` in `ack` and `fail`.
+- The rule `require_access` and the other action rules now check WebSocket routes too, so an application that started before may be refused.
+- A configured S3 credential provider that fails is an error: no other credentials are tried.
+
 ### Added
+
+- `ModelAdmin.masked` names columns the admin keeps out of search, sorting and filters.
 
 - The Kiso server runs two Tokio threads per worker by default (`server.runtime_threads`, unset means `2`; Granian and WSGI keep `1`). On one worker with eight cores for the load generator on the same host, JSON routes served about 1.3 to 2 times as many requests per second as with one thread and database routes were within 3%; the same held with the server limited to two CPUs. Set `server.runtime_threads = 1` to restore the single thread.
 - `@http.get(..., constant=True)` serves an answer that never changes straight from Rust. The Kiso server runs the handler once at startup and answers later `GET` and `HEAD` requests without calling Python, with the same status and headers as the ordinary path. It is opt-in per action and refused for actions that cannot be answered this way.
 - Projected reads (`aget_as`, `aget_or_none_as`) on a primary-key equality with one or two `prefetch_related` relations run the prefetch queries in the same pipelined PostgreSQL round trip as the main query, holding the pooled connection for one round trip instead of two.
+
+### Fixed
+
+- **Access and data exposure**: restore stays inside the rows the caller may change; admin related choices follow `can()`; MCP calls only the route a tool exposes; stored idempotent answers carry no cookies; a NUL byte in a bound value is refused.
+- **Idempotency, cache and sessions**: keys are claimed atomically on every lane; conditional database cache writes are atomic; read-only sessions extend without rewriting data.
+- **Database and ORM**: SQLite rejects statements after an automatic rollback and keeps foreign keys across cancelled migrations and close timeouts; PostgreSQL bounds connection creation; MySQL upserts no longer deadlock on duplicates; `TINYINT` wider than `(1)` reads as an integer; a bulk delete whose `OR` group matches every row is refused.
+- **Jobs and email**: leases are renewed and attempts fenced; idempotency keys are unique; `enqueue` refuses messages that could never be sent; the mail worker survives database errors; the send timeout covers rendering.
+- **Server, runtime and parsers**: handlers that exit or cancel themselves answer `500`; work per request is bounded for unions, statement caches and unknown JWT keys; WebSocket timers and close codes hold under load and on ASGI.
+- **Admin**: inline changes are audited and respect their limit; parallel sign-in guesses are counted; one active superuser always remains.
+- **Storage, outbound and CLI**: failed multipart uploads are aborted; dead idle Redis connections are dropped; query-only redirects keep the path; worker commands keep the application's exit status.
 
 ## [0.1.0rc2] - 2026-12-17
 

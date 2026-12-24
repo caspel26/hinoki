@@ -270,6 +270,22 @@ async def remember_reader(cache: Cache, reader: str) -> bytes:
 
 It returns the stored value and sets the new `ttl`. After `attempts` tries (default 5, from 1 to 100) it raises `CacheConflict` (409) and leaves the other writer's value. `update` can run more than once, so it should only compute: no writes, no messages. An exception it raises reaches the caller and nothing is stored. No connection or lock is held while it runs. It works on `MemoryCache`, `DatabaseCache` and `RedisCache`.
 
+## Write only if a key is missing or present
+
+`aset_bytes_when(key, value, ttl=..., nx=True)` (blocking: `set_bytes_when`) stores the value only if the key is missing or expired, and `xx=True` only if it is present. It returns whether it stored it. The check and the write are one atomic step, so of many callers racing for a key with `nx=True` exactly one gets `True`, across workers with `DatabaseCache` and `RedisCache`:
+
+```python
+from hinoki.cache import Cache
+
+
+async def first_delivery(cache: Cache, event_id: str) -> bool:
+    return await cache.aset_bytes_when(f"seen:{event_id}", b"1", ttl=3600, nx=True)
+```
+
+`DatabaseCache` uses the number of changed rows to tell whether a conditional
+write succeeded. Hinoki disables `client_found_rows` on MySQL and MariaDB even
+if the URL requests it, so a refused `nx=True` write returns `False`.
+
 ## Publish a message to Redis subscribers
 
 `RedisCache.apublish(channel, message)` (blocking: `publish`) sends `PUBLISH` and returns the number of subscribers that received the message, so `0` means nobody was listening. `message` is `bytes` or `str` and is bounded by `max_value_bytes`. The channel name is sent exactly as written, also through `cache.namespace(...)`, which prefixes keys only:

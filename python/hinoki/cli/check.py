@@ -37,7 +37,9 @@ from hinoki.rules import (
     Project,
     RuleSet,
     Status,
+    actions,
     failing,
+    method,
     project_models,
     qualified,
 )
@@ -120,12 +122,12 @@ def public_actions(app: Hinoki) -> list[dict[str, str]]:
     """The actions declared ``access=Public(reason)``, for the report."""
     return [
         {
-            "method": route.method,
+            "method": method(route),
             "path": route.path,
             "handler": qualified(route),
             "reason": route.public_reason,
         }
-        for route in app.routes
+        for route in actions(app)
         if route.public_reason
     ]
 

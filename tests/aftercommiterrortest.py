@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -139,5 +140,86 @@ async def test_after_commit_on_error_dropped_on_savepoint_rollback(
 
         assert called == []
         assert await database.afetch("SELECT name FROM items") == [{"name": "outer"}]
+    finally:
+        database.close()
+
+
+async def test_after_commit_that_exits_is_logged_and_the_rest_run(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The write is committed: the caller must not be told that it failed."""
+    database = await _sqlite_db(tmp_path)
+    ran: list[str] = []
+
+    def leave(_error: object = None) -> None:
+        raise SystemExit(3)
+
+    try:
+        with caplog.at_level(logging.ERROR, logger="hinoki.db"):
+            async with database.atomic():
+                await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'a')")
+                database.after_commit(leave, on_error=leave)
+                database.after_commit(lambda: ran.append("second"))
+
+        assert ran == ["second"]
+        assert "an after_commit callback failed" in caplog.text
+        assert "an after_commit on_error handler failed" in caplog.text
+    finally:
+        database.close()
+
+
+async def test_after_commit_that_cancels_itself_is_logged_and_the_rest_run(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    database = await _sqlite_db(tmp_path)
+    ran: list[str] = []
+
+    async def await_a_cancelled_child(_error: object = None) -> None:
+        child = asyncio.ensure_future(asyncio.sleep(30))
+        await asyncio.sleep(0)
+        child.cancel()
+        await child
+
+    try:
+        with caplog.at_level(logging.ERROR, logger="hinoki.db"):
+            async with database.atomic():
+                await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'a')")
+                database.after_commit(
+                    await_a_cancelled_child, on_error=await_a_cancelled_child
+                )
+                database.after_commit(lambda: ran.append("second"))
+
+        assert ran == ["second"]
+        assert "an after_commit callback failed" in caplog.text
+        assert "an after_commit on_error handler failed" in caplog.text
+    finally:
+        database.close()
+
+
+async def test_a_cancelled_caller_stops_the_after_commit_callbacks(
+    tmp_path: Path,
+) -> None:
+    database = await _sqlite_db(tmp_path)
+    ran: list[str] = []
+    waiting = asyncio.Event()
+
+    async def wait() -> None:
+        waiting.set()
+        await asyncio.sleep(30)
+
+    async def write() -> None:
+        async with database.atomic():
+            await database.aexecute("INSERT INTO items (id, name) VALUES (1, 'a')")
+            database.after_commit(wait)
+            database.after_commit(lambda: ran.append("second"))
+
+    try:
+        task = asyncio.ensure_future(write())
+        await waiting.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert ran == []
+        assert await database.afetch("SELECT name FROM items") == [{"name": "a"}]
     finally:
         database.close()

@@ -156,6 +156,21 @@ pub(crate) fn open(
     (accepted, socket)
 }
 
+fn check_close_code(code: u16) -> PyResult<()> {
+    if !kiso::ws::sendable_code(code) {
+        return Err(PyValueError::new_err(format!(
+            "close code {code} cannot be sent"
+        )));
+    }
+    Ok(())
+}
+
+#[pyfunction]
+pub(crate) fn websocket_close_reason(code: u16, reason: &str) -> PyResult<&str> {
+    check_close_code(code)?;
+    Ok(kiso::ws::close_reason(reason))
+}
+
 /// One open WebSocket. Every method but `closed` returns an awaitable.
 #[pyclass(name = "WebSocket", module = "hinoki.core", frozen)]
 pub struct WebSocket {
@@ -239,11 +254,7 @@ impl WebSocket {
         code: u16,
         reason: String,
     ) -> PyResult<Bound<'py, PyAny>> {
-        if !kiso::ws::sendable_code(code) {
-            return Err(PyValueError::new_err(format!(
-                "close code {code} cannot be sent"
-            )));
-        }
+        check_close_code(code)?;
         sent(py, self.outbound.clone(), Outbound::Close(code, reason))
     }
 

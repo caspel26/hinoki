@@ -167,9 +167,12 @@ class AdminAccounts:
         """The active user when the password matches, else ``None``. The same work
         is done for an unknown name, so timing does not say who exists."""
         name = username.strip().lower()
-        self.backoff.check(name)
+        with self.backoff.attempt(name):
+            return await self._verify(name, password)
+
+    async def _verify(self, name: str, password: str) -> AdminUser | None:
         user = None
-        if len(password.encode()) <= MAX_PASSWORD_BYTES:
+        if USERNAME.fullmatch(name) and len(password.encode()) <= MAX_PASSWORD_BYTES:
             user = await AdminUser.aget_or_none(username=name)
         stored = user.password_hash if user is not None else self.decoy
         genuine = await self.hasher.averify(password, stored)

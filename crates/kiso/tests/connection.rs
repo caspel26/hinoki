@@ -456,6 +456,33 @@ async fn stop_answers_a_connection_accepted_before_it_but_not_yet_read() {
 }
 
 #[tokio::test]
+async fn a_silent_connection_does_not_hold_stop_for_header_read_timeout() {
+    let config = ServerConfig {
+        header_read_timeout: Duration::from_secs(10),
+        shutdown_timeout: Duration::from_secs(10),
+        ..ServerConfig::default()
+    };
+    let running = start(config).await;
+    let mut silent = connect(&running).await;
+    let mut probe = connect(&running).await;
+    get(&mut probe, "/health").await;
+
+    let started = std::time::Instant::now();
+    running.stop.send(true).unwrap();
+    let closed = timeout(Duration::from_secs(2), running.task)
+        .await
+        .expect("silent connection stalled stop")
+        .unwrap();
+    assert_eq!(closed, Closed { aborted: 0 });
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "elapsed {:?}",
+        started.elapsed()
+    );
+    assert!(is_closed(&mut silent, WAIT).await);
+}
+
+#[tokio::test]
 async fn a_request_that_outlives_the_shutdown_timeout_is_aborted() {
     let config = ServerConfig {
         shutdown_timeout: Duration::from_millis(200),

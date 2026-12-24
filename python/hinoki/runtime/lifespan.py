@@ -8,6 +8,7 @@ import inspect
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
+from typing import Any
 
 from hinoki.db import Database
 from hinoki.errors import STARTUP_HOOK, ShutdownError, StartupError
@@ -29,6 +30,17 @@ class _HookRaised(Exception):
 
     def __init__(self, cause: BaseException) -> None:
         self.cause = cause
+
+
+def lifespan_ended(
+    outbox: asyncio.Queue[dict[str, Any]], task: asyncio.Task[None]
+) -> None:
+    """A done callback for the task that serves the lifespan protocol: it queues
+    ``lifespan.ended`` after whatever the task answered, so a caller waiting for
+    an answer never waits for a task that is gone."""
+    error = None if task.cancelled() else task.exception()
+    message = "the lifespan task ended" + (f": {error!r}" if error else "")
+    outbox.put_nowait({"type": "lifespan.ended", "message": message})
 
 
 def hook_name(hook: Hook) -> str:

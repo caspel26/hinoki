@@ -452,14 +452,19 @@ pub fn masked_frame(opcode: u8, fin: bool, payload: &[u8], mask: [u8; 4]) -> Vec
     out
 }
 
-/// A close frame; a reason is cut at a character boundary to fit the 125 bytes.
-pub fn close_frame(code: u16, reason: &str) -> Vec<u8> {
+/// Fit a UTF-8 reason and the two-byte code in one control frame.
+pub fn close_reason(reason: &str) -> &str {
     let mut end = reason.len().min(MAX_CONTROL - 2);
     while !reason.is_char_boundary(end) {
         end -= 1;
     }
+    &reason[..end]
+}
+
+/// A close frame; a reason is cut at a character boundary to fit the 125 bytes.
+pub fn close_frame(code: u16, reason: &str) -> Vec<u8> {
     let mut payload = code.to_be_bytes().to_vec();
-    payload.extend_from_slice(&reason.as_bytes()[..end]);
+    payload.extend_from_slice(close_reason(reason).as_bytes());
     frame(CLOSE, &payload)
 }
 

@@ -43,6 +43,7 @@ from hinoki.runtime.nativelane import (
     timeout_response,
 )
 from hinoki.runtime.nativeproof import is_context_free, own_code_refusal
+from hinoki.runtime.pipeline import Pipeline
 from hinoki.runtime.responses import NO_PAYLOAD, Response
 from hinoki.runtime.servercore import stock_owner
 from hinoki.sessions import SessionAuth
@@ -954,11 +955,30 @@ async def test_a_handler_that_returns_no_response_fails_the_request(
     assert "returned no response" in caplog.text
 
 
-async def test_a_handler_ending_with_a_base_exception_fails_the_request() -> None:
+@pytest.mark.parametrize("ending", [SystemExit(3), asyncio.CancelledError()])
+async def test_a_handler_ending_with_a_base_exception_is_an_error(
+    ending: BaseException,
+) -> None:
+    lane, pipeline, failed = make_lane()
+    pipeline.failure = Response(500)
+    request, direct = FakeRequest(), FakeRequest()
+    lane._finish(run_of(lane, request), None, ending, None)
+    lane._finish_direct(run_of(lane, direct), None, ending, None)
+    assert request.answers == direct.answers == [500] and failed == []
+
+
+async def test_a_keyboard_interrupt_fails_the_request_and_reaches_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     lane, _pipeline, failed = make_lane()
-    request = FakeRequest()
-    lane._finish(run_of(lane, request), None, SystemExit(3), None)
-    assert failed == [request] and request.answers == []
+    raised: list[object] = []
+    loop = SimpleNamespace(
+        call_soon_threadsafe=lambda _call, error: raised.append(error)
+    )
+    monkeypatch.setattr(lane, "loop", loop)
+    request, stop = FakeRequest(), KeyboardInterrupt()
+    lane._finish(run_of(lane, request), None, stop, None)
+    assert failed == [request] and raised == [stop]
 
 
 async def test_a_deadline_answers_504_and_a_shutdown_cancel_answers_nothing() -> None:
@@ -1037,6 +1057,33 @@ async def test_a_handover_from_another_thread_continues_on_the_loop() -> None:
     await asyncio.gather(*lane.tasks)
     assert request.answers == [204] and not lane.unwinding and failed == []
     coro.close()
+
+
+@pytest.mark.parametrize(
+    ("reason", "answers"), [("deadline", [504]), ("cancelled", [])]
+)
+async def test_a_cancelled_drive_that_cleans_up_on_asyncio_keeps_its_reason(
+    reason: str, answers: list[int]
+) -> None:
+    """The driver threw the ``CancelledError``, so the task that finishes the
+    cleanup was never cancelled itself: it is still no failure of the handler."""
+    lane, pipeline, failed = make_lane()
+    cast("Any", pipeline).native_continue = Pipeline(Hinoki()).native_continue
+    request = FakeRequest()
+
+    async def handler() -> None:
+        try:
+            await asyncio.get_running_loop().create_future()
+        finally:
+            await asyncio.sleep(0)
+
+    coro = handler()
+    coro.send(None)
+    yielded = coro.throw(asyncio.CancelledError())
+    run = run_of(lane, request)
+    lane._foreign(run, coro, contextvars.copy_context(), yielded, None, reason)
+    await asyncio.gather(*lane.tasks, return_exceptions=True)
+    assert request.answers == answers and failed == []
 
 
 async def test_a_handover_whose_continuation_fails_fails_the_request() -> None:

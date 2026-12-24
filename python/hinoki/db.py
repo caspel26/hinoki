@@ -47,6 +47,7 @@ from hinoki.core import (
 from hinoki.errors import APIError
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.routing import NoTransaction
+from hinoki.runtime.endings import isolated_error
 from hinoki.runtime.hookthreads import HookThreads
 
 if TYPE_CHECKING:
@@ -145,6 +146,7 @@ class ActiveTransaction:
         self.owner = current_owner()
         self.savepoints = 0
         self.finished = False
+        self.rollback_only = False
         self.commit_callbacks: list[
             tuple[CommitCallback, CommitErrorHandler | None]
         ] = []
@@ -587,13 +589,17 @@ class AtomicScope:
             raise RuntimeError("atomic scope was not entered")
         if self.savepoint is not None:
             journal.note_tx("release" if exc is None else "rollback_to")
-            await self.leave_savepoint(state, exc is None)
+            await self.leave_savepoint(state, exc)
             return
         state.finished = True
         if exc is not None and not (self.commit_on_error and commits_on_error(exc)):
             journal.note_tx("rollback", type(exc).__name__)
             await self.rollback(state)
             return
+        if state.rollback_only:
+            journal.note_tx("rollback", "savepoint")
+            await self.rollback(state)
+            raise DatabaseError("cannot commit after a failed savepoint rollback")
         try:
             await state.native.commit()  # a failed commit is an error, not success
             journal.note_tx("commit")
@@ -606,29 +612,35 @@ class AtomicScope:
             raise
         await self.run_commit_callbacks(state)
 
-    async def leave_savepoint(self, state: ActiveTransaction, ok: bool) -> None:
-        """Release the savepoint, or roll back to it and then release it: a
-        ``ROLLBACK TO`` keeps the savepoint open. A failed release counts as a
-        rollback, so the block's ``after_commit`` callbacks are dropped."""
-        if ok:
-            try:
-                await state.native.execute(f"RELEASE SAVEPOINT {self.savepoint}", [])
-            except BaseException:
-                del state.commit_callbacks[self.callback_mark :]
-                await self.undo_savepoint(state)
-                raise
+    async def leave_savepoint(
+        self, state: ActiveTransaction, exc: BaseException | None
+    ) -> None:
+        """A failed release also drops the block's after_commit callbacks."""
+        if exc is not None:
+            await self.undo_savepoint(state, exc)
             return
-        del state.commit_callbacks[self.callback_mark :]
-        await state.native.execute(f"ROLLBACK TO SAVEPOINT {self.savepoint}", [])
-        await state.native.execute(f"RELEASE SAVEPOINT {self.savepoint}", [])
+        try:
+            await state.native.execute(f"RELEASE SAVEPOINT {self.savepoint}", [])
+        except BaseException as failure:
+            await self.undo_savepoint(state, failure)
+            raise
 
-    async def undo_savepoint(self, state: ActiveTransaction) -> None:
-        """Best effort after a failed release; the release error propagates."""
+    async def undo_savepoint(
+        self, state: ActiveTransaction, original: BaseException
+    ) -> None:
+        """Keep the original error, including cancellation, if cleanup fails.
+        ROLLBACK TO keeps the savepoint open, so release it afterwards.
+        """
+        del state.commit_callbacks[self.callback_mark :]
         try:
             await state.native.execute(f"ROLLBACK TO SAVEPOINT {self.savepoint}", [])
             await state.native.execute(f"RELEASE SAVEPOINT {self.savepoint}", [])
-        except Exception:
-            log.exception("rolling back savepoint %s failed", self.savepoint)
+        except BaseException as failure:
+            state.rollback_only = True
+            if not isinstance(failure, Exception):
+                raise
+            if not isinstance(original, asyncio.CancelledError):
+                log.exception("rolling back savepoint %s failed", self.savepoint)
 
     @staticmethod
     async def _handle_commit_error(
@@ -641,7 +653,8 @@ class AtomicScope:
             handled = on_error(exc)
             if inspect.isawaitable(handled):
                 await handled
-        except Exception:
+        except BaseException as failure:
+            isolated_error(failure)  # raises a cancellation that was asked for
             log.exception("an after_commit on_error handler failed")
 
     @staticmethod
@@ -651,8 +664,9 @@ class AtomicScope:
                 result = callback()
                 if inspect.isawaitable(result):
                     await result
-            except Exception as exc:
-                await AtomicScope._handle_commit_error(exc, on_error)
+            except BaseException as exc:
+                error = isolated_error(exc)  # raises a requested cancellation
+                await AtomicScope._handle_commit_error(error, on_error)
 
     @staticmethod
     async def rollback(state: ActiveTransaction) -> None:

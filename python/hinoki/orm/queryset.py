@@ -415,6 +415,18 @@ class QuerySet[M: Model]:
             return query.filter_with_links(conditions)
         return query
 
+    def deleted_instead(self) -> QuerySet[M]:
+        """This query over the soft-deleted rows instead of the live ones. Only
+        the top-level live-row condition goes (the implicit one, or the same one
+        stated again); every other condition stays, also one that an ``all()``
+        override adds."""
+        column = cast("str", self.model.__soft_delete__)
+        live: tuple[str, str, list[Any]] = (column, "isnull", [])
+        kept = tuple(item for item in self.filters if item != live)
+        implicit = max(0, self.implicit_filter_count - (len(self.filters) - len(kept)))
+        query = self.derive(filters=kept).filter(**{f"{column}__isnull": False})
+        return query.derive(implicit_filter_count=implicit + 1)
+
     def exclude(self, *q_objects: Q, **conditions: Any) -> QuerySet[M]:
         """The rows ``filter(...)`` would not return, those where a
         condition is ``NULL`` included. Several conditions of one call are
@@ -1706,12 +1718,22 @@ def matches_every_row(item: tuple[str, str, list[Any]]) -> bool:
     _, op, values = item
     if op == NOT_OP:
         return any(matches_no_row(member) for member in values)
+    if op == OR_OP:
+        return any(matches_every_row(member) for member in values)
+    if op == AND_OP:
+        return all(matches_every_row(member) for member in values)
     return op == "not_in" and not values
 
 
 def matches_no_row(item: tuple[str, str, list[Any]]) -> bool:
     """``IN`` over nothing but ``NULL``, an empty list included."""
     _, op, values = item
+    if op == NOT_OP:
+        return all(matches_every_row(member) for member in values)
+    if op == OR_OP:
+        return all(matches_no_row(member) for member in values)
+    if op == AND_OP:
+        return any(matches_no_row(member) for member in values)
     return op == "in" and all(value is None for value in values)
 
 

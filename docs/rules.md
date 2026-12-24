@@ -57,6 +57,8 @@ hinoki check
 
 ## The sixteen rules
 
+Access checks include WebSocket handshakes. A route can protect every accepted subprotocol individually or declare a route policy. The permissions rule checks both levels. For example, `@http.websocket("/news", access=Public("announcements"))` appears in the public action report as `WEBSOCKET /news`. The string limit and exposure rules check the declared `message=` and `reply=` schemas respectively. HTTP return, transaction, pagination, error and header rules apply only to HTTP actions.
+
 | ID | Rule | Phase | Checks |
 | --- | --- | --- | --- |
 | `HNK-ACC-001` | `rules.Actions.require_access(match="*", except_=())` | startup | every matching action names an `Access` policy or is declared `access=Public("reason")` (public by default is the common hole); `hinoki check` lists the public actions with their reasons |

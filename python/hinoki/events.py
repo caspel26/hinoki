@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 from hinoki import context
 from hinoki.errors import EventError, EventRegistrationError, EventTimeout
+from hinoki.runtime.endings import isolated_error
 from hinoki.settings import EventsSettings
 
 if TYPE_CHECKING:
@@ -447,7 +448,8 @@ class EventBus:
         try:
             async with asyncio.timeout(self.handler_timeout):
                 await self.emit(event)
-        except Exception:
+        except BaseException as exc:
+            isolated_error(exc)  # raises a cancellation that was asked for
             log.exception("delivering %s failed", type(event).__qualname__)
 
     async def emit(self, event: object) -> None:
@@ -506,7 +508,8 @@ class EventBus:
     async def run_isolated(self, item: Registration, event: object) -> None:
         try:
             await self.run(item, event)
-        except Exception:
+        except BaseException as exc:
+            isolated_error(exc)  # raises a cancellation that was asked for
             log.exception("after_commit handler %s failed", item.name)
 
     async def run(self, item: Registration, event: object) -> None:

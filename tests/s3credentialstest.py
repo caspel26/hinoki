@@ -11,6 +11,7 @@ from typing import Self
 
 import pytest
 
+from hinoki.core import ClientTimeoutError
 from hinoki.fields import Secret
 from hinoki.http.clients import HTTPClient
 from hinoki.s3 import (
@@ -358,3 +359,141 @@ async def test_default_credential_chain_and_storage_without_static_keys() -> Non
         await storage.aread("a/b")
     get = storage.presign_get("a/b", expires=60)
     assert "X-Amz-Signature=" in get.url
+
+
+def _make_imds_and_timeout_client(log: list[str]) -> HTTPClient:
+    async def app(
+        scope: Mapping[str, object],
+        receive: Callable[[], Awaitable[Mapping[str, object]]],
+        send: Callable[[Mapping[str, object]], Awaitable[None]],
+    ) -> None:
+        while (await receive()).get("more_body"):
+            pass
+        method = str(scope["method"])
+        path = str(scope["path"])
+        if method == "POST":
+            log.append("STS")
+            raise ClientTimeoutError("sts timeout")
+        if path.startswith("/v2/credentials"):
+            log.append("ECS")
+            raise ClientTimeoutError("ecs timeout")
+        log.append("IMDS")
+        if method == "PUT":
+            body = b"imds-tok"
+        elif path.endswith("/"):
+            body = b"node-role"
+        else:
+            body = json.dumps(
+                {
+                    "AccessKeyId": "AKIANODEROLE00000000",
+                    "SecretAccessKey": "node-secret",
+                    "Token": "node-tok",
+                    "Expiration": "2099-01-01T00:00:00Z",
+                }
+            ).encode()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": body})
+
+    return HTTPClient.fake(app=app)
+
+
+async def test_default_credential_chain_propagates_configured_provider_failure(
+    tmp_path: Path,
+) -> None:
+    token_file = tmp_path / "web-token"
+    token_file.write_text("jwt-token")
+    missing = str(tmp_path / "missing")
+
+    # WebIdentity STS timeout must propagate and never fall back to IMDSv2.
+    log: list[str] = []
+    client = _make_imds_and_timeout_client(log)
+    web_chain = DefaultCredentialChain(
+        env={
+            "AWS_WEB_IDENTITY_TOKEN_FILE": str(token_file),
+            "AWS_ROLE_ARN": "arn:aws:iam::123456789012:role/pod",
+            "AWS_SHARED_CREDENTIALS_FILE": missing,
+            "AWS_CONFIG_FILE": missing,
+        },
+        use_imds=True,
+        clock=FixedClock,
+    )
+    with pytest.raises(StorageUnavailable):
+        await web_chain.aresolve(client)
+    assert log == ["STS"]
+    assert web_chain._active is None
+
+    # Container credentials failure must propagate and never fall back to IMDSv2.
+    log.clear()
+    ecs_chain = DefaultCredentialChain(
+        env={
+            "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/v2/credentials/abc",
+            "AWS_SHARED_CREDENTIALS_FILE": missing,
+            "AWS_CONFIG_FILE": missing,
+        },
+        use_imds=True,
+        clock=FixedClock,
+    )
+    with pytest.raises(StorageUnavailable):
+        await ecs_chain.aresolve(client)
+    assert log == ["ECS"]
+
+    # Explicit profile missing must propagate and never fall back to IMDSv2.
+    log.clear()
+    profile_chain = DefaultCredentialChain(
+        profile="missing-profile",
+        env={
+            "AWS_SHARED_CREDENTIALS_FILE": missing,
+            "AWS_CONFIG_FILE": missing,
+        },
+        use_imds=True,
+        clock=FixedClock,
+    )
+    with pytest.raises(StorageAccessDenied):
+        await profile_chain.aresolve(client)
+    assert log == []
+
+    # Unconfigured env + region-only default config still falls through to IMDSv2.
+    log.clear()
+    region_cfg = tmp_path / "region-config"
+    region_cfg.write_text("[default]\nregion = eu-west-1\n")
+    imds_chain = DefaultCredentialChain(
+        env={
+            "AWS_SHARED_CREDENTIALS_FILE": missing,
+            "AWS_CONFIG_FILE": str(region_cfg),
+        },
+        use_imds=True,
+        clock=FixedClock,
+    )
+    creds = await imds_chain.aresolve(client)
+    assert creds.access_key_id.reveal() == "AKIANODEROLE00000000"
+    assert "IMDS" in log
+
+
+async def test_profile_provider_rejects_self_and_cyclic_source_profile(
+    tmp_path: Path,
+) -> None:
+    cfg = tmp_path / "config"
+    cfg.write_text(
+        "[default]\n"
+        "role_arn = arn:aws:iam::123456789012:role/self-default\n"
+        "[profile selfref]\n"
+        "role_arn = arn:aws:iam::123456789012:role/a\n"
+        "source_profile = selfref\n"
+        "[profile cyc-a]\n"
+        "role_arn = arn:aws:iam::123456789012:role/a\n"
+        "source_profile = cyc-b\n"
+        "[profile cyc-b]\n"
+        "role_arn = arn:aws:iam::123456789012:role/b\n"
+        "source_profile = cyc-a\n"
+    )
+    client = _make_asgi(lambda *_: (200, {}, b""))
+    for name in ("default", "selfref", "cyc-a"):
+        provider = ProfileCredentialProvider(
+            profile=name,
+            credentials_file=tmp_path / "none",
+            config_file=cfg,
+            env={},
+            clock=FixedClock,
+        )
+        with pytest.raises(StorageAccessDenied):
+            await provider.aresolve(client)

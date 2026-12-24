@@ -37,7 +37,14 @@ from hinoki.http.response import Response
 from hinoki.openapi import operation_key
 from hinoki.routing import ASSET_ATTR, STATIC_ATTR, Route
 from hinoki.rules import qualified
+from hinoki.runtime.asgi import ASGIBody
+from hinoki.runtime.streaming import discard
 from hinoki.schema.base import schema_fields
+
+__all__ = [
+    "ExposureError",
+    "expose_as_mcp",
+]
 
 SAFE = frozenset({"GET", "HEAD", "QUERY"})
 FORWARDED = (
@@ -114,15 +121,20 @@ def text_of(value: Any, name: str) -> str:
 
 def place(
     path: str, name: str, where: str, value: Any
-) -> tuple[str, list[tuple[str, str]]]:
+) -> tuple[str, list[tuple[str, str]], tuple[str, str] | None]:
     """The path with a path argument substituted, or query pairs for a query one."""
     items = value if isinstance(value, list) else [value]
     texts = [text_of(item, name) for item in items]
     if where != "path":
-        return path, [(name, text) for text in texts]
+        return path, [(name, text) for text in texts], None
     if len(texts) != 1:
         raise ValueError(f"{name!r} takes one value")
-    return path.replace("{" + name + "}", quote(texts[0], safe="")), []
+    if not texts[0]:
+        raise ValueError(f"{name!r} must not be empty")
+    encoded = quote(texts[0], safe="")
+    if "{*" + name + "}" in path:
+        return path.replace("{*" + name + "}", encoded), [], (name, texts[0])
+    return path.replace("{" + name + "}", encoded), [], (name, texts[0])
 
 
 class Tool:
@@ -173,8 +185,11 @@ class Tool:
             },
         }
 
-    def request_parts(self, arguments: dict[str, Any]) -> tuple[str, str, bytes]:
-        """``(path, query, body)`` for the arguments; ``ValueError`` if invalid."""
+    def request_parts(
+        self, arguments: dict[str, Any]
+    ) -> tuple[str, str, bytes, dict[str, str]]:
+        """``(path, query, body, path_params)`` for the arguments; ``ValueError``
+        if invalid."""
         allowed = set(self.parameters)
         if self.body_schema is not None:
             allowed.add("body")
@@ -183,17 +198,22 @@ class Tool:
             raise ValueError(f"unknown arguments {unknown}")
         path = self.route.path
         query: list[tuple[str, str]] = []
+        path_params: dict[str, str] = {}
         for name, parameter in self.parameters.items():
             if name in arguments:
-                path, found = place(path, name, parameter["in"], arguments[name])
+                path, found, placed = place(
+                    path, name, parameter["in"], arguments[name]
+                )
                 query += found
+                if placed is not None:
+                    path_params[placed[0]] = placed[1]
             elif parameter.get("required"):
                 raise ValueError(f"missing argument {name!r}")
         if "body" in arguments:
-            return path, urlencode(query), encode_json(arguments["body"])
+            return path, urlencode(query), encode_json(arguments["body"]), path_params
         if self.body_required:
             raise ValueError("missing argument 'body'")
-        return path, urlencode(query), b""
+        return path, urlencode(query), b"", path_params
 
 
 def select(
@@ -244,10 +264,15 @@ def checked_selection(
 
 
 async def dispatch(
-    app: Hinoki, tool: Tool, parts: tuple[str, str, bytes], request: Request
+    app: Hinoki,
+    tool: Tool,
+    parts: tuple[str, str, bytes, dict[str, str]],
+    request: Request,
 ) -> dict[str, Any]:
-    """Run the action in-process with the caller's credentials."""
-    path, query, body = parts
+    """Run the exposed action in-process with the caller's credentials.
+    Dispatches directly to ``tool.route`` so path arguments cannot reach an
+    unexposed sibling or another path."""
+    path, query, body, path_params = parts
     headers = [
         (name.encode(), request.headers[name].encode("latin-1"))
         for name in FORWARDED
@@ -266,21 +291,26 @@ async def dispatch(
         "scheme": request.scheme,
         "client": request.client,  # per-client limits and audit see the real peer
     }
-    sent: list[dict[str, Any]] = []
-
-    async def send(message: dict[str, Any]) -> None:
-        sent.append(message)
-
-    await app.asgi()(scope, FeedBody(body), send)
-    start = next(m for m in sent if m["type"] == "http.response.start")
-    chunks = [m.get("body", b"") for m in sent if m["type"] == "http.response.body"]
-    raw = b"".join(chunks)
+    pipeline = app.asgi().pipeline
+    action = next(
+        (i for i, b in enumerate(pipeline.bindings) if b.route is tool.route),
+        None,
+    )
+    if action is None:
+        raise LookupError(f"exposed route {tool.route.name!r} is not bound")
+    response = await pipeline.handle(
+        scope, ASGIBody(FeedBody(body)), route=(action, path_params)
+    )
+    if response.stream is not None:
+        await discard(response.stream, pipeline.executor)
+        raise LookupError(f"{tool.name!r} answered with a stream, not one result")
+    raw = b"" if tool.route.method == "HEAD" else response.body
     result: dict[str, Any] = {
         "content": [
             {"type": "text", "text": raw[:MAX_OUTPUT].decode("utf-8", "replace")}
         ],
-        "isError": start["status"] >= HTTP_ERROR,
-        "_meta": {"status": start["status"], "truncated": len(raw) > MAX_OUTPUT},
+        "isError": response.status >= HTTP_ERROR,
+        "_meta": {"status": response.status, "truncated": len(raw) > MAX_OUTPUT},
     }
     if raw and len(raw) <= MAX_OUTPUT:
         try:

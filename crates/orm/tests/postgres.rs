@@ -434,3 +434,92 @@ async fn pipelined_trio_returns_each_result_in_order_and_survives_a_schema_chang
     assert_eq!((a.len(), b.len()), (1, 1));
     session.release();
 }
+
+#[tokio::test]
+async fn prepared_plans_are_bounded_and_hot_plans_survive_churn() {
+    let Some(db) = database("rt_plan_limit", 1).await else {
+        return;
+    };
+    let hot = "SELECT 42 AS hot";
+    db.fetch(hot, &[]).await.unwrap();
+    let name = "SELECT name FROM pg_prepared_statements WHERE statement = 'SELECT 42 AS hot'";
+    let first = db.fetch(name, &[]).await.unwrap();
+    for n in 0..300 {
+        db.fetch_set(&format!("SELECT {n} AS cold"), &[])
+            .await
+            .unwrap();
+        db.fetch(hot, &[]).await.unwrap();
+    }
+    assert_eq!(first, db.fetch(name, &[]).await.unwrap());
+    let count = db
+        .execute_scalar("SELECT count(*) FROM pg_prepared_statements", &[])
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(count <= 128, "{count} prepared statements");
+}
+
+#[tokio::test]
+async fn a_stale_plan_fails_only_the_current_transaction() {
+    let Some(db) = database("rt_stale", 1).await else {
+        return;
+    };
+    let sql = "SELECT slug FROM rt_stale";
+    db.fetch(sql, &[]).await.unwrap();
+    db.execute(
+        "ALTER TABLE rt_stale ALTER COLUMN slug TYPE varchar(50)",
+        &[],
+    )
+    .await
+    .unwrap();
+    let tx = db.begin().await.unwrap();
+    assert_eq!(
+        tx.fetch_set(sql, &[])
+            .await
+            .unwrap_err()
+            .sqlstate
+            .as_deref(),
+        Some("0A000")
+    );
+    tx.rollback().await.unwrap();
+    let tx = db.begin().await.unwrap();
+    tx.fetch(sql, &[]).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn deallocated_statements_are_evicted_on_execute_and_fetch() {
+    let Some(db) = database("rt_deallocated", 1).await else {
+        return;
+    };
+    let update = "UPDATE rt_deallocated SET n=0";
+    let select = "SELECT n FROM rt_deallocated";
+    db.execute(update, &[]).await.unwrap();
+    db.fetch(select, &[]).await.unwrap();
+    db.execute("DEALLOCATE ALL", &[]).await.unwrap();
+    let tx = db.begin().await.unwrap();
+    let error = tx.execute(update, &[]).await.unwrap_err();
+    assert_eq!(error.sqlstate.as_deref(), Some("26000"));
+    tx.rollback().await.unwrap();
+    let tx = db.begin().await.unwrap();
+    let error = tx.fetch(select, &[]).await.unwrap_err();
+    assert_eq!(error.sqlstate.as_deref(), Some("26000"));
+    tx.rollback().await.unwrap();
+    let tx = db.begin().await.unwrap();
+    tx.execute(update, &[]).await.unwrap();
+    tx.fetch(select, &[]).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn pool_wait_bounds_a_silent_postgres_handshake() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "postgres://postgres@{}/test?sslmode=disable",
+        listener.local_addr().unwrap()
+    );
+    let db = Database::connect(&url, 1, Duration::from_millis(100)).unwrap();
+    // TCP completes in the listen backlog, but no server handshake follows.
+    let result = timeout(Duration::from_secs(2), db.check()).await.unwrap();
+    assert_eq!(result.unwrap_err().kind, ErrorKind::Pool);
+}

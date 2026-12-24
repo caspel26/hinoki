@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 
 from hinoki import core
 from hinoki.http.stream import EventStream, Sourced, Streamed
+from hinoki.runtime.endings import handler_error
 from hinoki.runtime.executor import ExecutorSaturated, SyncExecutor
 from hinoki.runtime.responses import StreamHandle
 
@@ -68,17 +69,31 @@ class SourceReader:
                 piece = await anext(self.iterator)
             except StopAsyncIteration:
                 return None
+            except Exception:
+                raise
+            except BaseException as exc:
+                raise handler_error(exc) from exc
         return None if piece is END else self.answer.encode(piece)
 
     async def _advance(self) -> Any:
         """One ``next()`` on the executor. A cancellation does not stop the
         thread, so the call stays in ``pending`` for ``close`` to wait for."""
-        pending = asyncio.ensure_future(self.executor.run(next, self.iterator, END))
+        pending = asyncio.ensure_future(self._step())
         self.pending = pending
         pending.add_done_callback(lambda f: f.cancelled() or f.exception())
         piece = await asyncio.shield(pending)
         self.pending = None
         return piece
+
+    async def _step(self) -> Any:
+        # Converted here, inside the task: asyncio lets a ``SystemExit`` that
+        # leaves any task end the event loop.
+        try:
+            return await self.executor.run(next, self.iterator, END)
+        except Exception:
+            raise
+        except BaseException as exc:
+            raise handler_error(exc) from exc
 
     async def close(self) -> None:
         """Close the iterator (or the source, if it was never advanced). A
@@ -87,6 +102,14 @@ class SourceReader:
         if self.pending is not None:
             await asyncio.gather(self.pending, return_exceptions=True)
             self.pending = None
+        try:
+            await self._close_source()
+        except Exception:
+            raise
+        except BaseException as exc:
+            raise handler_error(exc) from exc
+
+    async def _close_source(self) -> None:
         target = self.iterator if self.iterator is not None else self.answer.source
         closer = getattr(target, "aclose", None)
         if closer is not None:

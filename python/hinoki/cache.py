@@ -38,7 +38,6 @@ from hinoki.blocking import run_sync
 from hinoki.db import (
     Database,
     DatabaseModule,
-    UniqueViolation,
     numbered_placeholders,
 )
 from hinoki.errors import APIError, ValidationError
@@ -134,6 +133,17 @@ SQLITE_UPSERT = (
     "ON CONFLICT(cache_key) DO UPDATE SET value_hex = excluded.value_hex, "
     "expires_at = excluded.expires_at"
 )
+
+# Take a key that is absent or expired. One statement, so callers racing for the
+# key wait for each other instead of deadlocking; a live key changes no row.
+# MySQL assigns left to right: ``expires_at`` last, both conditions read the old one.
+MYSQL_INSERT_ABSENT = (
+    "INSERT INTO hinoki_cache (cache_key, value_hex, expires_at) VALUES (?, ?, ?) "
+    "ON DUPLICATE KEY UPDATE "
+    "value_hex = IF(expires_at <= ?, VALUES(value_hex), value_hex), "
+    "expires_at = IF(expires_at <= ?, VALUES(expires_at), expires_at)"
+)
+SQLITE_INSERT_ABSENT = f"{SQLITE_UPSERT} WHERE hinoki_cache.expires_at <= ?"
 
 
 def _normalize_command_kind(kind: str) -> str:
@@ -1638,12 +1648,21 @@ class DatabaseCache(Cache):
             await self.aset_bytes(key, value, ttl=ttl, max_value_bytes=limit)
             return True
         full_key = self._name(key)
-        async with self.database.atomic():
-            exists = await self._live_row(full_key) is not None
-            if (nx and exists) or (xx and not exists):
-                return False
-            await self.aset_bytes(key, value, ttl=ttl, max_value_bytes=limit)
-            return True
+        now = utc_now()
+        expiry = (now + timedelta(seconds=_ttl_seconds(ttl))).isoformat()
+        if nx:
+            return await self._insert_absent(full_key, bytes(value).hex(), now, expiry)
+        updated = await _cache_db(
+            self._execute(
+                "UPDATE hinoki_cache SET value_hex = ?, expires_at = ? "
+                "WHERE cache_key = ? AND expires_at > ?",
+                bytes(value).hex(),
+                expiry,
+                full_key,
+                now.isoformat(),
+            )
+        )
+        return bool(updated)
 
     async def aupdate_hash(
         self,
@@ -1696,7 +1715,7 @@ class DatabaseCache(Cache):
         now = utc_now()
         expiry = (now + timedelta(seconds=_ttl_seconds(ttl))).isoformat()
         if old is None:
-            return await self._insert_absent(full_key, new.hex(), expiry)
+            return await self._insert_absent(full_key, new.hex(), now, expiry)
         return bool(
             await _cache_db(
                 self._execute(
@@ -1711,26 +1730,20 @@ class DatabaseCache(Cache):
             )
         )
 
-    async def _insert_absent(self, full_key: str, value: str, expiry: str) -> bool:
-        """Insert a row; ``False`` when another writer created the key first."""
-        await self._live_row(full_key)  # removes an expired row
-        try:
-            # A savepoint inside a caller's transaction: the refused insert
-            # must not abort the rest of it.
-            async with self.database.atomic():
-                await self._execute(
-                    "INSERT INTO hinoki_cache (cache_key, value_hex, expires_at) "
-                    "VALUES (?, ?, ?)",
-                    full_key,
-                    value,
-                    expiry,
-                )
-        except UniqueViolation:
-            return False
-        except Exception as exc:
-            log.warning("cache database operation failed: %s", type(exc).__name__)
-            raise CacheUnavailable(cause="backend") from None
-        return True
+    async def _insert_absent(
+        self, full_key: str, value: str, now: datetime, expiry: str
+    ) -> bool:
+        """Store a value unless the key holds one that has not expired."""
+        moment = now.isoformat()
+        if self.database.dialect in {"mysql", "mariadb"}:
+            stored = self._execute(
+                MYSQL_INSERT_ABSENT, full_key, value, expiry, moment, moment
+            )
+        else:
+            stored = self._execute(
+                SQLITE_INSERT_ABSENT, full_key, value, expiry, moment
+            )
+        return bool(await _cache_db(stored))
 
     def _scan_prefix(self, prefix: str) -> str:
         if prefix:
@@ -2229,6 +2242,10 @@ def _checked_scan_limit(limit: int) -> int:
 
 
 def _encode_hash_field(value: object) -> str:
+    if isinstance(value, Secret):
+        raise ValueError(
+            "HashRecord cannot store Secret values because they serialize masked"
+        )
     if isinstance(value, bool):
         encoded = "1" if value else "0"
     elif isinstance(value, (datetime, date, dt_time)):
@@ -2276,6 +2293,14 @@ class HashRecord(Schema, config=SchemaConfig(coerce=Coerce.LAX)):
 
     @classmethod
     def _store(cls, cache: Cache | None) -> Cache:
+        # Checked here, not at class creation: the fields of a recursive or
+        # generic record are only resolved on first use.
+        secret = _secret_field(cls)
+        if secret is not None:
+            raise ValueError(
+                f"{secret} is a Secret field; HashRecord cannot store secrets "
+                "because they serialize masked"
+            )
         ns = getattr(cls, "namespace", "")
         if not isinstance(ns, str) or not ns:
             raise ValueError(f"{cls.__name__} must define a non-empty namespace")

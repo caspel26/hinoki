@@ -4,6 +4,7 @@ from hinoki import db
 from hinoki.orm import Model, field
 
 
+@db.unique("job_name", "idempotency_key")
 @db.indexed("queue", "status", "available_at")
 class JobRow(Model, table="hinoki_jobs"):
     """One persistent job record in the transactional outbox."""
@@ -13,7 +14,7 @@ class JobRow(Model, table="hinoki_jobs"):
     job_name: str = field(max_length=128)
     status: str = field(max_length=16)
     priority: int = 0
-    payload_json: str = "{}"
+    payload_json: str = field(default="{}", long_text=True)
     idempotency_key: str | None = field(default=None, max_length=128)
     traceparent: str | None = field(default=None, max_length=128)
     attempt: int = 0

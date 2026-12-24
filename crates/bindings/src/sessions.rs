@@ -160,6 +160,17 @@ impl NativeMemorySessionStore {
         Ok(())
     }
 
+    /// Extend a live session without writing its data; `false` when it is gone.
+    fn touch(&self, token_hash: &str, idle_expires_us: i64, last_seen_us: i64) -> PyResult<bool> {
+        let mut guard = self.lock()?;
+        let Some(record) = guard.records.get_mut(token_hash) else {
+            return Ok(false);
+        };
+        record.idle_expires_us = idle_expires_us;
+        record.last_seen_us = last_seen_us;
+        Ok(true)
+    }
+
     fn delete(&self, token_hash: &str) -> PyResult<()> {
         let mut guard = self.lock()?;
         guard.revoke(token_hash, self.max_sessions);

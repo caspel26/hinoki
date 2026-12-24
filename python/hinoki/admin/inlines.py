@@ -19,6 +19,7 @@ from hinoki.admin.formpages import (
     option_lists,
 )
 from hinoki.admin.forms import FormField, Typed, collect, render_field
+from hinoki.admin.history import changed_field_names, record_model_audit
 from hinoki.admin.linkfields import lock_unviewable, save_row
 from hinoki.admin.modeladmin import Inline, ModelAdmin, OutOfScope, inline_key
 from hinoki.admin.parts import Refusal
@@ -27,8 +28,6 @@ from hinoki.admin.templates import Raw, escape
 from hinoki.db import stored_rows
 from hinoki.orm import QuerySet, current_database
 
-INLINE_ROWS = 50
-"""Most child rows one inline shows and saves."""
 BLANK_ROWS = 3
 """Empty rows offered for new children."""
 
@@ -55,28 +54,22 @@ class InlineForm:
     inline: Inline
     child: ModelAdmin[Any]
     column: str
+    slug: str
     prefix: str
     rows: list[RowForm] = dataclasses.field(default_factory=list)
     more: bool = False
-
-
-def child_admin(site: Site, inline: Inline) -> ModelAdmin[Any] | None:
-    found = next(
-        (e for e in site.admin.models.values() if e.model is inline.model), None
-    )
-    if found is None or not found.can(site.principal, "view"):
-        return None
-    return found
+    # Related rows offered in the selects, loaded once for all the rows.
+    choices: dict[type[Any], list[Any]] = dataclasses.field(default_factory=dict)
 
 
 def inline_form(
     site: Site, entry: ModelAdmin[Any], position: int, inline: Inline
 ) -> InlineForm | None:
-    child = child_admin(site, inline)
-    if child is None:
-        return None
-    column = inline_key(entry.model, inline)
-    return InlineForm(inline, child, column, f"inline{position}-")
+    for slug, child in site.admin.models.items():
+        if child.model is inline.model and child.can(site.principal, "view"):
+            column = inline_key(entry.model, inline)
+            return InlineForm(inline, child, column, slug, f"inline{position}-")
+    return None
 
 
 def row_fields(
@@ -180,7 +173,7 @@ def posted_indexes(inline: Inline, prefix: str, post: Mapping[str, str]) -> list
     names = (*inline.fields, inline.model.__primary_key__, "key", "delete")
     return [
         i
-        for i in range(INLINE_ROWS)
+        for i in range(inline.limit)
         if any(f"{prefix}{i}-{name}" in post for name in names)
     ]
 
@@ -360,11 +353,16 @@ async def save_rows(
     """Deletions first, so a unique value they held is free again."""
     for row in [r for r in form.rows if r.delete]:
         await form.child.remove(row.row, site.principal)
+        await record_model_audit(site, form.child, form.slug, "delete", row.row)
     for row in [r for r in form.rows if not r.delete]:
         if row.row is None:
             await add_child(site, form, row, parent_key, created=created)
         elif row.changes:
-            await form.child.save(row.changes, site.principal, row.row)
+            fields = changed_field_names(form.child, row.changes)
+            saved = await form.child.save(row.changes, site.principal, row.row)
+            await record_model_audit(
+                site, form.child, form.slug, "change", saved, fields
+            )
 
 
 async def add_child(
@@ -375,10 +373,12 @@ async def add_child(
         row.errors = await form.child.check(values, site.principal, None)
         if row.errors:
             raise Refusal("Please correct the highlighted fields.")
+    fields = changed_field_names(form.child, values)
     saved = await form.child.save(values, site.principal, None)
     # ``assign`` or an overridden ``save`` must not move it to another parent.
     if getattr(saved, form.column) != parent_key:
         raise OutOfScope
+    await record_model_audit(site, form.child, form.slug, "add", saved, fields)
 
 
 async def save_with_inlines(
@@ -401,7 +401,7 @@ async def render_row(site: Site, form: InlineForm, row: RowForm, number: int) ->
         dataclasses.replace(f, required=f.required and row.row is not None)
         for f in row.fields
     ]
-    fields, options = await option_lists(site, fields)
+    fields, options = await option_lists(site, fields, loaded=form.choices)
     inputs = "".join(
         render_field(
             site.admin.templates,

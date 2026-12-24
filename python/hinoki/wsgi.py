@@ -18,12 +18,22 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import functools
+import logging
 import threading
 from collections.abc import Callable, Iterable
 from http import HTTPStatus
 from typing import Any
 
 from hinoki.routing import STATIC_ATTR
+from hinoki.runtime.lifespan import lifespan_ended
+
+__all__ = [
+    "WSGIAdapter",
+    "WSGIStartupError",
+]
+
+log = logging.getLogger("hinoki.runtime")
 
 
 class WSGIStartupError(RuntimeError):
@@ -48,7 +58,7 @@ class WSGIAdapter:
     def start(self) -> None:
         """Start the loop and the application's startup; safe to call twice."""
         with self._lock:
-            self._refuse_forwarded_host()
+            self._refuse_x_forwarded()
             self._refuse_streams()
             if self._loop is not None:
                 if self._failure is not None:
@@ -56,7 +66,7 @@ class WSGIAdapter:
                 return
             loop = asyncio.new_event_loop()
             thread = threading.Thread(
-                target=loop.run_forever, name="hinoki-wsgi-loop", daemon=True
+                target=run_loop, args=(loop,), name="hinoki-wsgi-loop", daemon=True
             )
             thread.start()
             self._loop, self._thread = loop, thread
@@ -67,17 +77,25 @@ class WSGIAdapter:
                 raise
             atexit.register(self.close)
 
-    def _refuse_forwarded_host(self) -> None:
-        """A WSGI environ files ``X_Forwarded_Host`` and ``X-Forwarded-Host``
-        under one key, so a client header could replace the proxy's value."""
+    def _refuse_x_forwarded(self) -> None:
+        """A WSGI environ files ``X_Forwarded_*`` and ``X-Forwarded-*`` under
+        one key, so a client header could replace the proxy's value."""
         server = getattr(getattr(self.app, "settings", None), "server", None)
-        if getattr(server, "trust_forwarded_host", False) and (
-            getattr(server, "forwarded_headers", "x-forwarded") == "x-forwarded"
-        ):
+        if getattr(server, "forwarded_headers", "x-forwarded") != "x-forwarded":
+            return
+        if getattr(server, "trust_forwarded_host", False):
             raise WSGIStartupError(
                 "server.trust_forwarded_host is not supported by WSGIAdapter: WSGI "
                 "cannot tell X_Forwarded_Host from X-Forwarded-Host; unset it, set "
                 'server.forwarded_headers = "forwarded", or serve with ASGI or Kiso'
+            )
+        if getattr(server, "trusted_proxies", ()):
+            raise WSGIStartupError(
+                "server.trusted_proxies with server.forwarded_headers = "
+                '"x-forwarded" is not supported by WSGIAdapter: WSGI cannot tell '
+                "X_Forwarded_For/Proto from X-Forwarded-For/Proto; unset "
+                'trusted_proxies, set server.forwarded_headers = "forwarded", or '
+                "serve with ASGI or Kiso"
             )
 
     def _refuse_streams(self) -> None:
@@ -106,6 +124,7 @@ class WSGIAdapter:
 
         scope = {"type": "lifespan", "asgi": {"version": "3.0"}}
         self._lifespan = asyncio.create_task(self.app(scope, inbox.get, send))
+        self._lifespan.add_done_callback(functools.partial(lifespan_ended, events))
         await inbox.put({"type": "lifespan.startup"})
         reply = await events.get()
         if reply["type"] != "lifespan.startup.complete":
@@ -185,6 +204,20 @@ class WSGIAdapter:
 
         await self.app(scope, receive, send)
         return status, headers, b"".join(chunks)
+
+
+def run_loop(loop: asyncio.AbstractEventLoop) -> None:
+    """Run ``loop`` until it is stopped. asyncio lets a ``SystemExit`` or a
+    ``KeyboardInterrupt`` that leaves a task end ``run_forever``; every later
+    request would then wait for a loop nobody runs. The loop goes on instead,
+    and whoever waits for that task still gets the exception."""
+    while True:
+        try:
+            loop.run_forever()
+        except (SystemExit, KeyboardInterrupt) as error:
+            log.error("a task on the WSGI loop raised %r", error, exc_info=error)
+        else:
+            return
 
 
 def static_name(route: Any) -> str:

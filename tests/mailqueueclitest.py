@@ -153,3 +153,15 @@ async def _statuses(database_file: Path) -> list[str]:
         return [str(row["status"]) for row in rows]
     finally:
         database.close()
+
+
+@pytest.mark.parametrize(
+    "command", [["mail", "queue", "stats"], ["mail", "worker"], ["worker"]]
+)
+def test_worker_preserves_application_exit(
+    command: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path))
+    (tmp_path / "exiting_app.py").write_text('raise SystemExit("settings are wrong")')
+    with pytest.raises(SystemExit, match="settings are wrong"):
+        main([*command, "exiting_app:app"])

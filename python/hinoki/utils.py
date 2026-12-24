@@ -9,6 +9,11 @@ from uuid import UUID
 
 from hinoki import core
 
+__all__ = [
+    "Clock",
+    "utc_now",
+]
+
 
 class Clock(Protocol):
     """A callable clock; inject one when time-dependent behavior needs control."""

@@ -265,3 +265,80 @@ async fn timestamp_text_without_an_offset_reads_as_utc_and_garbage_names_the_col
     assert!(!err.contains("9999") && !err.contains("date"), "{err}");
     let _ = std::fs::remove_file(path);
 }
+
+#[tokio::test]
+async fn abandoning_a_waiting_writer_does_not_block_the_runtime() {
+    let (db, path) = database_with_wait(Duration::from_secs(2));
+    let held = db.begin().await.unwrap();
+    let start = std::time::Instant::now();
+    assert!(timeout(Duration::from_millis(50), db.begin())
+        .await
+        .is_err());
+    let elapsed = start.elapsed();
+    held.rollback().await.unwrap();
+    db.close().unwrap();
+    let _ = std::fs::remove_file(path);
+    assert!(elapsed < Duration::from_secs(1), "blocked for {elapsed:?}");
+}
+
+#[tokio::test]
+async fn a_discarded_writer_keeps_its_slot_until_the_worker_finishes() {
+    let (db, path) = database_with_wait(Duration::from_millis(100));
+    let held = db.begin().await.unwrap();
+    assert!(timeout(Duration::from_millis(30), db.begin())
+        .await
+        .is_err());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let available = db.status().1;
+    held.rollback().await.unwrap();
+    db.close().unwrap();
+    let _ = std::fs::remove_file(path);
+    assert_eq!(available, 0);
+}
+
+#[tokio::test]
+async fn automatic_rollback_never_turns_later_writes_into_autocommits() {
+    let (db, path) = database();
+    db.execute(
+        "CREATE TABLE notes (id INTEGER UNIQUE ON CONFLICT ROLLBACK)",
+        &[],
+    )
+    .await
+    .unwrap();
+    let tx = db.begin().await.unwrap();
+    let insert = "INSERT INTO notes VALUES (1)";
+    tx.execute(insert, &[]).await.unwrap();
+    assert!(tx.execute(insert, &[]).await.is_err());
+    let write = tx.execute(insert, &[]).await;
+    let returning = "INSERT INTO notes VALUES (2) RETURNING id";
+    let fetch = tx.fetch(returning, &[]).await;
+    let set = tx.fetch_set(returning, &[]).await;
+    assert_eq!(
+        tx.commit().await.unwrap_err().sqlstate.as_deref(),
+        Some("25P02")
+    );
+    assert!(db
+        .fetch("SELECT id FROM notes", &[])
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(write.is_err() && fetch.is_err() && set.is_err());
+    db.close().unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn a_cancelled_standalone_write_keeps_its_slot_until_the_worker_finishes() {
+    let (db, path) = database();
+    db.execute("CREATE TABLE notes (id INTEGER)", &[])
+        .await
+        .unwrap();
+    let held = db.begin().await.unwrap();
+    let write = db.execute("INSERT INTO notes VALUES (1)", &[]);
+    assert!(timeout(Duration::from_millis(30), write).await.is_err());
+    let available = db.status().1;
+    held.rollback().await.unwrap();
+    db.close().unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(available, 0);
+}

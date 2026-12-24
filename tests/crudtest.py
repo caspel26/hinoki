@@ -13,7 +13,19 @@ from uuid import UUID, uuid4
 import pytest
 from openapi_spec_validator import validate
 
-from hinoki import API, UNSET, Access, Caller, Field, Hinoki, Schema, Unset, crud, http
+from hinoki import (
+    API,
+    UNSET,
+    Access,
+    Caller,
+    Field,
+    Hinoki,
+    Public,
+    Schema,
+    Unset,
+    crud,
+    http,
+)
 from hinoki.auth import BearerAuth
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import Forbidden, RegistrationError
@@ -1372,3 +1384,23 @@ async def test_inherited_api_base_hooks_are_not_shadowed_by_crud_base(
         )
     assert reply.status == 200
     assert [item["title"] for item in reply.body["items"]] == ["mine"]
+
+
+class Counted(Model, table="crud_counted"):
+    id: int = field(primary_key=True)
+    title: str
+
+
+class CountedOut(Schema):
+    id: int
+    title: str
+
+
+async def test_a_key_beyond_64_bits_is_not_found(tmp_path: Path) -> None:
+    @crud(Counted, path="/counted", read=CountedOut, access=Public("a probe route"))
+    class Numbers(API): ...
+
+    url = f"sqlite://{tmp_path / 'counted.db'}"
+    app = Hinoki(modules=[DatabaseModule(url)], include=[Numbers])
+    async with ASGIClient(app) as client:
+        assert (await client.get(f"/counted/{2**64}")).status == 404

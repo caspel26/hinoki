@@ -26,6 +26,7 @@ from hinoki.cache import (
     use_cache,
 )
 from hinoki.db import Database
+from hinoki.fields import Secret
 from hinoki.testing import ASGIClient
 
 REDIS_URL = os.environ.get("HINOKI_TEST_REDIS_URL")
@@ -221,3 +222,16 @@ async def test_large_hash_update_and_consume(cache: Cache) -> None:
     await cache.aset_hash("large", fields, ttl=60)
     assert await cache.aupdate_hash("large", fields)
     assert await cache.apop_hash("large") == fields
+
+
+class Credentials(HashRecord):
+    namespace = "credentials"
+    ttl = timedelta(seconds=60)
+
+    token: Secret
+
+
+async def test_a_hash_record_refuses_secret_fields() -> None:
+    record = Credentials(token=Secret("value"))
+    with use_cache(MemoryCache()), pytest.raises(ValueError, match="Secret"):
+        await record.acreate()

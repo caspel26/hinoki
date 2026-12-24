@@ -290,6 +290,8 @@ def route_gates(binding: Binding) -> list[tuple[str, str]]:
     gates = []
     if route.middleware:
         gates.append(("middleware", ""))
+    if route.idempotent is not None:  # the key is claimed and replayed in Python
+        gates.append(("idempotent", ""))
     if route.deprecated:  # the Python pipeline adds its header and its reminder
         gates.append(("deprecated", ""))
     if route.access is not None and route.access.user_timing == "after_binding":

@@ -78,10 +78,10 @@ async fn typed_values_round_trip_and_pool_recovers_after_errors() {
     let row: std::collections::HashMap<_, _> = rows[0].iter().cloned().collect();
     assert_eq!(row["id"], Value::Uuid(id));
     assert_eq!(row["n"], Value::Int(7));
-    // MariaDB exposes its JSON-as-LONGTEXT alias as bytes in the generic row
+    // MariaDB exposes its JSON-as-LONGTEXT alias as text in the generic row
     // API; the typed Python Model layer decodes declared dict/list fields.
     let expected_json = if is_mariadb {
-        Value::Bytes(br#"{"a":[1,2]}"#.to_vec())
+        Value::Text(r#"{"a":[1,2]}"#.to_owned())
     } else {
         Value::Json(serde_json::json!({"a": [1, 2]}))
     };
@@ -246,4 +246,75 @@ async fn execute_scalar_returns_last_insert_id_of_the_branch_taken() {
         .await
         .unwrap();
     db.close().unwrap();
+}
+
+#[tokio::test]
+async fn tinyint_width_distinguishes_numbers_from_booleans() {
+    for var in ["HINOKI_TEST_MYSQL_URL", "HINOKI_TEST_MARIADB_URL"] {
+        let Ok(url) = std::env::var(var) else {
+            continue;
+        };
+        let db = Database::connect(&url, 1, Duration::from_secs(5)).unwrap();
+        let table = format!("tiny_{}", Uuid::new_v4().simple());
+        db.execute(
+            &format!(
+                "CREATE TABLE {table} (n TINYINT, u TINYINT UNSIGNED, b BOOLEAN, flag TINYINT(1))"
+            ),
+            &[],
+        )
+        .await
+        .unwrap();
+        db.execute(
+            &format!("INSERT INTO {table} VALUES (-3, 250, TRUE, 0)"),
+            &[],
+        )
+        .await
+        .unwrap();
+        let sql = format!("SELECT * FROM {table}");
+        let rows = db.fetch(&sql, &[]).await.unwrap();
+        let set = db.fetch_set(&sql, &[]).await.unwrap();
+        db.execute(&format!("DROP TABLE {table}"), &[])
+            .await
+            .unwrap();
+        let expected = [
+            Value::Int(-3),
+            Value::Int(250),
+            Value::Bool(true),
+            Value::Bool(false),
+        ];
+        assert_eq!(set.rows[0], expected);
+        assert!(rows[0].iter().map(|(_, v)| v).eq(expected.iter()));
+    }
+}
+
+#[tokio::test]
+async fn default_only_insert_uses_an_empty_column_list() {
+    use hinoki_orm::query::{compile_insert_with, Insert};
+    let table = format!("defaults_{}", Uuid::new_v4().simple());
+    let insert = Insert::<Value> {
+        table: table.clone(),
+        assignments: vec![],
+        returning: vec![],
+    };
+    let (sql, params) = compile_insert_with(&insert, Dialect::Mysql).unwrap();
+    for var in ["HINOKI_TEST_MYSQL_URL", "HINOKI_TEST_MARIADB_URL"] {
+        let Ok(url) = std::env::var(var) else {
+            continue;
+        };
+        let db = Database::connect(&url, 1, Duration::from_secs(5)).unwrap();
+        db.execute(&format!("CREATE TABLE {table} (n INT DEFAULT 7)"), &[])
+            .await
+            .unwrap();
+        let result = db.execute(&sql, &params).await;
+        let rows = db
+            .fetch(&format!("SELECT n FROM {table}"), &[])
+            .await
+            .unwrap();
+        db.execute(&format!("DROP TABLE {table}"), &[])
+            .await
+            .unwrap();
+        assert_eq!(result.unwrap(), 1);
+        assert_eq!(rows[0][0].1, Value::Int(7));
+    }
+    assert_eq!(sql, format!("INSERT INTO `{table}` () VALUES ()"));
 }

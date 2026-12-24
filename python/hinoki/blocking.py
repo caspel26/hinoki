@@ -18,6 +18,11 @@ from concurrent.futures import Future
 from typing import Any
 
 from hinoki import context
+from hinoki.runtime.endings import HandlerAborted, handler_error
+
+__all__ = [
+    "run_sync",
+]
 
 _CO_COROUTINE = inspect.CO_COROUTINE
 _ASYNC_HOOK_CACHE: weakref.WeakKeyDictionary[object, bool] = weakref.WeakKeyDictionary()
@@ -87,12 +92,25 @@ def _no_context_message(target: object) -> str:
 
 
 def _wait[T](future: Future[T]) -> T:
-    """Wait for ``future``; an interrupt of the waiting thread cancels it."""
+    """Wait for ``future``; an interrupt of the waiting thread cancels it. The
+    caller sees a ``SystemExit`` of the coroutine, as from a plain call."""
     try:
         return future.result()
+    except HandlerAborted as aborted:
+        ended = aborted.__cause__ or aborted
     except BaseException:
         future.cancel()  # does nothing once the coroutine has ended
         raise
+    raise ended
+
+
+async def _submitted[T](coroutine: Coroutine[Any, Any, T]) -> T:
+    """``coroutine`` as the task the loop runs: asyncio lets a ``SystemExit``
+    that leaves any task end the event loop, so it crosses as an error."""
+    try:
+        return await coroutine
+    except SystemExit as exc:
+        raise handler_error(exc) from exc
 
 
 async def _borrowing[T](coroutine: Coroutine[Any, Any, T]) -> T:
@@ -101,7 +119,8 @@ async def _borrowing[T](coroutine: Coroutine[Any, Any, T]) -> T:
 
 
 def run_sync[T](coroutine: Coroutine[Any, Any, T]) -> T:
-    """Run ``coroutine`` on the worker's loop and wait for its result."""
+    """Run ``coroutine`` on the worker's loop and wait for its result. What it
+    raises is raised here."""
     try:
         refuse_event_loop(coroutine)
     except RuntimeError:
@@ -117,7 +136,7 @@ def run_sync[T](coroutine: Coroutine[Any, Any, T]) -> T:
         raise RuntimeError("the request ended; blocking calls are refused")
     if context.lends_transaction.get():
         coroutine = _borrowing(coroutine)
-    future = asyncio.run_coroutine_threadsafe(coroutine, loop)
+    future = asyncio.run_coroutine_threadsafe(_submitted(coroutine), loop)
     if handoff is None:
         return _wait(future)
     if not handoff.add(future):

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    mpsc, Arc, Mutex,
 };
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
@@ -47,6 +47,7 @@ struct Inner {
 #[derive(Default)]
 struct Drain {
     done: bool,
+    closing: Option<mpsc::Receiver<Result<(), DbError>>>,
     /// An idle connection that failed to close; the connection is gone, so
     /// every later `close` reports it again.
     failure: Option<String>,
@@ -58,9 +59,10 @@ pub(crate) struct SqlitePool(Arc<Inner>);
 pub(crate) struct SqliteLease {
     connection: Option<Connection>,
     inner: Arc<Inner>,
-    _permit: OwnedSemaphorePermit,
+    permit: Option<OwnedSemaphorePermit>,
     in_transaction: bool,
     foreign_keys_disabled: bool,
+    standalone_pending: AtomicBool,
 }
 
 impl SqlitePool {
@@ -144,9 +146,10 @@ impl SqlitePool {
         Ok(SqliteLease {
             connection: Some(connection),
             inner: self.0.clone(),
-            _permit: permit,
+            permit: Some(permit),
             in_transaction: false,
             foreign_keys_disabled: false,
+            standalone_pending: AtomicBool::new(false),
         })
     }
 
@@ -196,17 +199,9 @@ impl SqlitePool {
             .lock()
             .map(|mut available| std::mem::take(&mut *available))
             .unwrap_or_default();
-        for connection in idle {
-            if let Err(error) = close_connection(connection, deadline) {
-                drain.failure.get_or_insert(error.to_string());
-            }
-        }
-        let returned = self.wait_for_leases(deadline);
         self.0.permits.close();
-        if let Some(message) = &drain.failure {
-            return Err(DbError::new(ErrorKind::Other, message.clone()));
-        }
-        returned?;
+        drain.close_idle(idle, deadline)?;
+        self.wait_for_leases(deadline)?;
         drain.done = true;
         Ok(())
     }
@@ -232,6 +227,44 @@ impl SqlitePool {
     }
 }
 
+impl Drain {
+    fn close_idle(&mut self, idle: Vec<Connection>, deadline: Instant) -> Result<(), DbError> {
+        // A tokio-rusqlite close must keep its receiver until the worker replies.
+        // One drain per pool owns all idle closes, even across caller timeouts.
+        if !idle.is_empty() {
+            let (send, receive) = mpsc::channel();
+            thread::spawn(move || {
+                let mut result = Ok(());
+                for connection in idle {
+                    result = result.and(close_connection(connection));
+                }
+                let _ = send.send(result);
+            });
+            self.closing = Some(receive);
+        }
+        if let Some(closing) = &self.closing {
+            match closing.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => self.failure = Some(error.to_string()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.failure = Some("SQLite drain stopped".into())
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return Err(DbError::new(
+                        ErrorKind::Pool,
+                        "timed out waiting for a SQLite connection to close",
+                    ))
+                }
+            }
+            self.closing = None;
+        }
+        match &self.failure {
+            Some(message) => Err(DbError::new(ErrorKind::Other, message.clone())),
+            None => Ok(()),
+        }
+    }
+}
+
 struct ThreadWaker(Thread);
 
 impl Wake for ThreadWaker {
@@ -240,37 +273,22 @@ impl Wake for ThreadWaker {
     }
 }
 
-/// Drives `future` to completion on the calling thread, giving up at
-/// `deadline`. The close future only waits for a worker thread's reply, so no
-/// runtime is needed. It is polled outside tokio's cooperative budget: the
-/// reply is a tokio oneshot, which would otherwise report `Pending` forever
-/// when the caller is a task that has used up its budget.
-fn block_on<F: Future>(future: F, deadline: Instant) -> Option<F::Output> {
+/// The worker replies over a oneshot, so the drain needs no async runtime.
+fn close_connection(connection: Connection) -> Result<(), DbError> {
     let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
     let mut context = Context::from_waker(&waker);
-    let mut future = pin!(tokio::task::coop::unconstrained(future));
+    let mut future = pin!(tokio::task::coop::unconstrained(connection.close()));
     loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return Some(output);
+        if let Poll::Ready(closed) = future.as_mut().poll(&mut context) {
+            return closed.map_err(|error| {
+                DbError::new(
+                    ErrorKind::Other,
+                    format!("could not close a SQLite connection: {error}"),
+                )
+            });
         }
-        let left = deadline.checked_duration_since(Instant::now())?;
-        thread::park_timeout(left);
+        thread::park();
     }
-}
-
-fn close_connection(connection: Connection, deadline: Instant) -> Result<(), DbError> {
-    let closed = block_on(connection.close(), deadline).ok_or_else(|| {
-        DbError::new(
-            ErrorKind::Pool,
-            "timed out waiting for a SQLite connection to close",
-        )
-    })?;
-    closed.map_err(|error| {
-        DbError::new(
-            ErrorKind::Other,
-            format!("could not close a SQLite connection: {error}"),
-        )
-    })
 }
 
 fn sqlite_busy_timeout(wait: Duration) -> Duration {
@@ -285,95 +303,123 @@ impl SqliteLease {
             .ok_or_else(|| DbError::new(ErrorKind::Other, "database connection was released"))
     }
 
+    async fn statement<T: Send + 'static>(
+        &self,
+        run: impl FnOnce(&mut rusqlite::Connection) -> Result<T, SqliteCallError> + Send + 'static,
+    ) -> Result<T, DbError> {
+        let transactional = self.in_transaction;
+        // A standalone lease serves a single call. Cancellation skips the reset
+        // and Drop transfers the permit to the worker closing the connection.
+        if !transactional {
+            self.standalone_pending.store(true, Ordering::Relaxed);
+        }
+        let result = self
+            .conn()?
+            .call(move |conn| {
+                // Check on the worker, even for calls queued before a previous
+                // statement triggered SQLite's automatic rollback.
+                if transactional && conn.is_autocommit() {
+                    return Err(SqliteCallError::Hinoki(DbError::new(
+                        ErrorKind::Other,
+                        "SQLite transaction has already ended",
+                    )));
+                }
+                run(conn)
+            })
+            .await;
+        if !transactional {
+            self.standalone_pending.store(false, Ordering::Relaxed);
+        }
+        result.map_err(call_error)
+    }
+
     pub(crate) async fn fetch(&self, sql: &str, values: &[Value]) -> Result<Vec<Row>, DbError> {
         let sql = sql.to_owned();
         let values = values.iter().map(encode).collect::<Result<Vec<_>, _>>()?;
-        self.conn()?
-            .call(move |conn| {
-                let mut statement = conn.prepare_cached(&sql)?;
-                let mut cursor = statement.query(params_from_iter(values.iter()))?;
-                let mut rows = Vec::new();
-                while let Some(row) = cursor.next()? {
-                    let mut decoded = Vec::with_capacity(row.as_ref().column_count());
-                    let columns = row.as_ref().columns();
-                    for (index, column) in columns.enumerate() {
-                        let name = row.as_ref().column_name(index)?.to_owned();
-                        let declared = column.decl_type();
-                        let value = decode(row.get_ref(index)?, declared, &name)
-                            .map_err(SqliteCallError::Hinoki)?;
-                        decoded.push((name, value));
-                    }
-                    rows.push(decoded);
+        self.statement(move |conn| {
+            let mut statement = conn.prepare_cached(&sql)?;
+            let mut cursor = statement.query(params_from_iter(values.iter()))?;
+            let mut rows = Vec::new();
+            while let Some(row) = cursor.next()? {
+                let mut decoded = Vec::with_capacity(row.as_ref().column_count());
+                let columns = row.as_ref().columns();
+                for (index, column) in columns.enumerate() {
+                    let name = row.as_ref().column_name(index)?.to_owned();
+                    let declared = column.decl_type();
+                    let value = decode(row.get_ref(index)?, declared, &name)
+                        .map_err(SqliteCallError::Hinoki)?;
+                    decoded.push((name, value));
                 }
-                Ok(rows)
-            })
-            .await
-            .map_err(call_error)
+                rows.push(decoded);
+            }
+            Ok(rows)
+        })
+        .await
     }
 
     pub(crate) async fn fetch_set(&self, sql: &str, values: &[Value]) -> Result<RowSet, DbError> {
         let sql = sql.to_owned();
         let values = values.iter().map(encode).collect::<Result<Vec<_>, _>>()?;
-        self.conn()?
-            .call(move |conn| {
-                let mut statement = conn.prepare_cached(&sql)?;
-                let col_count = statement.column_count();
-                let mut col_names = Vec::with_capacity(col_count);
-                let mut col_kinds = Vec::with_capacity(col_count);
-                for column in statement.columns() {
-                    col_names.push(column.name().to_owned());
-                    col_kinds.push(SqliteColKind::from_decl(column.decl_type()));
+        self.statement(move |conn| {
+            let mut statement = conn.prepare_cached(&sql)?;
+            let col_count = statement.column_count();
+            let mut col_names = Vec::with_capacity(col_count);
+            let mut col_kinds = Vec::with_capacity(col_count);
+            for column in statement.columns() {
+                col_names.push(column.name().to_owned());
+                col_kinds.push(SqliteColKind::from_decl(column.decl_type()));
+            }
+            let columns: Arc<[String]> = col_names.into();
+            let mut cursor = statement.query(params_from_iter(values.iter()))?;
+            let mut rows = Vec::new();
+            while let Some(row) = cursor.next()? {
+                let mut decoded = Vec::with_capacity(col_count);
+                for (index, &kind) in col_kinds.iter().enumerate() {
+                    let value = decode_with_kind(row.get_ref(index)?, kind, &columns[index])
+                        .map_err(SqliteCallError::Hinoki)?;
+                    decoded.push(value);
                 }
-                let columns: Arc<[String]> = col_names.into();
-                let mut cursor = statement.query(params_from_iter(values.iter()))?;
-                let mut rows = Vec::new();
-                while let Some(row) = cursor.next()? {
-                    let mut decoded = Vec::with_capacity(col_count);
-                    for (index, &kind) in col_kinds.iter().enumerate() {
-                        let value = decode_with_kind(row.get_ref(index)?, kind, &columns[index])
-                            .map_err(SqliteCallError::Hinoki)?;
-                        decoded.push(value);
-                    }
-                    rows.push(decoded);
-                }
-                Ok(RowSet { columns, rows })
-            })
-            .await
-            .map_err(call_error)
+                rows.push(decoded);
+            }
+            Ok(RowSet { columns, rows })
+        })
+        .await
     }
 
     pub(crate) async fn scalar(&self, sql: &str, values: &[Value]) -> Result<Option<i64>, DbError> {
         let sql = sql.to_owned();
         let values = values.iter().map(encode).collect::<Result<Vec<_>, _>>()?;
-        self.conn()?
-            .call(move |conn| {
-                let mut statement = conn.prepare_cached(&sql)?;
-                let mut cursor = statement.query(params_from_iter(values.iter()))?;
-                let first = cursor.next()?.map(|row| row.get::<_, i64>(0)).transpose();
-                Ok(first?)
-            })
-            .await
-            .map_err(call_error)
+        self.statement(move |conn| {
+            let mut statement = conn.prepare_cached(&sql)?;
+            let mut cursor = statement.query(params_from_iter(values.iter()))?;
+            let first = cursor.next()?.map(|row| row.get::<_, i64>(0)).transpose();
+            Ok(first?)
+        })
+        .await
     }
 
     pub(crate) async fn execute(&self, sql: &str, values: &[Value]) -> Result<u64, DbError> {
         let sql = sql.to_owned();
         let values = values.iter().map(encode).collect::<Result<Vec<_>, _>>()?;
-        self.conn()?
-            .call(move |conn| {
-                let changed = conn
-                    .execute(&sql, params_from_iter(values.iter()))
-                    .map_err(SqliteCallError::from)?;
-                Ok(changed as u64)
-            })
-            .await
-            .map_err(call_error)
+        self.statement(move |conn| {
+            let changed = conn
+                .execute(&sql, params_from_iter(values.iter()))
+                .map_err(SqliteCallError::from)?;
+            Ok(changed as u64)
+        })
+        .await
     }
 
     pub(crate) async fn batch(&self, sql: &str) -> Result<(), DbError> {
         let sql = sql.to_owned();
         self.conn()?
-            .call(move |conn| conn.execute_batch(&sql).map_err(SqliteCallError::from))
+            .call(move |conn| {
+                // A constraint can already have rolled back the whole transaction.
+                if sql == "ROLLBACK" && conn.is_autocommit() {
+                    return Ok(());
+                }
+                conn.execute_batch(&sql).map_err(SqliteCallError::from)
+            })
             .await
             .map_err(call_error)
     }
@@ -393,6 +439,9 @@ impl SqliteLease {
     }
 
     pub(crate) async fn set_foreign_keys(&mut self, enabled: bool) -> Result<(), DbError> {
+        // OFF may already be queued when the caller cancels. Clear the
+        // flag only after SQLite acknowledges ON.
+        self.foreign_keys_disabled = true;
         self.batch(if enabled {
             "PRAGMA foreign_keys=ON"
         } else {
@@ -403,11 +452,25 @@ impl SqliteLease {
         Ok(())
     }
 
-    /// Closes the connection, waiting at most the pool `wait` for its worker,
-    /// so the files are released before the permit is.
     pub(crate) fn discard(&mut self) {
         if let Some(connection) = self.connection.take() {
-            let _ = close_connection(connection, Instant::now() + self.inner.wait);
+            self.close_discarded(connection);
+        }
+    }
+
+    fn close_discarded(&mut self, connection: Connection) {
+        // A cancelled BEGIN IMMEDIATE can still be waiting on a writer.
+        // Transfer the permit with the close so pool drain tracks the work
+        // and the number of pending closes stays bounded by the pool size.
+        let permit = self.permit.take();
+        let close = move || {
+            let _ = close_connection(connection);
+            drop(permit);
+        };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn_blocking(close);
+        } else {
+            thread::spawn(close);
         }
     }
 }
@@ -429,7 +492,10 @@ impl Drop for SqliteLease {
             return;
         };
         let mut discard = Some(connection);
-        if !self.in_transaction && !self.foreign_keys_disabled {
+        if !self.in_transaction
+            && !self.foreign_keys_disabled
+            && !*self.standalone_pending.get_mut()
+        {
             if let Ok(mut available) = self.inner.available.lock() {
                 // Read under the lock: `close` sets the flag before it drains
                 // the idle list, so a connection pushed here is drained.
@@ -438,12 +504,8 @@ impl Drop for SqliteLease {
                 }
             }
         }
-        // A discarded connection is closed before the permit is released, so
-        // `SqlitePool::close` can wait for the files to be released. The wait
-        // is bounded: a worker still running an abandoned statement answers
-        // only when that statement ends.
         if let Some(connection) = discard {
-            let _ = close_connection(connection, Instant::now() + self.inner.wait);
+            self.close_discarded(connection);
         }
     }
 }
@@ -578,4 +640,46 @@ pub(crate) fn connect_path(url: &str) -> Result<PathBuf, DbError> {
         ));
     }
     Ok(PathBuf::from(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Leave the worker busy while the next operation is queued.
+    fn block_worker(pool: &SqlitePool) -> mpsc::Sender<()> {
+        let (release, wait) = mpsc::channel();
+        let conn = pool.0.available.lock().unwrap()[0].clone();
+        let busy = conn.call_raw(move |_| wait.recv_timeout(Duration::from_secs(3)));
+        assert!(pin!(busy)
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending());
+        release
+    }
+
+    #[tokio::test]
+    async fn cancelled_migration_preparation_preserves_foreign_keys() {
+        let pool = SqlitePool::open(Path::new(":memory:"), 1, Duration::from_secs(1)).unwrap();
+        let release = block_worker(&pool);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), pool.acquire_for_migration())
+                .await
+                .is_err()
+        );
+        release.send(()).unwrap();
+        let lease = pool.acquire().await.unwrap();
+        assert_eq!(
+            lease.scalar("PRAGMA foreign_keys", &[]).await.unwrap(),
+            Some(1)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_idle_close_can_be_drained_later() {
+        let pool = SqlitePool::open(Path::new(":memory:"), 1, Duration::from_millis(50)).unwrap();
+        let release = block_worker(&pool);
+        assert!(pool.close().is_err());
+        release.send(()).unwrap();
+        pool.close().unwrap();
+    }
 }

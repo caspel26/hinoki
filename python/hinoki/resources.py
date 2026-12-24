@@ -730,14 +730,29 @@ class SoftDeleteMixin(API):
     (``POST /{item_id}/restore``) to a ``@crud`` class.
 
     The model (``@db.soft_delete()``) already hides deleted rows and the
-    generated ``delete`` marks them. ``restore`` reads
-    ``Model.only_deleted()`` narrowed by the resource's row scope, so another
-    owner's deleted row answers 404, then calls ``arestore()`` in the route's
+    generated ``delete`` marks them. ``restore`` reads the deleted rows of
+    ``get_queryset`` narrowed by the row scope and the ``owner=`` column, so a
+    row outside them answers 404, then calls ``arestore()`` in the route's
     transaction and answers the ``read`` schema through ``to_schema``. It needs
     the ``update`` access (restoring is a change); a class that declares its own
     ``restore`` replaces it. A model that is not a soft-delete model is a
     ``RegistrationError``.
     """
+
+
+def check_restore_access(config: _CrudConfig) -> None:
+    """``restore`` is a write under the ``update`` access, whether or not the
+    resource generates an update action."""
+    if config.access_for("update") is not None:
+        return
+    name = config.model.__name__
+    if config.public_reason_for("update") is None and not config.public_writes:
+        raise RegistrationError(
+            f"{name}: restore needs an update access (CrudAccess(update=...)) "
+            "or public_writes=True"
+        )
+    if config.assigned():
+        raise RegistrationError(f"{name}: owner/assign need an access policy")
 
 
 def check_soft_delete(cls: type, config: _CrudConfig) -> None:
@@ -1047,6 +1062,8 @@ class _CrudConfig:
     )
     errors: CrudErrors | None = None
     input_errors: InputErrors | None = None
+    access_stated: frozenset[str] = frozenset()
+    inherited_access: frozenset[str] = frozenset()
 
     @functools.cached_property
     def deferred_update(self) -> bool:
@@ -1099,8 +1116,9 @@ class _CrudConfig:
         return self.public_reasons.get(action)
 
     def access_explicit_for(self, action: str) -> bool:
-        """Whether ``action`` has an explicit policy or ``Public(reason)``."""
-        return (
+        """Whether ``action`` has an explicit policy or ``Public(reason)`` of
+        its own (not inherited from the class default)."""
+        return action not in self.inherited_access and (
             self.access_for(action) is not None
             or self.public_reason_for(action) is not None
         )
@@ -1970,6 +1988,16 @@ async def write_links(
             raise await self.refuse(key, principal) from None
 
 
+def _check_key_range(model: type[Model], item_id: Any) -> None:
+    """An integer outside the signed 64-bit column range cannot match any row."""
+    if (
+        model.__field_types__[model.__primary_key__].kind == "int"
+        and type(item_id) is int
+        and not -(2**63) <= item_id < 2**63
+    ):
+        raise model.NotFound(f"{model.__name__} not found")
+
+
 async def retrieve_row(
     self: CrudBase,
     request: Request,
@@ -1985,6 +2013,7 @@ async def retrieve_row(
         principal,
         hook="get_queryset",
     )
+    _check_key_range(resource.model, item_id)
     query = await with_links(self, query, principal, resource.retrieve_schema)
     item = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
     if resource.detail is not None and type(self).to_schema is CrudBase.to_schema:
@@ -2048,6 +2077,7 @@ async def update_row(
         principal,
         hook="get_queryset",
     )
+    _check_key_range(resource.model, item_id)
     try:
         visible = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
     except resource.model.NotFound:
@@ -2095,6 +2125,7 @@ async def delete_row(
         principal,
         hook="get_queryset",
     )
+    _check_key_range(resource.model, item_id)
     visible = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
     if resource.owner and getattr(visible, resource.owner) != resource.owner_of(
         principal
@@ -2223,6 +2254,7 @@ class CrudBase(API):
         )
         if config is None:
             return
+        config = apply_class_access(config, cls.__action_defaults__.access)
         custom_output = cls.to_schema is not CrudBase.to_schema
         custom_fields = cls.resolve_fields is not CrudBase.resolve_fields
         config.check(
@@ -2248,23 +2280,34 @@ class CrudBase(API):
         if issubclass(cls, SoftDeleteMixin):
             existing = inspect.getattr_static(cls, "restore", None)
             if existing is None or getattr(existing, GENERATED, False):
+                check_restore_access(config)
                 cls.restore = restore_route(config)  # type: ignore[attr-defined]
         check_handwritten_access(cls, config)
 
     @classmethod
     def mount(cls, route: Route) -> Route:
         """Generated actions keep the ``crud(...)`` options; class defaults reach
-        only the handwritten ones, except ``renderers=`` which ``crud(...)`` does
+        only the handwritten ones, except ``access=`` (already resolved onto
+        actions that stated none) and ``renderers=`` which ``crud(...)`` does
         not declare."""
         if getattr(route.handler, GENERATED, False):
             placed = cls.place(route)
+            inherited = list(placed.inherited)
+            action = route.handler.__name__
+            access_action = "update" if action == "restore" else action
+            if (
+                access_action in cls.resource.inherited_access
+                and "access" not in inherited
+            ):
+                inherited.append("access")
+            changes: dict[str, Any] = {}
             renderers = cls.__action_defaults__.renderers
             if not isinstance(renderers, Unset) and "renderers" not in placed.explicit:
-                return dataclasses.replace(
-                    placed,
-                    renderers=renderers,
-                    inherited=(*placed.inherited, "renderers"),
-                )
+                changes["renderers"] = renderers
+                inherited.append("renderers")
+            if tuple(inherited) != placed.inherited or changes:
+                changes["inherited"] = tuple(inherited)
+                return dataclasses.replace(placed, **changes)
             return placed
         return super().mount(route)
 
@@ -2450,6 +2493,7 @@ class CrudBase(API):
         """One row of ``scoped_rows``; a missing id and another owner's row are
         the same 404."""
         rows = await self.scoped_rows(principal)
+        _check_key_range(self.resource.model, item_id)
         return await rows.filter(
             **{self.resource.model.__primary_key__: item_id}
         ).aget()
@@ -2627,10 +2671,21 @@ async def restore_row(
     self: CrudBase, request: Request, item_id: Any, principal: Any = None
 ) -> Any:
     resource = self.resource
+    key = {resource.model.__primary_key__: item_id}
+    _check_key_range(resource.model, item_id)
+    # Lock the row alone (a scope may join, which not every database can lock),
+    # so it cannot change hands between the scoped read and the write.
+    await resource.model.with_deleted().filter(**key).for_update().afirst()
     query = _scoped_query(
-        self, resource.model.only_deleted(), principal, hook="restore"
+        self,
+        await self.call_hook("get_queryset", principal),
+        principal,
+        hook="get_queryset",
     )
-    row = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
+    scoped = query.deleted_instead().filter(**key)
+    if resource.owner:
+        scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})
+    row = await scoped.aget()
     restored = await row.arestore()
     await record_audit(self, "restore", restored, principal)
     return await self.call_hook("to_schema", restored)
@@ -3051,13 +3106,52 @@ def check_operation_ids(operation_ids: Mapping[str, str] | None) -> dict[str, st
 
 def resolve_crud_access(
     access: Access | CrudAccess | Public | None,
-) -> tuple[dict[str, Access | None], dict[str, str | None]]:
-    """Per-action policy and ``Public`` reason maps for ``crud(...)``."""
+) -> tuple[dict[str, Access | None], dict[str, str | None], frozenset[str]]:
+    """Per-action policy, ``Public`` reason, and explicitly stated action maps
+    for ``crud(...)``."""
     if isinstance(access, CrudAccess):
-        return access.resolve(), access.resolve_reasons()
+        stated = (
+            frozenset(ACTIONS)
+            if access.default is not None
+            else frozenset(
+                name for name in ACTIONS if not isinstance(getattr(access, name), Unset)
+            )
+        )
+        return access.resolve(), access.resolve_reasons(), stated
     if isinstance(access, Public):
-        return dict.fromkeys(ACTIONS, None), dict.fromkeys(ACTIONS, access.reason)
-    return dict.fromkeys(ACTIONS, access), dict.fromkeys(ACTIONS, None)
+        return (
+            dict.fromkeys(ACTIONS, None),
+            dict.fromkeys(ACTIONS, access.reason),
+            frozenset(ACTIONS),
+        )
+    stated = frozenset(ACTIONS) if access is not None else frozenset()
+    return dict.fromkeys(ACTIONS, access), dict.fromkeys(ACTIONS, None), stated
+
+
+def apply_class_access(
+    config: _CrudConfig, class_access: Access | Unset | None
+) -> _CrudConfig:
+    """Let generated actions with no policy of their own inherit the class
+    ``access=`` default, leaving explicit policies, ``Public(...)`` and
+    explicit ``CrudAccess(action=None)`` untouched."""
+    if isinstance(class_access, Unset) or class_access is None:
+        return config
+    inherited = frozenset(
+        action for action in ACTIONS if action not in config.access_stated
+    )
+    if not inherited:
+        return config
+    actions = {
+        action: (class_access if action in inherited else config.access_for(action))
+        for action in ACTIONS
+    }
+    return dataclasses.replace(
+        config,
+        access=actions["create"],
+        read_access=actions["list"],
+        actions=actions,
+        inherited_access=inherited,
+    )
 
 
 def public_names(schema: type[Any]) -> tuple[str, ...]:
@@ -3204,7 +3298,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         shown = schema_visibility(include_in_schema)
     except ValueError as exc:
         raise RegistrationError(f"crud(...) {exc}") from exc
-    actions, public_reasons = resolve_crud_access(access)
+    actions, public_reasons, access_stated = resolve_crud_access(access)
     callable_links = {
         key: value
         for key, value in (links or {}).items()
@@ -3261,6 +3355,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         stable_order=effective_stable,
         errors=checked_errors,
         input_errors=checked_inputs,
+        access_stated=access_stated,
     )
     return CrudDeclaration(config, path, declaring_module(), name or "")
 

@@ -474,6 +474,9 @@ fn resolve_url(base: Option<&str>, target: &str) -> Result<String, OutboundError
         return Ok(format!("{origin_str}{target}"));
     }
     let base_path = base_parsed.path_and_query.split('?').next().unwrap_or("/");
+    if target.starts_with('?') {
+        return Ok(format!("{origin_str}{base_path}{target}"));
+    }
     let dir = match base_path.rfind('/') {
         Some(idx) => &base_path[..=idx],
         None => "/",
@@ -736,6 +739,13 @@ mod tests {
         assert_eq!(u, "https://api.example.com/v1/123");
         let abs = resolve_url(Some("https://api.example.com/v1/users"), "/health").unwrap();
         assert_eq!(abs, "https://api.example.com/health");
+        let query =
+            resolve_url(Some("https://api.example.com/v1/users?page=1"), "?page=2").unwrap();
+        assert_eq!(query, "https://api.example.com/v1/users?page=2");
+        let (redir_url, redir_target) =
+            redirect_url("https://api.example.com/v1/items?a=1", "?b=2").unwrap();
+        assert_eq!(redir_url, "https://api.example.com/v1/items?b=2");
+        assert_eq!(redir_target.path_and_query, "/v1/items?b=2");
     }
 
     #[test]

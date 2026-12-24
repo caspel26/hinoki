@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -13,6 +14,7 @@ use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
+    ReadBuf,
 };
 use tokio::net::TcpStream;
 use tokio::sync::{Mutex, Semaphore};
@@ -387,6 +389,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> AsyncRw for T {}
 
 struct RespConn {
     stream: BufReader<Box<dyn AsyncRw>>,
+    generation: u64,
 }
 
 fn tls_config() -> &'static Arc<ClientConfig> {
@@ -403,7 +406,7 @@ fn tls_config() -> &'static Arc<ClientConfig> {
 }
 
 impl RespConn {
-    async fn open(address: &RedisAddress) -> Result<Self, RespErr> {
+    async fn open(address: &RedisAddress, generation: u64) -> Result<Self, RespErr> {
         let tcp = TcpStream::connect((address.host.as_str(), address.port))
             .await
             .map_err(|_| RespErr::Io)?;
@@ -420,9 +423,28 @@ impl RespConn {
         };
         let mut conn = Self {
             stream: BufReader::new(boxed),
+            generation,
         };
         conn.handshake(address).await?;
         Ok(conn)
+    }
+
+    /// Non-blocking liveness probe for an idle RESP2 connection.
+    ///
+    /// A healthy idle connection has no buffered unread bytes and yields
+    /// `Poll::Pending` on read; EOF, an I/O error or unexpected bytes from the
+    /// peer all mean the connection must be dropped before sending a command.
+    fn is_alive(&mut self) -> bool {
+        if !self.stream.buffer().is_empty() {
+            return false;
+        }
+        let mut probe = [0u8; 1];
+        let mut read_buf = ReadBuf::new(&mut probe);
+        let mut cx = Context::from_waker(Waker::noop());
+        matches!(
+            Pin::new(&mut self.stream).poll_read(&mut cx, &mut read_buf),
+            Poll::Pending
+        )
     }
 
     async fn handshake(&mut self, address: &RedisAddress) -> Result<(), RespErr> {
@@ -510,6 +532,33 @@ impl RespConn {
 struct PoolState {
     idle: Vec<RespConn>,
     closed: bool,
+    generation: u64,
+}
+
+fn take_live_conn(guard: &mut PoolState) -> Option<RespConn> {
+    while let Some(mut conn) = guard.idle.pop() {
+        if conn.is_alive() {
+            return Some(conn);
+        }
+    }
+    None
+}
+
+async fn return_conn(pool: &Mutex<PoolState>, conn: Option<RespConn>) {
+    if let Some(c) = conn {
+        let mut guard = pool.lock().await;
+        if !guard.closed && c.generation == guard.generation {
+            guard.idle.push(c);
+        }
+    }
+}
+
+async fn evict_stale_generation(pool: &Mutex<PoolState>, failed_gen: u64) {
+    let mut guard = pool.lock().await;
+    if guard.generation == failed_gen {
+        guard.generation = guard.generation.saturating_add(1);
+    }
+    guard.idle.retain(|c| c.generation > failed_gen);
 }
 
 /// A clone of a client's bounded pool, so another native component (the rate
@@ -577,46 +626,43 @@ impl RedisClient {
             .await
             .map_err(|_| RespErr::Timeout)?
             .map_err(|_| RespErr::Io)?;
-        let mut conn = {
+        let (mut conn, conn_gen) = {
             let mut guard = pool.lock().await;
             if guard.closed {
                 return Err(RespErr::Io);
             }
-            guard.idle.pop()
+            let current_gen = guard.generation;
+            let live = take_live_conn(&mut guard);
+            let generation = live.as_ref().map_or(current_gen, |c| c.generation);
+            (live, generation)
         };
         let work = async {
             let active = match conn.as_mut() {
                 Some(existing) => existing,
                 None => {
-                    conn = Some(RespConn::open(address).await?);
+                    conn = Some(RespConn::open(address, conn_gen).await?);
                     conn.as_mut().expect("opened")
                 }
             };
             op(active).await
         };
-        let result = tokio::time::timeout_at(deadline, work)
-            .await
-            .map_err(|_| RespErr::Timeout)?;
+        let result = match tokio::time::timeout_at(deadline, work).await {
+            Ok(res) => res,
+            Err(_) => Err(RespErr::Timeout),
+        };
         match result {
             Ok(val) => {
-                if let Some(c) = conn {
-                    let mut guard = pool.lock().await;
-                    if !guard.closed {
-                        guard.idle.push(c);
-                    }
-                }
+                return_conn(pool, conn).await;
                 Ok(val)
             }
             Err(RespErr::Command(msg)) => {
-                if let Some(c) = conn {
-                    let mut guard = pool.lock().await;
-                    if !guard.closed {
-                        guard.idle.push(c);
-                    }
-                }
+                return_conn(pool, conn).await;
                 Err(RespErr::Command(msg))
             }
-            Err(err) => Err(err),
+            Err(err) => {
+                evict_stale_generation(pool, conn_gen).await;
+                Err(err)
+            }
         }
     }
 
@@ -687,6 +733,7 @@ impl RedisClient {
             pool: Arc::new(Mutex::new(PoolState {
                 idle: Vec::new(),
                 closed: false,
+                generation: 0,
             })),
         })
     }
@@ -1221,6 +1268,7 @@ mod tests {
         let pool = Mutex::new(PoolState {
             idle: vec![],
             closed: false,
+            generation: 0,
         });
         let result =
             RedisClient::run_op(&address, Duration::from_millis(10), &slots, &pool, |_| {
@@ -1350,7 +1398,7 @@ mod tests {
                 .await;
         });
         let addr = parse_url_inner(&format!("redis://user:pw@127.0.0.1:{port}/0"), None).unwrap();
-        let err = RespConn::open(&addr).await.err().expect("must fail");
+        let err = RespConn::open(&addr, 0).await.err().expect("must fail");
         assert!(matches!(err, RespErr::Handshake(_)));
         assert_eq!(err.kind_message(), "auth:WRONGPASS");
         server.await.unwrap();
@@ -1366,9 +1414,30 @@ mod tests {
             let _ = sock.write_all(b"-ERR DB index is out of range\r\n").await;
         });
         let addr2 = parse_url_inner(&format!("redis://user:pw@127.0.0.1:{port2}/2"), None).unwrap();
-        let err2 = RespConn::open(&addr2).await.err().expect("must fail");
+        let err2 = RespConn::open(&addr2, 0).await.err().expect("must fail");
         assert!(matches!(err2, RespErr::Handshake(_)));
         assert_eq!(err2.kind_message(), "auth:ERR");
         server2.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn is_alive_detects_peer_close_on_idle_connection() {
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (close_tx, close_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let _ = close_rx.await;
+            drop(sock);
+        });
+        let addr = parse_url_inner(&format!("redis://127.0.0.1:{port}/0"), None).unwrap();
+        let mut conn = RespConn::open(&addr, 0).await.unwrap();
+        assert!(conn.is_alive());
+        let _ = close_tx.send(());
+        server.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!conn.is_alive());
     }
 }

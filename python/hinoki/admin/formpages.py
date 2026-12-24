@@ -17,12 +17,13 @@ from hinoki.admin.forms import (
     render_field,
 )
 from hinoki.admin.linkfields import (
-    SEARCH_LENGTH,
     bounded_choices,
+    choice_search,
     link_form_fields,
     link_lists,
     lock_unviewable,
     narrow_note,
+    viewable,
 )
 from hinoki.admin.lists import list_page
 from hinoki.admin.modeladmin import ModelAdmin
@@ -49,11 +50,29 @@ def _chosen_fk_keys(site: Site, field: FormField, raw: Any) -> list[Any]:
     return [raw]
 
 
+async def offered_rows(
+    site: Site,
+    related: ModelAdmin[Any],
+    target: type[Any],
+    loaded: dict[type[Any], list[Any]] | None,
+) -> list[Any]:
+    """The rows a select may offer, one past the limit to tell there are more;
+    ``loaded`` keeps them for the next row of an inline."""
+    if loaded is not None and target in loaded:
+        return loaded[target]
+    query = related.queryset(site.principal)
+    rows = await viewable(site, related, query, OPTION_LIMIT + 1)
+    if loaded is not None:
+        loaded[target] = rows
+    return rows
+
+
 async def option_lists(
     site: Site,
     fields: list[FormField],
     entry: ModelAdmin[Any] | None = None,
     values: Mapping[str, Any] | None = None,
+    loaded: dict[type[Any], list[Any]] | None = None,
 ) -> tuple[list[FormField], dict[str, list[tuple[str, str]]]]:
     """Foreign keys become selects when the related table is small enough,
     or when listed in ``autocomplete_fields``."""
@@ -73,7 +92,7 @@ async def option_lists(
             # a caller change or clear a reference they cannot inspect.
             updated.append(dataclasses.replace(field, shown_only=True))
             continue
-        rows = await related.queryset(site.principal).limit(OPTION_LIMIT + 1)
+        rows = await offered_rows(site, related, target, loaded)
         if len(rows) > OPTION_LIMIT:
             if field.name not in autocomplete:
                 updated.append(field)
@@ -81,7 +100,7 @@ async def option_lists(
             chosen = _chosen_fk_keys(
                 site, field, values.get(field.name) if values else None
             )
-            search = site.request.GET.get(f"q_{field.name}", "")[:SEARCH_LENGTH]
+            search = choice_search(site, f"q_{field.name}")
             lists[field.name], more = await bounded_choices(
                 site, related, target, chosen, search, max_chosen=1
             )
@@ -364,6 +383,8 @@ async def check_references(
         query = related.queryset(site.principal).filter(
             **{target.__primary_key__: value}
         )
-        if not related.can(site.principal, "view") or not await query.aexists():
+        if not related.can(site.principal, "view") or not await viewable(
+            site, related, query, 1
+        ):
             errors[field.name] = "That choice is not available."
     return errors

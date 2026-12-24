@@ -12,15 +12,21 @@ counts against one budget.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime
 
 from hinoki.errors import TooManyRequests
 from hinoki.ratelimit import DatabaseLimits, RateLimit, RateLimitContext
 from hinoki.utils import utc_now
+
+__all__ = [
+    "DatabaseLoginWindow",
+    "LoginWindow",
+]
 
 TABLE = "hinoki_admin_rate_limits"
 MAX_CLIENTS = 10_000  # the table never holds more addresses than this
@@ -64,12 +70,29 @@ class UserBackoff:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self.clock = clock
         self.failures: OrderedDict[str, tuple[int, float]] = OrderedDict()
+        self.pending: dict[str, int] = {}  # attempts not yet answered
 
     def check(self, name: str) -> None:
         count, until = self.failures.get(name, (0, 0.0))
         now = self.clock()
         if count > FREE_FAILURES and now < until:
             raise TooManyRequests(max(1, int(until - now) + 1))
+
+    @contextlib.contextmanager
+    def attempt(self, name: str) -> Iterator[None]:
+        """One password check. Checks still running count as failures, so
+        parallel guesses cannot all pass before the first one is recorded."""
+        self.check(name)
+        running = self.pending.get(name, 0)
+        if running and self.failures.get(name, (0, 0.0))[0] + running > FREE_FAILURES:
+            raise TooManyRequests(1)
+        self.pending[name] = running + 1
+        try:
+            yield
+        finally:
+            self.pending[name] -= 1
+            if not self.pending[name]:
+                del self.pending[name]
 
     def failed(self, name: str) -> None:
         count = self.failures.pop(name, (0, 0.0))[0] + 1

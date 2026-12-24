@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 from weakref import WeakValueDictionary
 
 from hinoki.core import UniqueViolation, encode_json
+from hinoki.runtime.endings import handler_error
 from hinoki.settings import CookieFormat
 
 if TYPE_CHECKING:
@@ -1601,7 +1602,8 @@ class ErrorRegistry:
             result = handler(exc)
             if inspect.isawaitable(result):
                 result = await result
-        except Exception:
+        except BaseException as failure:
+            handler_error(failure)  # raises what is not the handler's own failure
             return None
         return result if isinstance(result, APIError) else None
 
@@ -1612,3 +1614,46 @@ from hinoki.dberrors import DbErrors as DbErrors  # noqa: E402, PLC0414
 from hinoki.dberrors import ForeignKeyConflict as ForeignKeyConflict  # noqa: E402, PLC0414
 from hinoki.dberrors import NotNullConflict as NotNullConflict  # noqa: E402, PLC0414
 from hinoki.dberrors import on_duplicate as on_duplicate  # noqa: E402, PLC0414
+
+__all__ = [
+    "APIError",
+    "BadRequest",
+    "CascadeTooLarge",
+    "CascadeTooLargeConflict",
+    "Conflict",
+    "ErrorContract",
+    "ErrorDetail",
+    "ErrorEvent",
+    "ErrorRegistry",
+    "ErrorSpec",
+    "ErrorTable",
+    "EventError",
+    "EventRegistrationError",
+    "EventTimeout",
+    "FieldError",
+    "Forbidden",
+    "InputErrors",
+    "InputProblem",
+    "InvalidBody",
+    "LinkLimitExceeded",
+    "ModelError",
+    "ModelValidationError",
+    "ModuleGraphError",
+    "MultipleObjectsReturned",
+    "NotFound",
+    "ObjectNotFound",
+    "ProtectedConflict",
+    "ProtectedError",
+    "RegistrationError",
+    "RelationNotLoaded",
+    "ShutdownError",
+    "StartupError",
+    "StoredLinksOverLimit",
+    "TooManyRequests",
+    "Unauthorized",
+    "UniqueConflict",
+    "UnknownLinkTarget",
+    "UnknownUser",
+    "ValidationError",
+    "ValidationType",
+]

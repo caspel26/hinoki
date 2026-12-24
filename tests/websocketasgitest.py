@@ -5,10 +5,13 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import pytest
+
 from hinoki import API, Access, Caller, Hinoki, http
 from hinoki.auth import BearerAuth
 from hinoki.runtime import RuntimeConfig
 from hinoki.runtime.asgi import ASGIAdapter
+from hinoki.runtime.asgisocket import ASGITransport
 from hinoki.settings import AppSettings
 from hinoki.testing import ASGIClient
 
@@ -271,3 +274,12 @@ async def test_an_api_class_declares_websockets_under_its_prefix() -> None:
         await asyncio.wait_for(client.adapter(peer.scope, peer.receive, peer.send), 5)
     assert peer.sent[0]["type"] == "websocket.accept"
     assert peer.sent[1] == {"type": "websocket.send", "text": "hello lobby 4"}
+
+
+async def test_asgi_close_rejects_reserved_codes_and_limits_utf8_reason() -> None:
+    peer = Peer("/echo/a", [])
+    transport = ASGITransport(peer.receive, peer.send, 100)
+    with pytest.raises(ValueError, match="cannot be sent"):
+        await transport.close(1006)
+    assert await transport.close(4001, "é" * 70)
+    assert peer.sent == [{"type": "websocket.close", "code": 4001, "reason": "é" * 61}]

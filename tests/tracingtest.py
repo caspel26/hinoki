@@ -11,6 +11,8 @@ from hinoki import Hinoki, Public, http
 from hinoki.db import Database, DatabaseModule
 from hinoki.http.clients import FakeReply, HTTPClient
 from hinoki.orm import Model, field
+from hinoki.runtime.kiso import KisoWorker
+from hinoki.runtime.nativelane import lane_refusal
 from hinoki.testing import ASGIClient
 from hinoki.tracing import (
     MemorySpanExporter,
@@ -185,3 +187,21 @@ async def test_lazy_tracing_without_module_propagates_and_isolates() -> None:
     assert observed[0] == ("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7")
     assert observed[1][1] is None
     assert current_trace() is None
+
+
+async def test_tracing_keeps_routes_off_the_native_paths() -> None:
+    @http.get("/plain", access=Public("a probe route"))
+    async def plain() -> dict[str, int]:
+        return {}
+
+    app = Hinoki(modules=[TracingModule(MemorySpanExporter())], include=[plain])
+    pipeline = app.asgi().pipeline
+    binding = pipeline.bindings[0]
+    assert pipeline.has_tracing()
+    assert lane_refusal(binding, tracing=True) == "tracing is enabled"
+    worker = KisoWorker(app, "127.0.0.1", 0)
+    await worker.start()
+    try:
+        assert worker.lane is None
+    finally:
+        await worker.stop()

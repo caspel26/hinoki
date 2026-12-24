@@ -475,7 +475,7 @@ async def test_imds_and_chain_edge_cases(tmp_path: Path) -> None:
         role_arn="arn:r",
         use_imds=False,
     )
-    with pytest.raises(StorageAccessDenied):
+    with pytest.raises(StorageUnavailable):
         chain.resolve_sync()
     with pytest.raises(StorageAccessDenied):
         await chain.aresolve(fail_client)

@@ -30,7 +30,10 @@ async def echo(socket: http.WebSocket) -> None:
 
 Include it like any other action (`Hinoki(include=[echo])`, `routes.py`, `Mount`).
 The connection ends when the handler returns (close code `1000`), when the
-client closes, or when the handler raises (`1011`).
+client closes, or when the handler raises (`1011`; `sys.exit()` and a
+`CancelledError` of its own [count as errors](errors.md#exceptions-you-cannot-change)).
+
+Both Kiso and ASGI accept close codes 1000–1003, 1007–1014 and 3000–4999. For example, `await socket.close(4001, "signed out")` sends an application code. A reserved code such as 1006 raises `ValueError`. Hinoki shortens the reason at a UTF-8 character boundary to fit 123 bytes.
 
 ## What runs where
 

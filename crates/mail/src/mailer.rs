@@ -156,6 +156,9 @@ impl Mailer {
         }
         let deadline = started + self.timeout;
         let rendered = self.render(draft, deadline).await?;
+        if Instant::now() >= deadline {
+            return Err(MailError::new(Kind::Timeout));
+        }
         let on_retry = || {
             self.counters.retries.fetch_add(1, Ordering::Relaxed);
             if let Some(observer) = self.observer.get() {
@@ -193,6 +196,7 @@ impl Mailer {
                 .attachments
                 .iter()
                 .map(|part| part.content.len())
+                .chain(draft.inline_images.iter().map(|image| image.content.len()))
                 .sum::<usize>();
         let ctx = self.context();
         if size <= INLINE_RENDER_BYTES {
@@ -204,12 +208,26 @@ impl Mailer {
             .map_err(|_| MailError::new(Kind::Timeout))?
             .map_err(|_| MailError::new(Kind::Closed))?;
         let limits = self.limits;
-        let task = tokio::task::spawn_blocking(move || {
+        let mut task = tokio::task::spawn_blocking(move || {
             let rendered = render(draft, &ctx, &limits);
             drop(permit);
             rendered
         });
-        task.await.map_err(|_| MailError::new(Kind::Protocol))?
+        timeout_at(deadline, &mut task)
+            .await
+            .map_err(|_| {
+                // Cancel queued work. A running render keeps its permit until it finishes.
+                task.abort();
+                MailError::new(Kind::Timeout)
+            })?
+            .map_err(|_| MailError::new(Kind::Protocol))?
+    }
+
+    /// Check the full MIME message, including its encoded size, without delivery.
+    pub async fn validate(&self, draft: Draft) -> Result<(), MailError> {
+        self.render(draft, Instant::now() + self.timeout)
+            .await
+            .map(drop)
     }
 
     /// Check that the transport can deliver (SMTP: connect and authenticate).

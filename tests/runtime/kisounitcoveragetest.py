@@ -471,6 +471,7 @@ async def test_start_failure_paths_never_leave_lifespan_running(
     worker._finish_lifespan = finish
     worker.pipeline = SimpleNamespace(
         crud_plan_selections=(),
+        bindings=(),
         app=SimpleNamespace(
             errors=SimpleNamespace(formatter=None),
             runtime=SimpleNamespace(

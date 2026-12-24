@@ -37,7 +37,8 @@ from hinoki.admin.site import (
 from hinoki.admin.templates import Raw, escape
 from hinoki.auth import Caller
 from hinoki.errors import RegistrationError
-from hinoki.orm import Model, QuerySet
+from hinoki.orm import Model, QuerySet, current_database
+from hinoki.orm.queryset import TEXT_DECIMAL_OPERATORS
 from hinoki.orm.relations import Relation
 from hinoki.settings import is_secret_hint
 
@@ -178,7 +179,8 @@ def check_targets(
     entry: ModelAdmin[Any], slug: str, models: typing.Mapping[str, ModelAdmin[Any]]
 ) -> None:
     """Every relation filter names a model that is registered, and a column that
-    its admin does not ``exclude``."""
+    its admin does not ``exclude``; no relation filter or sort reaches a column
+    that the admin of its model lists in ``masked``."""
     for spec in entry.filter_specs:
         if spec.relation is None:
             continue
@@ -191,6 +193,35 @@ def check_targets(
                 f"admin {slug!r}: filters: {spec.name!r} needs a registered "
                 f"{spec.relation.model.__name__} admin that shows {spec.column!r}"
             )
+        refuse_masked(slug, "filters", spec.name, spec.column, target)
+    check_masked_paths(slug, "sort_fields", entry, entry.sort_fields.values(), models)
+    check_masked_paths(slug, "search", entry, entry.search, models)
+
+
+def check_masked_paths(
+    slug: str,
+    option: str,
+    entry: ModelAdmin[Any],
+    paths: typing.Iterable[str],
+    models: typing.Mapping[str, ModelAdmin[Any]],
+) -> None:
+    for path in paths:
+        found = relation_column(entry.model, path)
+        if found is None:
+            continue
+        for target in models.values():
+            if target.model is found[0].model:
+                refuse_masked(slug, option, path, found[1], target)
+
+
+def refuse_masked(
+    slug: str, option: str, path: str, column: str, target: ModelAdmin[Any]
+) -> None:
+    if column in target.masked:
+        raise RegistrationError(
+            f"admin {slug!r}: {option}: {path!r} reaches {column!r}, which the "
+            f"{target.model.__name__} admin lists in masked"
+        )
 
 
 def refuse(message: str, status: int = 400) -> typing.NoReturn:
@@ -229,6 +260,20 @@ def parse_value(spec: FilterSpec, op: str, raw: str) -> Any:
 Parsed = tuple[FilterSpec, str, Any]
 
 
+def available_filters(entry: ModelAdmin[Any]) -> tuple[FilterSpec, ...]:
+    """Offer and accept only comparisons supported by the active database."""
+    if not entry.filter_specs or current_database().dialect != "sqlite":
+        return entry.filter_specs
+    return tuple(
+        dataclasses.replace(
+            spec, ops=tuple(op for op in spec.ops if op in TEXT_DECIMAL_OPERATORS)
+        )
+        if spec.kind == "decimal"
+        else spec
+        for spec in entry.filter_specs
+    )
+
+
 def parse_filters(
     entry: ModelAdmin[Any], pairs: tuple[tuple[str, str], ...]
 ) -> list[Parsed]:
@@ -237,7 +282,7 @@ def parse_filters(
     condition or a value that does not fit."""
     if len(pairs) > MAX_FILTERS:
         refuse(f"At most {MAX_FILTERS} filters per request.")
-    declared = {spec.name: spec for spec in entry.filter_specs}
+    declared = {spec.name: spec for spec in available_filters(entry)}
     parsed: list[Parsed] = []
     seen: set[str] = set()
     for key, raw in pairs:
@@ -337,7 +382,8 @@ def filter_cell(spec: FilterSpec, op: str, value: str) -> str:
 
 def filter_form(site: Site, slug: str, entry: ModelAdmin[Any]) -> Raw:
     """The form that sets the filters; it keeps the search, view and sort."""
-    if not entry.filter_specs:
+    specs = available_filters(entry)
+    if not any(spec.ops for spec in specs):
         return Raw("")
     state = site.state
     given = dict(state.filters)
@@ -348,7 +394,7 @@ def filter_form(site: Site, slug: str, entry: ModelAdmin[Any]) -> Raw:
     )
     cells = "".join(
         filter_cell(spec, op, given.get(f"{spec.name}.{op}", ""))
-        for spec in entry.filter_specs
+        for spec in specs
         for op in spec.ops
     )
     clear = ""

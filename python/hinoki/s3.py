@@ -13,6 +13,7 @@ I/O; the one ``HTTPClient`` is opened by ``start()`` in the worker's lifespan.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import hashlib
 from collections.abc import AsyncIterator, Coroutine, Iterator, Mapping, Sequence
 from contextlib import suppress
@@ -153,7 +154,7 @@ class _StreamTarget:
     options: PutOptions
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _StreamState:
     upload_id: str
     part_num: int
@@ -767,7 +768,6 @@ class S3FileStorage(FileStorage):
             body=body,
             headers={"content-type": "application/xml"},
             query=(("uploadId", upload_id),),
-            idempotent=True,
             limit=CONTROL_PLANE_MAX_BYTES,
         )
         _raise_for_status(reply.status)
@@ -917,26 +917,66 @@ class S3FileStorage(FileStorage):
         source: Iterator[bytes] | BinaryIO,
         spec: _StreamTarget,
     ) -> StoredFile:
-        queue_future = asyncio.run_coroutine_threadsafe(self._make_queue(), loop)
-        queue = queue_future.result()
+        queue, done = asyncio.run_coroutine_threadsafe(
+            self._make_stream_sync(), loop
+        ).result()
         task_future = asyncio.run_coroutine_threadsafe(
-            self._stream_multipart(_iter_queue(queue), spec),
+            self._run_stream_queue(queue, done, spec),
             loop,
         )
         try:
             for chunk in _iter_sync_source(source):
-                if task_future.done():
+                pushed = asyncio.run_coroutine_threadsafe(
+                    self._put_unless_done(queue, done, chunk), loop
+                ).result()
+                if not pushed:
                     break
-                asyncio.run_coroutine_threadsafe(queue.put(chunk), loop).result()
-            asyncio.run_coroutine_threadsafe(queue.put(None), loop).result()
+            else:
+                asyncio.run_coroutine_threadsafe(
+                    self._put_unless_done(queue, done, None), loop
+                ).result()
             return task_future.result()
         except BaseException:
             task_future.cancel()
+            concurrent.futures.wait((task_future,))
             raise
 
     @staticmethod
-    async def _make_queue() -> asyncio.Queue[bytes | None]:
-        return asyncio.Queue(maxsize=2)
+    async def _make_stream_sync() -> tuple[asyncio.Queue[bytes | None], asyncio.Event]:
+        return asyncio.Queue(maxsize=2), asyncio.Event()
+
+    async def _run_stream_queue(
+        self,
+        queue: asyncio.Queue[bytes | None],
+        done: asyncio.Event,
+        spec: _StreamTarget,
+    ) -> StoredFile:
+        try:
+            return await self._stream_multipart(_iter_queue(queue), spec)
+        finally:
+            done.set()
+
+    @staticmethod
+    async def _put_unless_done(
+        queue: asyncio.Queue[bytes | None],
+        done: asyncio.Event,
+        item: bytes | None,
+    ) -> bool:
+        if done.is_set():
+            return False
+        put_task = asyncio.create_task(queue.put(item))
+        done_task = asyncio.create_task(done.wait())
+        finished, pending = await asyncio.wait(
+            (put_task, done_task), return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        if put_task in finished and not put_task.cancelled():
+            put_task.result()
+            return True
+        return False
 
     def _part_size(self, value: int | None) -> int:
         if value is None:
@@ -972,17 +1012,16 @@ class S3FileStorage(FileStorage):
         buf: bytearray,
     ) -> StoredFile:
         use_checksum = bool(spec.options.get("checksum_sha256", True))
-        part_num = state.part_num
         if buf:
-            part_num += 1
-            if part_num > MAX_PART_NUMBER:
+            state.part_num += 1
+            if state.part_num > MAX_PART_NUMBER:
                 raise FileTooLarge
             state.in_flight.add(
                 asyncio.create_task(
                     self.aupload_part(
                         spec.key,
                         state.upload_id,
-                        part_num,
+                        state.part_num,
                         bytes(buf),
                         checksum_sha256=use_checksum,
                     )
@@ -990,6 +1029,7 @@ class S3FileStorage(FileStorage):
             )
         if state.in_flight:
             state.completed_parts.extend(await asyncio.gather(*state.in_flight))
+            state.in_flight.clear()
         await self.acomplete_multipart_upload(
             spec.key, state.upload_id, state.completed_parts
         )
@@ -997,54 +1037,60 @@ class S3FileStorage(FileStorage):
             spec.key, state.total, spec.media, state.digest, spec.filename
         )
 
+    @staticmethod
+    def _collect_completed_parts(
+        done: set[asyncio.Task[CompletedPart]],
+        completed_parts: list[CompletedPart],
+    ) -> None:
+        first_error: BaseException | None = None
+        for finished in done:
+            exc = finished.exception()
+            if exc is not None:
+                if first_error is None:
+                    first_error = exc
+            else:
+                completed_parts.append(finished.result())
+        if first_error is not None:
+            raise first_error
+
     async def _flush_stream_parts(
         self,
         spec: _StreamTarget,
         state: _StreamState,
         buf: bytearray,
-    ) -> _StreamState:
+    ) -> None:
         use_checksum = bool(spec.options.get("checksum_sha256", True))
-        upload_id = state.upload_id
-        part_num = state.part_num
-        in_flight = state.in_flight
         while len(buf) >= spec.part_size:
-            if not upload_id:
+            if not state.upload_id:
                 upload = await self.acreate_multipart_upload(
                     spec.key,
                     content_type=spec.media,
                     filename=spec.filename,
                     **spec.options,
                 )
-                upload_id = upload.upload_id
-            part_num += 1
-            if part_num > MAX_PART_NUMBER:
+                state.upload_id = upload.upload_id
+            state.part_num += 1
+            if state.part_num > MAX_PART_NUMBER:
                 raise FileTooLarge
             piece = bytes(buf[: spec.part_size])
             del buf[: spec.part_size]
-            in_flight.add(
+            state.in_flight.add(
                 asyncio.create_task(
                     self.aupload_part(
                         spec.key,
-                        upload_id,
-                        part_num,
+                        state.upload_id,
+                        state.part_num,
                         piece,
                         checksum_sha256=use_checksum,
                     )
                 )
             )
-            if len(in_flight) >= spec.workers:
-                done, in_flight = await asyncio.wait(
-                    in_flight, return_when=asyncio.FIRST_COMPLETED
+            if len(state.in_flight) >= spec.workers:
+                done, pending = await asyncio.wait(
+                    state.in_flight, return_when=asyncio.FIRST_COMPLETED
                 )
-                state.completed_parts.extend(f.result() for f in done)
-        return _StreamState(
-            upload_id=upload_id,
-            part_num=part_num,
-            in_flight=in_flight,
-            completed_parts=state.completed_parts,
-            total=state.total,
-            digest=state.digest,
-        )
+                state.in_flight = pending
+                self._collect_completed_parts(done, state.completed_parts)
 
     async def _stream_multipart(
         self,
@@ -1063,7 +1109,7 @@ class S3FileStorage(FileStorage):
                 hasher.update(chunk)
                 buf.extend(chunk)
                 if len(buf) >= spec.part_size:
-                    state = await self._flush_stream_parts(spec, state, buf)
+                    await self._flush_stream_parts(spec, state, buf)
             if not state.upload_id:
                 return await self.aput_object(
                     spec.key,
@@ -1073,15 +1119,9 @@ class S3FileStorage(FileStorage):
                     max_bytes=spec.limit,
                     **spec.options,
                 )
-            final_state = _StreamState(
-                state.upload_id,
-                state.part_num,
-                state.in_flight,
-                state.completed_parts,
-                total,
-                hasher.hexdigest(),
-            )
-            return await self._finish_stream_multipart(spec, final_state, buf)
+            state.total = total
+            state.digest = hasher.hexdigest()
+            return await self._finish_stream_multipart(spec, state, buf)
         except BaseException:
             await self._abort_quietly(
                 state.in_flight, spec.key, state.upload_id or None

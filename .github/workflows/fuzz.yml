@@ -3,9 +3,9 @@ name: Fuzz
 on:
   push:
     branches: [main]
-    paths: ["crates/kiso/**", "fuzz/**"]
+    paths: ["crates/**", "fuzz/**", "Cargo.lock"]
   pull_request:
-    paths: ["crates/kiso/**", "fuzz/**", ".github/workflows/fuzz.yml"]
+    paths: ["crates/**", "fuzz/**", "Cargo.lock", ".github/workflows/fuzz.yml"]
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:

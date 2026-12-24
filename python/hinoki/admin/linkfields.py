@@ -23,6 +23,7 @@ from hinoki.orm.links import LinkSide
 
 SEARCH_PARAM = "link_q_"
 SEARCH_LENGTH = 100
+KEY_DIGITS = 19  # of the longest signed 64-bit integer
 
 
 def side_of(entry: ModelAdmin[Any], name: str) -> LinkSide:
@@ -99,9 +100,30 @@ def scope_of(site: Site, side: LinkSide) -> QuerySet[Any] | None:
 
 def valid_keys(side: LinkSide, raw: Iterable[str]) -> list[Any]:
     """The keys that parse as the target's primary key; the rest are dropped."""
-    result = core.coerce_link_keys(side.spec(), list(raw), True)
+    key_kind = side.target.__field_types__[side.target.__primary_key__].kind
+    posted = [_integer(value) for value in raw] if key_kind == "int" else list(raw)
+    result = core.coerce_link_keys(side.spec(), posted, True)
     keys = result[1] if len(result) > 1 else None
     return list(keys) if result[0] == "ok" and isinstance(keys, list) else []
+
+
+def _integer(raw: str) -> int | str:
+    """A posted integer key as a number; other text stays as it is, and is
+    refused by the key coercion."""
+    digits = raw.removeprefix("-")
+    # Longer than any 64-bit key: left as text, which the key coercion refuses.
+    number = len(digits) <= KEY_DIGITS and digits.isascii() and digits.isdigit()
+    return int(raw) if number else raw
+
+
+async def viewable(
+    site: Site, related: ModelAdmin[Any], query: QuerySet[Any], limit: int
+) -> list[Any]:
+    """At most ``limit`` rows of ``query`` that the caller may view: an admin
+    that overrides ``can`` decides row by row."""
+    if not related.checks_rows():
+        return list(await query.limit(limit))
+    return (await related.visible_rows(site.principal, query))[:limit]
 
 
 async def load_links(
@@ -116,16 +138,25 @@ async def load_links(
         if field.kind != "links":
             continue
         side = side_of(entry, field.name)
-        scope = scope_of(site, side)
+        related = target_admin(site, side)
         found = (
             []
-            if scope is None
-            else await getattr(row, side.declared)
-            .query(within=scope)
-            .limit(side.max_items)
+            if related is None
+            else await viewable(
+                site,
+                related,
+                getattr(row, side.declared).query(
+                    within=related.queryset(site.principal)
+                ),
+                side.max_items,
+            )
         )
         key = side.target.__primary_key__
         values[field.name] = frozenset(str(getattr(item, key)) for item in found)
+
+
+def choice_search(site: Site, param: str) -> str:
+    return site.request.GET.get(param, "").replace("\x00", "")[:SEARCH_LENGTH]
 
 
 def narrow_note(param: str, more: bool) -> str:
@@ -153,8 +184,8 @@ async def bounded_choices(
     key = target.__primary_key__
     if chosen_keys:
         chosen_query = scope.filter(**{f"{key}__in": chosen_keys})
-        rows = await (
-            chosen_query.limit(max_chosen) if max_chosen is not None else chosen_query
+        rows = await viewable(
+            site, related, chosen_query, max_chosen or len(chosen_keys)
         )
     else:
         rows = []
@@ -164,7 +195,7 @@ async def bounded_choices(
     elif search:
         query = scope.filter(**{f"{key}__in": fallback_keys})
     ordered = query.order_by(*(related.ordering or (key,)))
-    more = await ordered.limit(OPTION_LIMIT + 1)
+    more = await viewable(site, related, ordered, OPTION_LIMIT + 1)
     shown = {getattr(item, key): item for item in [*rows, *more[:OPTION_LIMIT]]}
     options = [
         (str(k), related.title_for(site.principal, item)) for k, item in shown.items()
@@ -215,7 +246,7 @@ async def link_lists(
             note = f"You may not view {side.target.__name__} rows."
             updated.append(dataclasses.replace(field, shown_only=True, note=note))
             continue
-        search = site.request.GET.get(SEARCH_PARAM + field.name, "")[:SEARCH_LENGTH]
+        search = choice_search(site, SEARCH_PARAM + field.name)
         selected = values.get(field.name) or ()
         lists[field.name], more = await choices_of(
             site, related, side, selected, search
@@ -236,6 +267,33 @@ def take_links(
     return taken
 
 
+async def link_keys(
+    site: Site, side: LinkSide, row: Any, posted: frozenset[str]
+) -> list[Any]:
+    """The keys to write: the posted ones, each a row the caller may view, plus
+    the linked rows the caller may not view, which a save must not drop."""
+    related = target_admin(site, side)
+    keys = valid_keys(side, posted)
+    if related is None or len(keys) != len(posted):
+        raise Refusal(LINK_REFUSAL)
+    if not related.checks_rows():
+        return sorted(keys)
+    name = side.target.__primary_key__
+    scope = related.queryset(site.principal)
+    chosen = await viewable(
+        site, related, scope.filter(**{f"{name}__in": keys}), len(keys)
+    )
+    if len(chosen) != len(keys):
+        raise Refusal(LINK_REFUSAL)
+    linked = await getattr(row, side.declared).query(within=scope).limit(side.max_items)
+    hidden = [
+        getattr(item, name)
+        for item in linked
+        if not related.can(site.principal, "view", item)
+    ]
+    return sorted({*keys, *hidden})
+
+
 async def save_row(
     site: Site,
     entry: ModelAdmin[Any],
@@ -254,8 +312,9 @@ async def save_row(
         scope = scope_of(site, side)
         if scope is None:
             raise Refusal(LINK_REFUSAL)
+        wanted = await link_keys(site, side, saved, keys)
         try:
-            await getattr(saved, side.declared).write("set", sorted(keys), scope, owner)
+            await getattr(saved, side.declared).write("set", wanted, scope, owner)
         except ModelValidationError:
             raise Refusal(LINK_REFUSAL) from None
         except saved.NotFound:

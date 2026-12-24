@@ -40,15 +40,19 @@ struct Run<'a, V: View> {
     definitions: &'a [Definition<V::Rules>],
     options: &'a Options,
     problems: Vec<Problem>,
-    /// Plain unions being tried right now, and the failed container trials
-    /// among them: the work of nested unions multiplies, so it is capped.
-    trials: usize,
+    /// Total `check` calls made during this validation, and how many of them
+    /// were spent inside union variants that failed. One budget spans the whole
+    /// validation so sibling or nested unions cannot multiply work.
+    steps: usize,
     wasted: usize,
 }
 
-/// Failed container variants one outermost union may burn before the whole
-/// validation is refused.
-const MAX_WASTED_TRIALS: usize = 1024;
+/// Failed union work (`check` calls) one whole validation may spend before the
+/// validation is refused, on top of `WASTED_PER_USEFUL` calls for each call
+/// that was not wasted. A union has at most 16 variants, so a large valid body
+/// stays inside this allowance, which still grows only linearly with the input.
+const MAX_WASTED_WORK: usize = 32_768;
+const WASTED_PER_USEFUL: usize = 32;
 
 pub(super) fn is_composite<R: Rules>(kind: &Kind<R>) -> bool {
     matches!(
@@ -70,7 +74,7 @@ impl<'a, V: View> Run<'a, V> {
             definitions,
             options,
             problems: Vec::new(),
-            trials: 0,
+            steps: 0,
             wasted: 0,
         }
     }
@@ -139,6 +143,11 @@ impl<'a, V: View> Run<'a, V> {
         Ok(None)
     }
 
+    fn over_budget(&self) -> bool {
+        let useful = self.steps.saturating_sub(self.wasted);
+        self.wasted > MAX_WASTED_WORK.saturating_add(useful.saturating_mul(WASTED_PER_USEFUL))
+    }
+
     fn check(
         &mut self,
         node: &Node<V::Rules>,
@@ -146,6 +155,7 @@ impl<'a, V: View> Run<'a, V> {
         path: &str,
         depth: usize,
     ) -> Checked<V> {
+        self.steps = self.steps.saturating_add(1);
         if depth > MAX_DEPTH {
             return Err(Abort::Depth);
         }
@@ -651,37 +661,24 @@ impl<'a, V: View> Run<'a, V> {
         path: &str,
         depth: usize,
     ) -> Checked<V> {
-        if self.trials == 0 {
-            self.wasted = 0;
-        }
-        self.trials += 1;
-        let found = self.try_variants(variants, data, path, depth);
-        self.trials -= 1;
-        found
-    }
-
-    fn try_variants(
-        &mut self,
-        variants: &[Node<V::Rules>],
-        data: &V::Data,
-        path: &str,
-        depth: usize,
-    ) -> Checked<V> {
         let before = self.problems.len();
         for variant in variants {
-            if self.wasted > MAX_WASTED_TRIALS {
+            if self.over_budget() {
                 return Err(Abort::TooMany);
             }
+            let before_steps = self.steps;
+            let before_wasted = self.wasted;
             let tried = match self.check(variant, data, path, depth + 1) {
-                Err(Abort::TooMany) if self.wasted <= MAX_WASTED_TRIALS => None,
+                Err(Abort::TooMany) if !self.over_budget() => None,
                 other => other?,
             };
             self.problems.truncate(before);
             if tried.is_some() {
                 return Ok(tried);
             }
-            if self.trials > 1 && is_composite(&variant.kind) {
-                self.wasted += 1;
+            self.wasted = before_wasted.saturating_add(self.steps - before_steps);
+            if self.over_budget() {
+                return Err(Abort::TooMany);
             }
         }
         self.fail(path, "union", "does not match any allowed type".to_owned())
@@ -1058,6 +1055,10 @@ pub(super) fn is_rfc3339(text: &str) -> bool {
         && bytes.get(16) == Some(&b':')
         && digits(17, 2);
     if !shape {
+        return false;
+    }
+    let hour = (bytes[11] - b'0') * 10 + (bytes[12] - b'0');
+    if hour >= 24 {
         return false;
     }
     let mut at = 19;

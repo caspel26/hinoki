@@ -176,6 +176,8 @@ async def test_autocomplete_above_option_limit_and_scoped_search(
         # Scoped search ?q_author_id=Special narrows to visible matches only
         filtered = await client.get("/admin/books/1", query="q_author_id=Special")
         assert filtered.status == 200
+        nul = await client.get("/admin/books/1", query="q_author_id=Spe%00cial")
+        assert "Special Match" in nul.raw.decode()
         fbody = filtered.raw.decode()
         assert "Special Match" in fbody
         assert "Special Hidden" not in fbody

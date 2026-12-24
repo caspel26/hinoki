@@ -640,22 +640,47 @@ def test_a_repeated_or_missing_query_parameter_is_refused_before_the_upgrade() -
     assert value_of(size, {}, {"size": ["3"]}) == 3
 
 
-async def test_a_cancelled_handler_propagates_without_closing_the_connection() -> None:
-    async def handler(socket: http.WebSocket) -> None:
-        raise asyncio.CancelledError
+class ClosingTransport:
+    """Records the codes a connection was closed with."""
 
-    route = WebSocketRoute(
+    closed = None
+
+    def __init__(self) -> None:
+        self.closes: list[int] = []
+
+    async def close(self, code: int = 1000, reason: str = "") -> bool:
+        self.closes.append(code)
+        return True
+
+
+def socket_route(handler: Any) -> WebSocketRoute:
+    return WebSocketRoute(
         "/x", handler, None, None, None, (), (), None, None, socket="socket"
     )
-    closes: list[int] = []
 
-    class FakeTransport:
-        closed = None
 
-        async def close(self, code: int = 1000, reason: str = "") -> bool:
-            closes.append(code)
-            return True
+async def test_a_cancelled_connection_propagates_without_closing() -> None:
+    async def handler(socket: http.WebSocket) -> None:
+        await asyncio.sleep(30)
 
+    transport = ClosingTransport()
+    serving = asyncio.ensure_future(
+        run(socket_route(handler), transport, Admitted({}, None), "/x")  # type: ignore[arg-type]
+    )
+    await asyncio.sleep(0)
+    serving.cancel()
     with pytest.raises(asyncio.CancelledError):
-        await run(route, FakeTransport(), Admitted({}, None), "/x")  # type: ignore[arg-type]
-    assert closes == []
+        await serving
+    assert transport.closes == []
+
+
+@pytest.mark.parametrize("ending", [asyncio.CancelledError, SystemExit])
+async def test_a_handler_that_ends_by_itself_closes_with_1011(
+    ending: type[BaseException],
+) -> None:
+    async def handler(socket: http.WebSocket) -> None:
+        raise ending
+
+    transport = ClosingTransport()
+    await run(socket_route(handler), transport, Admitted({}, None), "/x")  # type: ignore[arg-type]
+    assert transport.closes == [1011]

@@ -53,6 +53,8 @@ pub struct Signals {
     pub linger: AtomicBool,
     /// The connection is a WebSocket now: its bytes are not HTTP and are not scanned.
     pub upgraded: AtomicBool,
+    /// At least one byte has been read from the client on this connection.
+    pub received: AtomicBool,
 }
 
 const HEAD_END: &[u8] = b"\r\n\r\n";
@@ -378,6 +380,9 @@ impl<T: AsyncRead + Unpin> AsyncRead for Guarded<T> {
         let before = buf.filled().len();
         let polled = Pin::new(&mut this.inner).poll_read(cx, buf);
         if let Poll::Ready(Ok(())) = polled {
+            if buf.filled().len() > before {
+                this.signals.received.store(true, Ordering::Release);
+            }
             if !this.signals.upgraded.load(Ordering::Acquire) {
                 this.framing.feed(&mut buf.filled_mut()[before..]);
             }

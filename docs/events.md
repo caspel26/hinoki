@@ -73,7 +73,7 @@ Handlers run in the order of the `events=` collections, then in registration ord
 | `events.max_handlers` | `16` | Handlers per (event, phase); registering more raises `EventRegistrationError`. |
 | `events.max_depth` | `4` | How deep handlers may emit events from handlers; more raises `EventError`, which stops cycles. |
 
-An `in_transaction` failure or timeout propagates to the writer, which rolls back before any HTTP error is translated. An `after_commit` failure is isolated: the remaining handlers still run.
+An `in_transaction` failure or timeout propagates to the writer, which rolls back before any HTTP error is translated. An `after_commit` failure is isolated: the remaining handlers still run, also when a handler ends with `sys.exit()` or an `asyncio.CancelledError` of its own.
 
 ## Threads of `def` handlers
 

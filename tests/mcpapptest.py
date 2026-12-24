@@ -445,3 +445,22 @@ async def test_mcp_envelope_uses_configured_wire_json() -> None:
     assert reply.status == 200
     assert b'"jsonrpc": "2.0"' in reply.raw
     assert note.status == 202 and note.raw == b""
+
+
+async def test_a_path_argument_cannot_reach_a_sibling_or_be_decoded_twice() -> None:
+    @http.get("/notes/special", access=reader)
+    async def special(request: Request) -> NoteOut:
+        return NoteOut(title="sibling", owner="nobody")
+
+    app = Hinoki()
+    app.include(special, read_note)
+    app.include(*expose_as_mcp(app, tools=["*.read_note"], access=reader))
+    async with ASGIClient(app) as client:
+        name = (await call(client, rpc("tools/list"))).body["result"]["tools"][0][
+            "name"
+        ]
+        empty = await tool(client, name, note_id="")
+        assert empty["isError"] is True
+        for value in ("special", "a%2Fb", "a b/c"):
+            got = await tool(client, name, note_id=value)
+            assert got["structuredContent"]["title"] == value

@@ -29,10 +29,34 @@ from hinoki.mail import EmailModule, TemplateBase, TemplateError
 from hinoki.routing import Route
 from hinoki.schema import Schema
 from hinoki.settings import SecuritySettings
+from hinoki.websocket import WebSocketRoute
 
 if TYPE_CHECKING:
     from hinoki.app import Hinoki
     from hinoki.orm.introspect import Live
+
+__all__ = [
+    "Actions",
+    "Diagnostic",
+    "EmailTemplatesMatch",
+    "Imports",
+    "MatchLiveDefaults",
+    "MatchLiveSchema",
+    "Models",
+    "Phase",
+    "Project",
+    "RequireAccess",
+    "RequireAtomic",
+    "RequireConsistentErrors",
+    "Rule",
+    "RuleSet",
+    "Schemas",
+    "Severity",
+    "Status",
+    "Transactions",
+    "qualified",
+    "where",
+]
 
 SCHEMA_VERSION = 2  # 2: status "warning" and summary.warning
 
@@ -97,7 +121,19 @@ class Project:
     live: Live | None = None
 
 
-def qualified(route: Route) -> str:
+type Action = Route | WebSocketRoute
+
+
+def actions(app: Hinoki) -> Iterator[Action]:
+    yield from app.routes
+    yield from app.websockets
+
+
+def method(route: Action) -> str:
+    return "WEBSOCKET" if isinstance(route, WebSocketRoute) else route.method
+
+
+def qualified(route: Action) -> str:
     """Stable identity of an action. An inherited action is named after the API
     class it is mounted on, so two subclasses of one base never share a name."""
     if route.owner is not None:
@@ -244,11 +280,22 @@ def failing(diagnostics: Iterable[Diagnostic]) -> list[Diagnostic]:
     ]
 
 
-def matches(route: Route, patterns: Iterable[str]) -> bool:
+def matches(route: Action, patterns: Iterable[str]) -> bool:
     """``fnmatch`` against the action's full qualified name (so ``health`` alone
     never exempts a ``health`` action in another module; write ``*.health``)."""
     name = qualified(route)
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def protected(route: Action) -> bool:
+    if route.access is not None or route.public_reason is not None:
+        return True
+    # Negotiation is mandatory when protocols are declared.
+    return (
+        isinstance(route, WebSocketRoute)
+        and bool(route.subprotocols)
+        and all(policy is not None for _, policy in route.subprotocols)
+    )
 
 
 class RequireAccess(Rule):
@@ -273,15 +320,15 @@ class RequireAccess(Rule):
 
     def check(self, project: Project) -> Iterator[Diagnostic]:
         hit = 0
-        for route in project.app.routes:
+        for route in actions(project.app):
             if not matches(route, [self.match]):
                 continue
             hit += 1
             if matches(route, self.exceptions):
                 continue
-            if route.access is None and route.public_reason is None:
+            if not protected(route):
                 yield self.diagnostic(
-                    f"{route.method} {route.path} ({route.handler.__qualname__}) "
+                    f"{method(route)} {route.path} ({route.handler.__qualname__}) "
                     "declares no access policy",
                     where(route.handler),
                     subject=qualified(route),
@@ -460,12 +507,17 @@ class ForbidExposure(Rule):
         return f"Schemas.forbid_exposure({', '.join(sorted(self.fields))})"
 
     def check(self, project: Project) -> Iterator[Diagnostic]:
-        for route in project.app.routes:
-            hints = hints_of(route.handler)
+        for route in actions(project.app):
+            if isinstance(route, WebSocketRoute):
+                if route.reply is None:
+                    continue
+                hints = {"return": route.reply}
+            else:
+                hints = hints_of(route.handler)
             annotation = hints.get("return", None)
             if "return" not in hints or is_opaque(annotation):
                 yield self.diagnostic(
-                    f"{route.method} {route.path}: the return type does not name "
+                    f"{method(route)} {route.path}: the return type does not name "
                     "its schema, so exposure cannot be checked",
                     where(route.handler),
                     Status.UNVERIFIABLE,
@@ -476,7 +528,7 @@ class ForbidExposure(Rule):
                 for name in sorted(self.fields & served_names(schema)):
                     yield self.diagnostic(
                         f"{schema.__name__}.{name} is exposed by "
-                        f"{route.method} {route.path}",
+                        f"{method(route)} {route.path}",
                         where(schema),
                         subject=f"{schema.__module__}.{schema.__qualname__}.{name}",
                     )
@@ -659,20 +711,29 @@ class RequirePermissions(Rule):
         )
 
     def check(self, project: Project) -> Iterator[Diagnostic]:
-        for route in project.app.routes:
+        for route in actions(project.app):
             if not matches(route, [self.match]) or matches(route, self.exceptions):
                 continue
-            if route.access is not None and not route.access.permissions:
+            policies = [route.access]
+            if isinstance(route, WebSocketRoute):
+                policies.extend(policy for _, policy in route.subprotocols)
+            if any(
+                policy is not None and not policy.permissions for policy in policies
+            ):
                 yield self.diagnostic(
-                    f"{route.method} {route.path} ({route.handler.__qualname__}) "
+                    f"{method(route)} {route.path} ({route.handler.__qualname__}) "
                     "names an Access policy without permissions",
                     where(route.handler),
                     subject=qualified(route),
                 )
 
 
-def request_schemas(route: Route) -> Iterator[type[Schema]]:
+def request_schemas(route: Action) -> Iterator[type[Schema]]:
     """Schema classes the action accepts (every parameter, not the return type)."""
+    if isinstance(route, WebSocketRoute):
+        if route.message is not None:
+            yield route.message
+        return
     for name, annotation in hints_of(route.handler).items():
         if name != "return":
             yield from schemas_in(annotation)
@@ -705,7 +766,7 @@ class RequireStringLimits(Rule):
 
     def check(self, project: Project) -> Iterator[Diagnostic]:
         seen: set[type[Schema]] = set()
-        for route in project.app.routes:
+        for route in actions(project.app):
             for schema in reachable(request_schemas(route)):
                 if schema in seen:
                     continue
@@ -714,7 +775,7 @@ class RequireStringLimits(Rule):
                     if has_unbounded_text(spec.ftype):
                         yield self.diagnostic(
                             f"{schema.__name__}.{name} is read from "
-                            f"{route.method} {route.path} without a max_length",
+                            f"{method(route)} {route.path} without a max_length",
                             where(schema),
                             subject=f"{schema.__module__}.{schema.__qualname__}.{name}",
                         )

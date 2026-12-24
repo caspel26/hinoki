@@ -445,3 +445,72 @@ async def test_notify_outside_a_task_schedules_the_delivery() -> None:
             break
         await asyncio.sleep(0)
     assert seen == ["native"]
+
+
+@pytest.mark.parametrize("error", [SystemExit, asyncio.CancelledError])
+@pytest.mark.parametrize("inside", [True, False])
+async def test_an_after_commit_handler_that_ends_abnormally_is_isolated(
+    database: Database,
+    caplog: pytest.LogCaptureFixture,
+    error: type[BaseException],
+    inside: bool,
+) -> None:
+    handlers = events.Handlers()
+    seen: list[str] = []
+
+    @handlers.after_commit(Noted)
+    async def leaves(event: Noted) -> None:
+        raise error
+
+    @handlers.after_commit(Noted)
+    async def after(event: Noted) -> None:
+        seen.append(event.text)
+
+    bus = bus_of(handlers)
+    with caplog.at_level(logging.ERROR, logger="hinoki.events"):
+        if inside:
+            async with database.atomic():
+                await bus.emit(Noted("x"))
+        else:
+            await bus.emit(Noted("x"))
+    assert seen == ["x"]
+    assert bus.stats() == {
+        ("Noted", "after_commit", "error"): 1,
+        ("Noted", "after_commit", "ok"): 1,
+    }
+    assert "leaves failed" in caplog.text
+
+
+async def test_a_cancelled_emit_stops_at_the_handler_it_reached() -> None:
+    handlers = events.Handlers()
+    seen: list[str] = []
+    waiting = asyncio.Event()
+
+    @handlers.after_commit(Noted)
+    async def waits(event: Noted) -> None:
+        waiting.set()
+        await asyncio.sleep(30)
+
+    @handlers.after_commit(Noted)
+    async def after(event: Noted) -> None:
+        seen.append(event.text)
+
+    task = asyncio.ensure_future(bus_of(handlers).emit(Noted("x")))
+    await waiting.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert seen == []
+
+
+async def test_notify_survives_a_delivery_that_exits(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def leave(_event: object) -> None:
+        raise SystemExit(3)
+
+    bus = bus_of()
+    monkeypatch.setattr(bus, "emit", leave)
+    with caplog.at_level(logging.ERROR, logger="hinoki.events"):
+        await bus.notify(Noted("x"))
+    assert "delivering Noted failed" in caplog.text

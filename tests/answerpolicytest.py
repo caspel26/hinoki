@@ -277,10 +277,12 @@ async def test_a_handler_cannot_hand_the_policy_names_back(
 async def test_hsts_stays_on_an_opted_out_route(kind: str) -> None:
     settings: dict[str, Any] = {
         "security": SecuritySettings(hsts_seconds=3600),
-        "server": ServerSettings(trusted_proxies=("127.0.0.1/32",)),
+        "server": ServerSettings(
+            trusted_proxies=("127.0.0.1/32",), forwarded_headers="forwarded"
+        ),
     }
     async with STARTERS[kind](answer_app(**settings)) as send:
-        proto = [("x-forwarded-proto", "https")]
+        proto = [("forwarded", "proto=https")]
         secure = await call(send, "/plain", headers=proto)
         assert secure.headers[HSTS] == "max-age=3600"
         assert has_none(secure, FRAME, REFERRER)

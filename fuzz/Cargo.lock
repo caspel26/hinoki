@@ -669,7 +669,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hinoki-bindings"
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -706,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "hinoki-mail"
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -722,10 +722,12 @@ dependencies = [
 
 [[package]]
 name = "hinoki-orm"
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 dependencies = [
  "bytes",
+ "deadpool",
  "deadpool-postgres",
+ "lru",
  "mysql_async",
  "percent-encoding",
  "rustls",
@@ -742,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "hinoki-outbound"
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",
@@ -759,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "hinoki-ratelimit"
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 dependencies = [
  "hinoki-orm",
  "percent-encoding",
@@ -769,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "hinoki-template"
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 
 [[package]]
 name = "hmac"
@@ -1022,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "kiso"
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 dependencies = [
  "brotli",
  "bytes",

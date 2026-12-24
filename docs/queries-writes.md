@@ -261,7 +261,19 @@ item = await Item.aupsert(
 )
 ```
 
-PostgreSQL and SQLite compile to `ON CONFLICT (...) DO UPDATE` (or `DO NOTHING`
-with `update_fields=()`), while MySQL and MariaDB compile to
-`ON DUPLICATE KEY UPDATE` (or `INSERT IGNORE`). `abulk_upsert` / `bulk_upsert`
-write validated rows in bounded batches inside a single transaction.
+Use a primary key or a unique key for `conflict_target`. An update returns
+the stored row even when all assigned values already match. Pass
+`update_fields=()` to skip an existing row and return `None` on that
+conflict. With `returning=False`, both inserts and updates return `None`.
+
+PostgreSQL and SQLite use `ON CONFLICT`. MySQL and MariaDB require the key
+to be declared on the model. Hinoki tries the insert in a transaction, with an
+`ON DUPLICATE KEY UPDATE` that changes nothing and locks the duplicate row, so
+concurrent upserts of one key wait for each other instead of deadlocking. Then
+it locks the row matching the requested key and updates only that row. If only a different unique key conflicts, the write raises
+`UniqueViolation`, including with `update_fields=()`.
+
+`abulk_upsert` and `bulk_upsert` write validated rows in bounded batches
+inside one transaction. MySQL and MariaDB resolve each row separately and
+count one for an insert, two for a changed update and zero for a skipped
+or unchanged row.

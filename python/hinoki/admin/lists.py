@@ -18,7 +18,8 @@ from hinoki.admin.site import MAX_PAGE, ListState, Site  # noqa: F401
 from hinoki.admin.templates import Raw, escape
 from hinoki.auth import Caller
 from hinoki.http.response import Response
-from hinoki.orm import Q, QuerySet
+from hinoki.orm import Q, QuerySet, current_database
+from hinoki.orm.queryset import column_kind
 from hinoki.pagination import Page, PageParams
 from hinoki.ui.contexts import BulkAction, Heading, Html, Row
 
@@ -66,6 +67,26 @@ def key_in(column: str, keys: list[Any]) -> Q:
     return Q(**conditions)
 
 
+def sort_target(entry: ModelAdmin[Any], name: str) -> str:
+    """The column a heading can order by on this database, if any."""
+    if name in entry.masked:
+        return ""
+    own = entry.model.__columns__
+    target = name if name in own else getattr(entry, "sort_fields", {}).get(name, "")
+    related = relation_column(entry.model, target)
+    if related is not None:
+        kind = column_kind(related[0].model, related[1])
+    elif target in own:
+        kind = column_kind(entry.model, target)
+    else:
+        return ""
+    if kind == "jsonvalue" or (
+        kind == "decimal" and current_database().dialect == "sqlite"
+    ):
+        return ""
+    return target
+
+
 def apply_state(
     entry: ModelAdmin[Any], query: QuerySet[Any], state: ListState
 ) -> QuerySet[Any]:
@@ -73,13 +94,10 @@ def apply_state(
         query = query.filter(**dict(entry.tab_list[state.view - 1].filters))
     if state.q and entry.search:
         query = matching(entry, query, state.q)
-    shown = set(entry.shown_columns())
-    own = set(entry.model.__columns__)
-    if state.sort in shown:
-        sort_fields = getattr(entry, "sort_fields", {})
-        target = state.sort if state.sort in own else sort_fields.get(state.sort, "")
-        if target in own or relation_column(entry.model, target):
-            return query.order_by(("-" if state.direction == "desc" else "") + target)
+    if state.sort in entry.shown_columns() and (
+        target := sort_target(entry, state.sort)
+    ):
+        return query.order_by(("-" if state.direction == "desc" else "") + target)
     if entry.ordering:
         return query.order_by(*entry.ordering)
     return query
@@ -115,11 +133,9 @@ def _heading_for_column(site: Site, slug: str, name: str) -> Heading:
 
 
 def table_head(site: Site, slug: str, entry: ModelAdmin[Any], bulk: bool) -> Raw:
-    columns = set(entry.model.__columns__)
-    sort_fields = getattr(entry, "sort_fields", {})
     headings = tuple(
         _heading_for_column(site, slug, name)
-        if name in columns or name in sort_fields
+        if sort_target(entry, name)
         else Heading(label=column_label(name), href="", sort="")
         for name in entry.shown_columns()
     )

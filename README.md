@@ -132,7 +132,7 @@ Install Hinoki from PyPI as `hinoki-api` with [uv](https://docs.astral.sh/uv/); 
 uv tool install hinoki-api
 hinoki new blog   # asks for database, server, agent files, MCP, skills, git, install and a first app
 cd blog
-hinoki dev        # API docs at http://127.0.0.1:8000/docs
+uv run hinoki dev # API docs at http://127.0.0.1:8000/docs
 ```
 
 From a second terminal, once `hinoki dev` reports that it is listening, `curl http://127.0.0.1:8000/health` returns `{"status":"ok"}`. The [Quick start](docs/quick-start.md) walks through the prompts.
@@ -155,9 +155,9 @@ requires = []
 ```
 
 ```sh
-hinoki dev      # serve on Kiso, reload on changes
-hinoki check    # run the project's rules
-hinoki routes   # list every route with its access policy
+uv run hinoki dev      # serve on Kiso, reload on changes
+uv run hinoki check    # run the project's rules
+uv run hinoki routes   # list every route with its access policy
 ```
 
 An app holds models, `Schema` classes at the API boundary, access policies and routes. Answer yes to "Create an app now?" in `hinoki new` (or pass `--app posts`), or run `hinoki app create posts` later; either registers the app in `hinoki.toml` as above.

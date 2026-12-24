@@ -30,6 +30,14 @@ from hinoki.orm.model import MARK, FieldMeta
 from hinoki.orm.naming import MIGRATION_LEDGER, table_names_conflict
 from hinoki.target import add_project_to_import_path
 
+__all__ = [
+    "Operation",
+    "Plan",
+    "State",
+    "create_table_sql",
+    "table_state",
+]
+
 MAX_IDENTIFIER = 63  # PostgreSQL truncates longer names
 UNIQUE_KEYS: tuple[tuple[str, Any], ...] = (("unique", []), ("unique_names", {}))
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}")

@@ -22,6 +22,8 @@ from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 from urllib.parse import unquote_to_bytes
 
+from hinoki.runtime.endings import handler_error
+
 Headers = list[tuple[str, str]]
 StartResponse = Callable[..., Callable[[bytes], object]]
 WSGIApp = Callable[[dict[str, Any], StartResponse], Iterable[bytes]]
@@ -257,6 +259,12 @@ class Bridge:
             )
             stream(responder, result)
             complete = True
+        except Exception:
+            raise
+        except BaseException as exc:
+            # The host prints what is raised here, and printing a ``SystemExit``
+            # ends the process.
+            raise handler_error(exc) from exc
         finally:
             if complete:
                 close_quietly(result)
@@ -270,8 +278,14 @@ class Bridge:
 def close(result: Iterable[bytes] | None) -> None:
     """Call the iterable's ``close()``, if it has one."""
     method = getattr(result, "close", None)
-    if method is not None:
+    if method is None:
+        return
+    try:
         method()
+    except Exception:
+        raise
+    except BaseException as exc:
+        raise handler_error(exc) from exc
 
 
 def close_quietly(result: Iterable[bytes] | None) -> None:

@@ -93,6 +93,7 @@ from hinoki.runtime.binding import (
 )
 from hinoki.runtime.crudfailures import crud_error_plan
 from hinoki.runtime.deprecation import Reminders
+from hinoki.runtime.endings import handler_error, unwinding
 from hinoki.runtime.executor import ExecutorSaturated, SyncExecutor
 from hinoki.runtime.inline import RequestDeadline, run_inline
 from hinoki.runtime.inputerrors import input_answer
@@ -724,9 +725,12 @@ class Pipeline:
             return HTTPError(
                 HTTPStatus.SERVICE_UNAVAILABLE, "overloaded", RETRY_LATER
             ).response
-        except Exception as exc:
+        except BaseException as exc:
             return await error_response(
-                self._default_error(exc), rid, self.app.errors, self.debug
+                self._default_error(handler_error(exc)),
+                rid,
+                self.app.errors,
+                self.debug,
             )
 
     async def _admit_with_session(
@@ -1114,8 +1118,8 @@ class Pipeline:
                 )
             else:
                 response = await error_response(exc, rid, self.app.errors, self.debug)
-        except Exception as exc:
-            response = await self.native_failure(exc, rid)
+        except BaseException as exc:
+            response = await self.native_failure(handler_error(exc), rid)
         return response
 
     def native_failure_now(self, exc: Exception, rid: str) -> Response | None:
@@ -1172,6 +1176,12 @@ class Pipeline:
                 exc=exc,
             )
         return await error_response(exc, rid, self.app.errors, self.debug)
+
+    def has_tracing(self) -> bool:
+        """Whether a ``TracingModule`` is active or configured on the app."""
+        return self.ctx.find(TracingModule) is not None or any(
+            isinstance(module, TracingModule) for module in self.app.modules
+        )
 
     def _ensure_base_context(self) -> contextvars.Context:
         version = self.ctx._version
@@ -1263,15 +1273,19 @@ class Pipeline:
                 )
             else:
                 response = await error_response(exc, rid, self.app.errors, self.debug)
-        except Exception as exc:
-            response = await self.native_failure(exc, rid)
+        except BaseException as exc:
+            response = await self.native_failure(handler_error(exc), rid)
         return response
 
     async def _unwind(
         self, rid: str, work: Awaitable[Response], reason: str
     ) -> Response:
         try:
-            return await work
+            token = unwinding.set(True)
+            try:
+                return await work
+            finally:
+                unwinding.reset(token)
         # Only our own deadline is absorbed, any other cancellation is re-raised.
         except asyncio.CancelledError:  # NOSONAR
             task = asyncio.current_task()
@@ -1281,8 +1295,8 @@ class Pipeline:
                     self.app.errors.formatter,
                 )
             raise
-        except Exception as exc:
-            return await self.native_failure(exc, rid)
+        except BaseException as exc:
+            return await self.native_failure(handler_error(exc), rid)
 
     def _request_id(self, scope: Scope, trusted: bool) -> str:
         """The trusted inbound request id when configured and valid, else a new
@@ -1483,9 +1497,12 @@ class Pipeline:
                 self.app.errors.formatter,
                 exc=exc,
             )
-        except Exception as exc:
+        except BaseException as exc:
             return await error_response(
-                self._default_error(exc), rid, self.app.errors, self.debug
+                self._default_error(handler_error(exc)),
+                rid,
+                self.app.errors,
+                self.debug,
             )
 
     def _bound(
@@ -1668,8 +1685,8 @@ class Pipeline:
                 response = await self._dispatch_request(
                     scope, source, binding, path_params, headers
                 )
-            except Exception as exc:
-                response = await self._translated(exc, rid)
+            except BaseException as exc:
+                response = await self._translated(handler_error(exc), rid)
             if response.stream is not None:
                 produced.append(response.stream)
                 return response.stream.answer
@@ -1932,13 +1949,15 @@ class Pipeline:
             raw_body,
         )
         caller_id = str(principal.id) if principal is not None else None
+        client = scope.get("client")
         skey = storage_key_for(
             policy,
             binding.route.method,
             binding.route.path,
             clean_key,
             caller_id,
-            scope.get("client"),
+            # The address only: the port changes with every connection.
+            str(client[0]) if client and client[0] else None,
         )
         storage = policy.resolve_storage()
         outcome, record = await _claim_with_wait(storage, skey, req_hash, policy)
@@ -1968,8 +1987,12 @@ class Pipeline:
             skey,
             req_hash,
             response.status,
+            # A cookie is a credential of the first answer (a session token): it is
+            # never written to the store, so a replay has none.
             tuple(
-                (k.decode("latin-1"), v.decode("latin-1")) for k, v in response.headers
+                (k.decode("latin-1"), v.decode("latin-1"))
+                for k, v in response.headers
+                if k.lower() != b"set-cookie"
             ),
             response.body,
             policy.ttl,

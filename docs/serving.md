@@ -11,8 +11,8 @@ related:
 From the project directory:
 
 ```sh
-hinoki dev
-hinoki serve
+uv run hinoki dev
+uv run hinoki serve
 ```
 
 `hinoki dev` reloads on every change while you work; `hinoki serve` runs without
@@ -27,7 +27,7 @@ the documentation page under the `listening on` line, for example
 terminal that takes colour (plain text in a pipe, in CI or with `NO_COLOR` set);
 nothing is printed when `docs_url` is unset.
 `hinoki serve` prints it too when it runs a supervisor (more than one worker),
-but not with a single worker, which runs in the command's own process.
+which it always does unless there is one worker and `server.sighup = "stop"`.
 
 Each worker imports the target, then opens what the application owns (database
 pool, modules) in its lifespan and closes it on shutdown. Importing your code
@@ -167,7 +167,7 @@ granian --interface asgi notes.main:app
 
 ## Metrics and tracing
 
-Kiso exports Prometheus metrics (off by default; see [export Prometheus metrics](metrics.md)). Hinoki ships no tracing integration and no health route besides the optional [startup probe](#optional-startup-probe). On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:
+Kiso exports Prometheus metrics (off by default; see [export Prometheus metrics](metrics.md)). For request traces, register `TracingModule` ([tracing](tracing.md)). Hinoki adds no health route besides the optional [startup probe](#optional-startup-probe). On an ASGI server such as Granian there is no built-in exporter, and the application is a plain ASGI callable, so wrap it with the instrumentation you already use, or with a few lines of your own:
 
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 ```python
@@ -254,7 +254,7 @@ sockets, TLS, the access log, the limits and the end of the response.
 * **Request body.** Read in full before the call, up to `execution.max_body_bytes`: `413` above it, `408` if it stalls, `400` if malformed. Kiso therefore answers `413` for a body Granian's WSGI interface would pass on (Granian has no limit).
 * **Request path.** A path whose decoded form holds a NUL byte or a `.` or `..` segment (`%00`, `%2e%2e`, `%2f` included) answers `400` before the application is called.
 * **Request headers.** Each becomes `HTTP_*` in the environment, and repeats are joined by a comma; repeated `Cookie` headers (one per cookie, as HTTP/2 clients send them) are joined by `; `. A header whose name contains an underscore is dropped, because `X_Foo` and `X-Foo` would both become `HTTP_X_FOO`; a client could otherwise pose as a header your proxy sets, such as `Remote-User`. Use dashes in custom header names.
-* **Response.** Streamed: the head goes out with the first piece, a slow client slows the application down (a bounded buffer), and a client that leaves makes the next write fail and closes the iterable. An exception before the head answers `500` with an empty body and the traceback in the log; after it, the stream is reset instead of ending as complete. A header value with a line break or another control character is an error in `start_response`, so it answers `500` with the traceback too. A body shorter or longer than the `Content-Length` the application set closes the connection with an error line from Kiso. A `close()` of the iterable that raises after the whole body was sent is logged by the `hinoki.runtime` logger, and the response still ends normally.
+* **Response.** Streamed: the head goes out with the first piece, a slow client slows the application down (a bounded buffer), and a client that leaves makes the next write fail and closes the iterable. An exception before the head answers `500` with an empty body and the traceback in the log; after it, the stream is reset instead of ending as complete. `sys.exit()` in the application counts as such an exception and does not stop the worker. A header value with a line break or another control character is an error in `start_response`, so it answers `500` with the traceback too. A body shorter or longer than the `Content-Length` the application set closes the connection with an error line from Kiso. A `close()` of the iterable that raises after the whole body was sent is logged by the `hinoki.runtime` logger, and the response still ends normally.
 * **Timeout.** `execution.request_timeout` bounds the time until the response starts (`504`) and, once it has started, the silence between two pieces of the body: an application that stays quiet longer has its stream reset and its iterable closed. A slow client does not count, only a slow application. A running sync call cannot be stopped; it keeps its thread until it returns.
 * **Applies:** TLS and HTTP/2, `access_log` and `access_log_format`, `server_timing`, `max_connections`, header and body timeouts, `--workers` and graceful shutdown (`lifecycle.shutdown_timeout`).
 * **Does not apply:** the native lane (`native_dispatch` is refused), host, CORS and redirect policies of the server (a wrapped Hinoki application still applies its own), and `trusted_proxies` (refused: the client address is the TCP peer).
@@ -281,6 +281,7 @@ Before the first deployment:
 
 - Run `uv run hinoki check` and `uv run pytest`; both must pass.
 - Set `debug` off and narrow [`allowed_hosts`](web-security.md#allowed_hosts) to your host names.
+- Decide whether the API documentation stays public. A generated project turns the page off with an empty `<PREFIX>_DOCS__DOCS_URL`; to stop serving the OpenAPI document too, leave `<PREFIX>_DOCS__OPENAPI_URL` empty as well.
 - Serve over HTTPS, with the TLS files or a proxy listed in `trusted_proxies`.
 - Give secrets (`Secret` settings, `cursor_secret`) through the environment, never the repository.
 - Apply migrations once per deployment, from one process, not from every worker's startup.
@@ -293,7 +294,7 @@ Before the first deployment:
 - `hinoki dev` reloads with `watchfiles`, also part of the `granian` extra, on either server; without it `dev` exits with that message and `serve` still works.
 - `--workers` outside the supported range is refused on Kiso; `0` means "use `server.workers`".
 - `--interface wsgi` with `server.native_dispatch` or `server.trusted_proxies` set on Kiso exits with status `2` and names the setting.
-- `WSGIAdapter` raises `WSGIStartupError` when `server.trust_forwarded_host` is set with the default `x-forwarded` family, on every WSGI server; with `server.forwarded_headers = "forwarded"` it starts (see [forwarded host](web-security.md#forwarded-host) and [the `Forwarded` header](web-security.md#the-forwarded-header)).
+- `WSGIAdapter` raises `WSGIStartupError` when `server.trusted_proxies` or `server.trust_forwarded_host` is set with the default `x-forwarded` family, on every WSGI server; with `server.forwarded_headers = "forwarded"` it starts (see [forwarded host](web-security.md#forwarded-host) and [the `Forwarded` header](web-security.md#the-forwarded-header)).
 - `--interface wsgi` with a `Hinoki` application or a non-callable exits with an error that points to `WSGIAdapter`. A factory exits with status `2`: `error: wsgi:create_app is a factory; for --interface wsgi name a WSGI callable, such as WSGIAdapter(app) from hinoki.wsgi`. Build the application at import time instead, as in `wsgi_app = WSGIAdapter(create_app())`.
 - A Kiso-only setting under `--server granian` exits with status `2` and names the setting.
 

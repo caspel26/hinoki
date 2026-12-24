@@ -1,5 +1,6 @@
 """The ``debug``, ``allowed_hosts`` and ``cors`` settings and what they change."""
 
+import dataclasses
 import io
 import json
 import logging
@@ -281,7 +282,9 @@ async def test_forwarded_chain_without_an_untrusted_client_uses_socket_peer() ->
 
 
 def test_wsgi_uses_the_same_trusted_proxy_policy() -> None:
-    settings = trusted_proxy_settings()
+    shared = trusted_proxy_settings()
+    server = dataclasses.replace(shared.server, forwarded_headers="forwarded")
+    settings = dataclasses.replace(shared, server=server)
     adapter = WSGIAdapter(Hinoki(settings=settings, include=[proxy_info]))
     answer: dict[str, Any] = {}
 
@@ -304,8 +307,7 @@ def test_wsgi_uses_the_same_trusted_proxy_policy() -> None:
                     "wsgi.input": io.BytesIO(),
                     "CONTENT_LENGTH": "0",
                     "HTTP_HOST": "raw.example.test",
-                    "HTTP_X_FORWARDED_PROTO": "https",
-                    "HTTP_X_FORWARDED_FOR": "198.51.100.9",
+                    "HTTP_FORWARDED": "for=198.51.100.9;proto=https",
                     "HTTP_X_CORRELATION_ID": "gateway-42",
                 },
                 start_response,

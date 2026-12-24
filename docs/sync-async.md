@@ -88,7 +88,7 @@ def load_summary(database: Database, cache: Cache) -> Summary | None:
     ...
 ```
 
-`run_sync` runs the coroutine on the worker's event loop, preserves the caller's context, and raises `RuntimeError` if called on the event loop or outside a Hinoki sync context.
+`run_sync` runs the coroutine on the worker's event loop, preserves the caller's context, raises in the calling thread what the coroutine raised (a `SystemExit` included: it does not end the event loop), and raises `RuntimeError` if called on the event loop or outside a Hinoki sync context.
 
 ## Scripts and other synchronous code
 

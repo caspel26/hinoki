@@ -137,7 +137,7 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         return asyncio.run(main())
-    except (KeyboardInterrupt, SystemExit):
+    except KeyboardInterrupt:
         return 0
     except Exception as error:
         print(f"error: {error}", file=sys.stderr)

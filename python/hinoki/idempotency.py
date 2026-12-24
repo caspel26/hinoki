@@ -9,9 +9,9 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
-from hinoki.cache import Cache, cache_var
+from hinoki.cache import Cache, _json_bytes, cache_var
 from hinoki.db import Database, UniqueViolation
 from hinoki.orm.context import current_database
 
@@ -28,6 +28,7 @@ MAX_TTL = 31_536_000
 MAX_KEY_LIMIT = 512
 MIN_VISIBLE_ASCII = 0x21
 MAX_VISIBLE_ASCII = 0x7E
+CLAIM_ATTEMPTS = 3
 TABLE = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 ClaimOutcome = Literal["claimed", "replay", "in_flight", "mismatch"]
 ScopeKind = Literal["caller", "client", "global"]
@@ -275,26 +276,34 @@ class CacheIdempotency:
         del ttl
         cache = self._get_cache()
         full_key = f"{self.prefix}{storage_key}"
-        raw = await cache.aget(full_key)
-        if isinstance(raw, str | bytes):
-            data = json.loads(raw)
-            if data["hash"] != request_hash:
-                return "mismatch", None
-            if data["in_flight"]:
-                return "in_flight", None
-            headers = tuple((str(k), str(v)) for k, v in data["headers"])
-            body = base64.b64decode(str(data["body"]).encode("ascii"))
-            return "replay", IdempotencyRecord(
-                request_hash=request_hash,
-                in_flight=False,
-                status=int(data["status"]),
-                headers=headers,
-                body=body,
-                expires_at=0.0,
-            )
-        payload = json.dumps({"hash": request_hash, "in_flight": True})
-        await cache.aset(full_key, payload, ttl=in_flight_ttl)
-        return "claimed", None
+        payload = _json_bytes(json.dumps({"hash": request_hash, "in_flight": True}))
+        for _ in range(CLAIM_ATTEMPTS):
+            if await cache.aset_bytes_when(
+                full_key, payload, ttl=in_flight_ttl, nx=True
+            ):
+                return "claimed", None
+            raw = await cache.aget(full_key)
+            if isinstance(raw, str | bytes):
+                return self._existing(json.loads(raw), request_hash)
+            # The holder released its claim, or it expired: try to take it.
+        return "in_flight", None
+
+    @staticmethod
+    def _existing(
+        data: dict[str, Any], request_hash: str
+    ) -> tuple[ClaimOutcome, IdempotencyRecord | None]:
+        if data["hash"] != request_hash:
+            return "mismatch", None
+        if data["in_flight"]:
+            return "in_flight", None
+        return "replay", IdempotencyRecord(
+            request_hash=request_hash,
+            in_flight=False,
+            status=int(data["status"]),
+            headers=tuple((str(k), str(v)) for k, v in data["headers"]),
+            body=base64.b64decode(str(data["body"]).encode("ascii")),
+            expires_at=0.0,
+        )
 
     async def complete(
         self,

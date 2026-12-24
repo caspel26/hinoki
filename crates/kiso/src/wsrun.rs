@@ -207,20 +207,34 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Driver<S> {
     async fn drive(&mut self, stop: &mut watch::Receiver<bool>) {
         let mut buffer = vec![0_u8; READ_CHUNK];
         loop {
+            if self.open() && *stop.borrow() {
+                if matches!(
+                    self.begin_close(ws::GOING_AWAY, "server shutdown").await,
+                    Flow::End
+                ) {
+                    return;
+                }
+                continue;
+            }
             let deadline = self.next_deadline();
+            if Instant::now() >= deadline {
+                if matches!(self.on_timer().await, Flow::End) {
+                    return;
+                }
+                continue;
+            }
             let flow = tokio::select! {
-                biased;
                 () = stopped(stop), if self.open() => {
                     self.begin_close(ws::GOING_AWAY, "server shutdown").await
                 }
+                () = sleep_until(deadline) => self.on_timer().await,
                 permit = room(self.inbound.clone()), if self.pending.is_some() => {
                     self.deliver(permit).await
                 }
+                item = self.outbound.recv(), if self.open() => self.on_outbound(item).await,
                 read = self.stream.read(&mut buffer), if self.pending.is_none() => {
                     self.on_read(read, &buffer).await
                 }
-                item = self.outbound.recv(), if self.open() => self.on_outbound(item).await,
-                () = sleep_until(deadline) => self.on_timer().await,
             };
             if matches!(flow, Flow::End) {
                 return;
@@ -749,5 +763,37 @@ mod tests {
             rig.from_client.recv().await,
             Some(Message::Text("hello".into()))
         );
+    }
+
+    #[tokio::test]
+    async fn a_ping_flood_does_not_starve_close_or_idle_timeout() {
+        let config = Config {
+            idle_timeout: Some(Duration::from_millis(60)),
+            close_timeout: Duration::from_millis(60),
+            ..quiet()
+        };
+        let rig = rig(config, 4);
+        let (mut client_read, mut client_write) = tokio::io::split(rig.client);
+        let flooder = tokio::spawn(async move {
+            let ping = ws::masked_frame(ws::PING, true, b"p", [1, 2, 3, 4]);
+            let mut batch = Vec::with_capacity(ping.len() * 64);
+            for _ in 0..64 {
+                batch.extend_from_slice(&ping);
+            }
+            while client_write.write_all(&batch).await.is_ok() {
+                tokio::task::yield_now().await;
+            }
+        });
+        let drainer = tokio::spawn(async move {
+            let mut buf = [0_u8; 4096];
+            while matches!(client_read.read(&mut buf).await, Ok(n) if n > 0) {}
+        });
+        timeout(Duration::from_secs(2), rig.task)
+            .await
+            .expect("ping flood stalled idle/close timeout")
+            .unwrap();
+        flooder.abort();
+        drainer.abort();
+        assert_eq!(rig.shared.closed().unwrap().code, ws::GOING_AWAY);
     }
 }

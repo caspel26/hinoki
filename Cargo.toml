@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/bindings", "crates/orm", "crates/kiso", "crates/mail", "crates/template", "crates/ratelimit", "crates/outbound"]
 
 [workspace.package]
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/caspel26/hinoki"

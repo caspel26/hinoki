@@ -143,7 +143,7 @@ async def _raise_after_update(database: Database) -> None:
         raise RuntimeError("rollback")
 
 
-async def test_sqlite_migration_rebuild_preserves_existing_rows(
+async def test_sqlite_add_column_preserves_rows_indexes_and_triggers(
     tmp_path: Path,
 ) -> None:
     database = await Database.connect(f"sqlite://{tmp_path / 'migration.sqlite3'}")
@@ -162,12 +162,21 @@ async def test_sqlite_migration_rebuild_preserves_existing_rows(
         identifier,
     )
 
+    await database.aexecute(
+        "CREATE UNIQUE INDEX manual_idx ON q045_rebuild(name) WHERE name <> ''"
+    )
+    await database.aexecute(
+        "CREATE TRIGGER manual_trg AFTER INSERT ON q045_rebuild BEGIN SELECT 1; END"
+    )
     next_plan = plan(
         [AfterMigration, MigrationChild], migrations, "add-note", dialect="sqlite"
     )
-    assert next_plan.operations[0].description == "rebuild table q045_rebuild"
-    assert "INSERT INTO" in next_plan.operations[0].sql
+    assert "ADD COLUMN" in next_plan.operations[0].sql
     await apply(database, migrations)
+    objects = await database.afetch(
+        "SELECT name FROM sqlite_master WHERE tbl_name='q045_rebuild'"
+    )
+    assert {"manual_idx", "manual_trg"} <= {row["name"] for row in objects}
     rows = await database.afetch(
         'SELECT "id", "name", "note" FROM "q045_rebuild" WHERE "id" = ?1',
         identifier,

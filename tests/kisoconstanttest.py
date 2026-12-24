@@ -122,3 +122,16 @@ def test_constant_refuses_a_guarded_declaration() -> None:
         http.get("/x", constant=True, middleware=[Middleware()])(one)
     with pytest.raises(ValueError, match="takes True or False"):
         http.get("/y", constant=1)(two)  # type: ignore[arg-type]
+
+
+async def test_a_constant_handler_that_awaits_fails_startup() -> None:
+    async def load() -> int:
+        return 1
+
+    @http.get("/awaiting", constant=True)
+    async def awaiting() -> dict[str, int]:
+        return {"value": await load()}
+
+    worker = KisoWorker(Hinoki(include=[awaiting]), "127.0.0.1", 0)
+    with pytest.raises(RuntimeError, match="cannot await"):
+        await worker.start()

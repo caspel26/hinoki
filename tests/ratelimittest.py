@@ -289,11 +289,26 @@ async def test_a_saturated_executor_is_overload_not_a_policy_failure(
     assert (reply.status, reply.body["error"]) == (503, "overloaded")
 
 
+class Waits:
+    async def check(self, context: RateLimitContext) -> None:
+        await asyncio.sleep(30)
+
+
 async def test_cancellation_is_never_swallowed() -> None:
-    app = build(Breaks(asyncio.CancelledError()))
-    async with ASGIClient(app) as client:
+    async with ASGIClient(build(Waits())) as client:
+        asking = asyncio.ensure_future(client.post("/items/5", json={"value": "x"}))
+        await asyncio.sleep(0.05)
+        asking.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await client.post("/items/5", json={"value": "x"})
+            await asking
+    assert HITS == []
+
+
+async def test_a_policy_that_cancels_itself_refuses_the_request() -> None:
+    async with ASGIClient(build(Breaks(asyncio.CancelledError()))) as client:
+        reply = await client.post("/items/5", json={"value": "x"})
+    assert (reply.status, reply.body["error"]) == (500, "internal_error")
+    assert HITS == []
 
 
 def test_openapi_documents_the_429_and_its_required_retry_after_header() -> None:

@@ -1501,7 +1501,11 @@ impl<'py> Encoder<'py> {
         let target = if self.wire.normalize_utc
             && !value.call_method0(intern!(py, "utcoffset"))?.is_none()
         {
-            Some(value.call_method1(intern!(py, "astimezone"), (crate::pytypes::utc_tz(py)?,))?)
+            match value.call_method1(intern!(py, "astimezone"), (crate::pytypes::utc_tz(py)?,)) {
+                Ok(converted) => Some(converted),
+                Err(err) if err.is_instance_of::<pyo3::exceptions::PyOverflowError>(py) => None,
+                Err(err) => return Err(err),
+            }
         } else {
             None
         };

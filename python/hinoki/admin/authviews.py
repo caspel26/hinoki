@@ -38,7 +38,8 @@ def field(
     control = Raw(
         f'<input id="f-{name}" name="{name}" type="{kind}"'
         f"{' required' if required else ''} "
-        f'autocomplete="{autocomplete}" maxlength="{MAX_NAME}">'
+        f'autocomplete="{autocomplete}" '
+        f'maxlength="{MAX_SECRET if kind == "password" else MAX_NAME}">'
     )
     return admin.templates.render(
         "field", name=name, label=label, control=control, help=Raw("")

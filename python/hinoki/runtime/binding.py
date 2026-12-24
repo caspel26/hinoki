@@ -203,6 +203,7 @@ class Param:
     lax: bool = False  # a query scalar read with ``query_coerce=Coerce.LAX``
     deferred: bool = False  # a ``Deferred[Schema]`` body the action checks itself
     defer_codes: frozenset[str] = frozenset()  # two-phase: codes deferred to value()
+    tail: bool = False  # the ``{*name}`` file path of a static mount
 
     def extract(self, request: RequestData) -> object:
         """Value for this parameter, from the part of the request it belongs to."""
@@ -228,6 +229,9 @@ class Param:
     def convert_text(self, raw: str) -> object:
         assert self.convert is not None  # noqa: S101 - set for path/query params
         try:
+            # A static tail is only looked up in a manifest: it answers 404.
+            if "\x00" in raw and not self.tail:
+                raise ValueError
             return self.convert(raw)
         except ValueError:
             raise problem(
@@ -1131,6 +1135,7 @@ def scalar_param(
         default=parameter.default,
         kind=KINDS[annotation],
         lax=lax,
+        tail=f"{{*{name}}}" in route.path,
     )
 
 

@@ -666,3 +666,31 @@ async def test_api_class_renderers_inherit_override_and_conflict() -> None:
     with pytest.raises(RegistrationError, match="renderers="):
 
         class Conflict(BaseItems, OtherBase, path="/conflict"): ...
+
+
+async def test_generated_actions_without_a_policy_inherit_the_class_access() -> None:
+    @crud(Memo, path="/inherit", read=MemoOut)
+    class Inherited(API, access=staff): ...
+
+    assert all(r.access is staff for r in Inherited.routes())
+    assert all("access" in r.inherited for r in Inherited.routes())
+    async with ASGIClient(Hinoki(include=[Inherited])) as client:
+        assert (await client.get("/inherit")).status == 401
+
+
+def test_explicit_crud_policies_win_over_the_class_access() -> None:
+    @crud(Memo, path="/open", read=MemoOut, access=Public(REASON))
+    class Open(API, access=staff): ...
+
+    @crud(
+        Memo,
+        path="/mixed",
+        read=MemoOut,
+        access=CrudAccess(list=None),
+    )
+    class Mixed(API, access=staff): ...
+
+    assert all(r.access is None for r in Open.routes())
+    found = {r.handler.__name__: r.access for r in Mixed.routes()}
+    assert found["list"] is None
+    assert found["retrieve"] is staff

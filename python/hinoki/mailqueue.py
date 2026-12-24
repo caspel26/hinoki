@@ -32,9 +32,15 @@ from datetime import timedelta
 from typing import Any, Final, Literal, TypedDict
 from uuid import uuid4
 
-from hinoki import jsontext
+from hinoki import core, jsontext
 from hinoki.blocking import run_sync
-from hinoki.db import Database, UniqueViolation, lending_transaction, may_nest
+from hinoki.db import (
+    Database,
+    DatabaseError,
+    UniqueViolation,
+    lending_transaction,
+    may_nest,
+)
 from hinoki.jobs import RECLAIM_INTERVAL, _holders, _signal_stop_event
 from hinoki.mail import (
     Address,
@@ -249,7 +255,7 @@ class EmailQueue:
     """The outbox: enqueue, observe and administer queued messages.
 
     Construction opens nothing. ``settings`` (the application's
-    ``EmailSettings``) supplies ``default_sender`` and ``max_message_bytes`` so a
+    ``EmailSettings``) supplies the sender and delivery limits so a
     message that could never be sent is refused when it is enqueued, in the
     caller's request, rather than going dead later.
 
@@ -298,6 +304,10 @@ class EmailQueue:
         self.lease_seconds = lease_seconds
         self.possibly_sent = possibly_sent
         self._database = database
+        # Use the mailer's bounded MIME renderer without constructing an SMTP pool.
+        options = settings.native_options() if settings is not None else {}
+        options["backend"] = "memory"
+        self._validator = core.Mailer(options)
         self._default_sender = None if settings is None else settings.default_sender
         self._max_message_bytes = (
             10 * 1024 * 1024 if settings is None else settings.max_message_bytes
@@ -326,7 +336,8 @@ class EmailQueue:
         seconds = delay.total_seconds() if isinstance(delay, timedelta) else delay
         if seconds < 0:
             raise EmailQueueError("delay must not be negative")
-        native_message(message, self._default_sender, self._max_message_bytes)
+        native = native_message(message, self._default_sender, self._max_message_bytes)
+        await self._validator.validate(native)
         database = self._db()
         if idempotency_key is not None:
             existing = await self._by_key(database, idempotency_key)
@@ -365,10 +376,19 @@ class EmailQueue:
                 self.aenqueue(message, idempotency_key=idempotency_key, delay=delay)
             )
 
-    async def _by_key(self, database: Database, key: str) -> QueuedMail | None:
+    async def _by_key(
+        self, database: Database, key: str, *, current: bool = False
+    ) -> QueuedMail | None:
         (p1,) = _holders(database.dialect, 1)
+        # Only the read after a lost insert needs to see past a MySQL snapshot.
+        lock = (
+            " FOR UPDATE"
+            if current and database.dialect in ("mysql", "mariadb")
+            else ""
+        )
         row = await database.afetch_one(
-            f"SELECT {META_COLUMNS} FROM {self.table} WHERE idempotency_key = {p1}",  # noqa: S608
+            f"SELECT {META_COLUMNS} FROM {self.table} "  # noqa: S608
+            f"WHERE idempotency_key = {p1}{lock}",
             key,
         )
         return None if row is None else _row_mail(row)
@@ -412,7 +432,9 @@ class EmailQueue:
                 )
         except UniqueViolation:
             if queued.idempotency_key is not None:
-                existing = await self._by_key(database, queued.idempotency_key)
+                existing = await self._by_key(
+                    database, queued.idempotency_key, current=True
+                )
                 if existing is not None:
                     return existing
             raise
@@ -729,7 +751,7 @@ class EmailQueueWorker:
         try:
             while not stop.is_set():
                 if time.monotonic() - last_reclaim >= RECLAIM_INTERVAL:
-                    self._reclaimed += await self.queue.areclaim_stale()
+                    await self._reclaim()
                     last_reclaim = time.monotonic()
                 if not await _acquire_unless_stopped(sem, stop):
                     break
@@ -743,9 +765,18 @@ class EmailQueueWorker:
         finally:
             await self._drain()
 
+    async def _reclaim(self) -> None:
+        try:
+            self._reclaimed += await self.queue.areclaim_stale()
+        except DatabaseError:
+            log.warning("email reclaim failed; retrying next interval", exc_info=True)
+
     async def _claim_or_release(self, sem: asyncio.Semaphore) -> _Claim | None:
         try:
             return await self.queue.aclaim(self.worker_id)
+        except DatabaseError:
+            log.warning("email claim failed; backing off", exc_info=True)
+            return None
         except BaseException:
             sem.release()
             raise
