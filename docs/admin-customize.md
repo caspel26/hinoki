@@ -168,6 +168,14 @@ class StaffAdmin(admin.ModelAdmin[AdminUser]):
         return super().display_for(principal, row, column)
 ```
 
+`display_for` changes what is shown, not what a search, a sort or a filter reads: with only the override, a caller can still find and order rows by the stored value. List each such column in `masked`:
+
+```python
+masked = ("email",)
+```
+
+A `masked` column is left out of the default search and has no sort link. Naming it in `search`, `sort_fields` or `filters`, in this admin or through a relation from another one, stops startup with a `RegistrationError`. `ordering` and `tabs` are fixed by your code, so they may still use it.
+
 `display_for` covers list cells, badges and titles. The edit form still holds the stored value, so also refuse `change` in `can`, or `exclude` the column, for a value the caller must never read.
 
 ## Show and search a related column
@@ -188,7 +196,7 @@ class OrganizationAdmin(admin.ModelAdmin[Organization]):
 The related row is read through the admin registered for its model, so that admin must be registered. Its `queryset`, `can(principal, "view", row)`, `exclude` and `display_for` apply: a row the caller may not see leaves the cell empty and never matches a search. A search matches only when the text is in both the stored value and the value `display_for` shows, so a masked value cannot be searched for.
 
 * One forward relation per name: `reseller__name`, not reverse or many-to-many relations and not `reseller__owner__name`. `search` takes text columns only.
-* A relation column is sortable only through `sort_fields`, which maps it to an own column (`sort_fields = {"reseller__name": "reseller_id"}`) or to a column of the related row (`{"reseller__name": "reseller__name"}`, a LEFT JOIN: rows with no related row sort as empty instead of dropping out). `ordering` takes the same `relation__column` names. The sort uses the stored value, not what `display_for` shows, so do not sort by a column whose values the caller may not see. A `Tab` filter may also cross a forward relation (`Tab("Ada", {"reseller__name__contains": "Ada"})`).
+* A relation column is sortable only through `sort_fields`, which maps it to an own column (`sort_fields = {"reseller__name": "reseller_id"}`) or to a column of the related row (`{"reseller__name": "reseller__name"}`, a LEFT JOIN: rows with no related row sort as empty instead of dropping out). `ordering` takes the same `relation__column` names. The sort uses the stored value, not what `display_for` shows, so do not sort by a column whose values the caller may not see (list it in `masked` on its admin). A `Tab` filter may also cross a forward relation (`Tab("Ada", {"reseller__name__contains": "Ada"})`).
 * `autocomplete_fields = ("reseller_id",)` keeps a foreign key as a `<select>` when more than 200 target rows are visible, showing the chosen row plus up to 200 matches narrowed with `?q_<field>=text` (the target model must be registered and declare `search`; an unviewable target stays read-only).
 * A relation whose key column is in `exclude` is refused.
 * A search looks at the first 1000 related rows that match, per relation column, before `can` and `display_for` are applied. Past that, results can be missing.
