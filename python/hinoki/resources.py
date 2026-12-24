@@ -730,14 +730,29 @@ class SoftDeleteMixin(API):
     (``POST /{item_id}/restore``) to a ``@crud`` class.
 
     The model (``@db.soft_delete()``) already hides deleted rows and the
-    generated ``delete`` marks them. ``restore`` reads
-    ``Model.only_deleted()`` narrowed by the resource's row scope, so another
-    owner's deleted row answers 404, then calls ``arestore()`` in the route's
+    generated ``delete`` marks them. ``restore`` reads the deleted rows of
+    ``get_queryset`` narrowed by the row scope and the ``owner=`` column, so a
+    row outside them answers 404, then calls ``arestore()`` in the route's
     transaction and answers the ``read`` schema through ``to_schema``. It needs
     the ``update`` access (restoring is a change); a class that declares its own
     ``restore`` replaces it. A model that is not a soft-delete model is a
     ``RegistrationError``.
     """
+
+
+def check_restore_access(config: _CrudConfig) -> None:
+    """``restore`` is a write under the ``update`` access, whether or not the
+    resource generates an update action."""
+    if config.access_for("update") is not None:
+        return
+    name = config.model.__name__
+    if config.public_reason_for("update") is None and not config.public_writes:
+        raise RegistrationError(
+            f"{name}: restore needs an update access (CrudAccess(update=...)) "
+            "or public_writes=True"
+        )
+    if config.assigned():
+        raise RegistrationError(f"{name}: owner/assign need an access policy")
 
 
 def check_soft_delete(cls: type, config: _CrudConfig) -> None:
@@ -2248,6 +2263,7 @@ class CrudBase(API):
         if issubclass(cls, SoftDeleteMixin):
             existing = inspect.getattr_static(cls, "restore", None)
             if existing is None or getattr(existing, GENERATED, False):
+                check_restore_access(config)
                 cls.restore = restore_route(config)  # type: ignore[attr-defined]
         check_handwritten_access(cls, config)
 
@@ -2627,10 +2643,20 @@ async def restore_row(
     self: CrudBase, request: Request, item_id: Any, principal: Any = None
 ) -> Any:
     resource = self.resource
+    key = {resource.model.__primary_key__: item_id}
+    # Lock the row alone (a scope may join, which not every database can lock),
+    # so it cannot change hands between the scoped read and the write.
+    await resource.model.with_deleted().filter(**key).for_update().afirst()
     query = _scoped_query(
-        self, resource.model.only_deleted(), principal, hook="restore"
+        self,
+        await self.call_hook("get_queryset", principal),
+        principal,
+        hook="get_queryset",
     )
-    row = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
+    scoped = query.deleted_instead().filter(**key)
+    if resource.owner:
+        scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})
+    row = await scoped.aget()
     restored = await row.arestore()
     await record_audit(self, "restore", restored, principal)
     return await self.call_hook("to_schema", restored)

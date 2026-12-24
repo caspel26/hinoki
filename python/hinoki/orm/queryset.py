@@ -415,6 +415,18 @@ class QuerySet[M: Model]:
             return query.filter_with_links(conditions)
         return query
 
+    def deleted_instead(self) -> QuerySet[M]:
+        """This query over the soft-deleted rows instead of the live ones. Only
+        the top-level live-row condition goes (the implicit one, or the same one
+        stated again); every other condition stays, also one that an ``all()``
+        override adds."""
+        column = cast("str", self.model.__soft_delete__)
+        live: tuple[str, str, list[Any]] = (column, "isnull", [])
+        kept = tuple(item for item in self.filters if item != live)
+        implicit = max(0, self.implicit_filter_count - (len(self.filters) - len(kept)))
+        query = self.derive(filters=kept).filter(**{f"{column}__isnull": False})
+        return query.derive(implicit_filter_count=implicit + 1)
+
     def exclude(self, *q_objects: Q, **conditions: Any) -> QuerySet[M]:
         """The rows ``filter(...)`` would not return, those where a
         condition is ``NULL`` included. Several conditions of one call are
