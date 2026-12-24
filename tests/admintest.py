@@ -691,6 +691,7 @@ async def test_admin_form_helpers_cover_large_and_unregistered_relations() -> No
     related = SimpleNamespace(
         model=Owner,
         can=lambda _principal, _action: True,
+        checks_rows=lambda: False,
         queryset=lambda _principal: OversizedQuery(),
     )
     admin = SimpleNamespace(
