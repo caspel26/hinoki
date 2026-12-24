@@ -7,6 +7,7 @@ mod error;
 pub mod links;
 mod mysql;
 mod numeric;
+mod pgpool;
 mod pgrows;
 pub mod query;
 mod sqlite;

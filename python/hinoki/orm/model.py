@@ -38,7 +38,7 @@ from uuid import UUID, uuid4
 
 from hinoki import core, events
 from hinoki.blocking import is_coroutine_hook, refuse_event_loop, run_sync
-from hinoki.db import Database, lent_transaction, stored_rows
+from hinoki.db import Database, UniqueViolation, lent_transaction, stored_rows
 from hinoki.errors import (
     ErrorDetail,
     FieldError,
@@ -71,6 +71,7 @@ from hinoki.orm.queryset import (
     blocked_write,
     delete_keys,
     json_assignments,
+    locked_keys,
     write_statement,
     write_transaction,
     written_rows,
@@ -2301,25 +2302,35 @@ class Model:
         cols, row_vals = _upsert_row_values(concrete, instance)
         update_cols = _upsert_update_columns(concrete, cols, targets, update_fields)
         database = current_database()
-        use_returning = returning and database.dialect not in NO_RETURNING
+        if database.dialect in NO_RETURNING:
+            _check_mysql_target(concrete, targets)
+            row = dict(zip(cols, row_vals, strict=True))
+            async with write_transaction(database):
+                _, key = await _mysql_upsert(
+                    concrete, database, targets, update_cols, row
+                )
+                if not returning or key is None:
+                    return None
+                return (
+                    await QuerySet(concrete)
+                    .filter(**{concrete.__primary_key__: key})
+                    .for_update()
+                    .aget()
+                )
         sql, params = core.compile_upsert(
             concrete.__table__,
             cols,
             [row_vals],
             list(targets),
             update_cols,
-            returning=list(concrete.__columns__) if use_returning else None,
+            returning=list(concrete.__columns__) if returning else None,
             dialect=database.dialect,
         )
-        return await _run_single_upsert(
-            concrete,
-            database,
-            sql,
-            params,
-            targets,
-            dict(zip(cols, row_vals, strict=True)),
-            returning,
-        )
+        if not returning:
+            await database.aexecute(sql, *params)
+            return None
+        rows = await stored_rows(database, sql, params)
+        return concrete.from_row(rows[0]) if rows else None
 
     @classmethod
     def upsert(
@@ -2645,6 +2656,27 @@ def _upsert_targets(
     return targets
 
 
+def _check_mysql_target(model: type[Model], targets: tuple[str, ...]) -> None:
+    if not _unique_target(model, targets):
+        raise FieldError(
+            f"{model.__name__}: conflict_target must name a declared unique key"
+        )
+
+
+def _unique_target(model: type[Model], targets: tuple[str, ...]) -> bool:
+    if targets == (model.__primary_key__,):
+        return True
+    if len(targets) > 1:
+        return any(
+            len(group) == len(targets) and set(group) == set(targets)
+            for group in model.__unique__
+        )
+    return any(
+        item.name == targets[0] and item.metadata.get(MARK, FieldMeta()).unique
+        for item in dataclasses.fields(model)  # type: ignore[arg-type]
+    )
+
+
 def _upsert_row_values(
     model: type[Model], instance: Model
 ) -> tuple[list[str], list[Any]]:
@@ -2676,23 +2708,47 @@ def _upsert_update_columns(
     return [col for col in written_cols if col not in excluded]
 
 
-async def _run_single_upsert[M: Model](
-    model: type[M],
+async def _mysql_upsert(
+    model: type[Model],
     database: Database,
-    sql: str,
-    params: list[Any],
     targets: tuple[str, ...],
-    row_map: dict[str, Any],
-    returning: bool,
-) -> M | None:
-    if returning and database.dialect not in NO_RETURNING:
-        rows = await stored_rows(database, sql, params)
-        return model.from_row(rows[0]) if rows else None
-    affected = await database.aexecute(sql, *params)
-    if not returning or affected == 0:
-        return None
-    lookup = {col: row_map[col] for col in targets}
-    return await model.filter(**lookup).afirst()
+    updates: list[str],
+    row: dict[str, Any],
+) -> tuple[int, object | None]:
+    """Return MySQL's affected count and the stored key (None for DO NOTHING).
+
+    ON DUPLICATE KEY can select an unrelated unique index. Try a normal
+    insert and resolve only the requested conflict with a locking read.
+    """
+    key = model.__primary_key__
+    sql, params = core.compile_query(
+        "insert",
+        model.__table__,
+        assignments=list(row.items()),
+        dialect=database.dialect,
+    )
+    try:
+        return await database.aexecute(sql, *params), row[key]
+    except UniqueViolation:
+        # A NULL in a unique key cannot be the cause of the conflict.
+        if any(row[name] is None for name in targets):
+            raise
+        keys = await locked_keys(
+            model, [(name, "eq", [row[name]]) for name in targets], database.dialect
+        )
+        if len(keys) != 1:
+            raise
+    if not updates:
+        return 0, None
+    sql, params = core.compile_query(
+        "update",
+        model.__table__,
+        assignments=[(name, row[name]) for name in updates],
+        filters=[(key, "eq", keys)],
+        dialect=database.dialect,
+    )
+    changed = await database.aexecute(sql, *params)
+    return 2 * changed, row[key] if key in updates else keys[0]
 
 
 async def _upsert_batches(
@@ -2705,10 +2761,23 @@ async def _upsert_batches(
     database = current_database()
     cols = list(model.__columns__)
     update_cols = _upsert_update_columns(model, cols, targets, update_fields)
+    if database.dialect in NO_RETURNING:
+        _check_mysql_target(model, targets)
     total = 0
     for start in range(0, len(instances), batch_size):
         chunk = instances[start : start + batch_size]
         rows = [_upsert_row_values(model, item)[1] for item in chunk]
+        if database.dialect in NO_RETURNING:
+            for values in rows:
+                affected, _ = await _mysql_upsert(
+                    model,
+                    database,
+                    targets,
+                    update_cols,
+                    dict(zip(cols, values, strict=True)),
+                )
+                total += affected
+            continue
         sql, params = core.compile_upsert(
             model.__table__,
             cols,

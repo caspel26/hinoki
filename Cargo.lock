@@ -717,7 +717,9 @@ name = "hinoki-orm"
 version = "0.1.0-rc.2"
 dependencies = [
  "bytes",
+ "deadpool",
  "deadpool-postgres",
+ "lru",
  "mysql_async",
  "percent-encoding",
  "rustls",

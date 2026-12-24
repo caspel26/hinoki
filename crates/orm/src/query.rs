@@ -1176,7 +1176,12 @@ fn upsert_values_clause<V: Clone>(
 fn upsert_conflict_tail(q: &Upsert<impl Clone>, dialect: Dialect) -> Result<String, QueryError> {
     if dialect == Dialect::Mysql {
         if q.update_columns.is_empty() {
-            return Ok(String::new());
+            let target = q
+                .conflict_columns
+                .first()
+                .ok_or(QueryError::Empty("conflict_columns"))?;
+            let col = quote_with(target, dialect)?;
+            return Ok(format!(" ON DUPLICATE KEY UPDATE {col} = {col}"));
         }
         let updates: Vec<String> = q
             .update_columns
@@ -1220,13 +1225,8 @@ pub fn compile_upsert_with<V: Clone>(q: &Upsert<V>, dialect: Dialect) -> Compile
     let cols = quote_all(&q.columns, dialect)?;
     let mut b = Builder::new(String::new(), dialect);
     let values = upsert_values_clause(&mut b, &q.rows, q.columns.len())?;
-    let ignore = if dialect == Dialect::Mysql && q.update_columns.is_empty() {
-        "IGNORE "
-    } else {
-        ""
-    };
     let tail = upsert_conflict_tail(q, dialect)?;
-    b.sql = format!("INSERT {ignore}INTO {table} ({cols}) VALUES {values}{tail}");
+    b.sql = format!("INSERT INTO {table} ({cols}) VALUES {values}{tail}");
     b.returning(&q.returning)?;
     Ok((b.sql, b.params))
 }
@@ -2285,7 +2285,7 @@ mod tests {
         let mut u_nothing = u_mysql;
         u_nothing.update_columns.clear();
         let (ignore_sql, _) = compile_upsert_with(&u_nothing, Dialect::Mysql).unwrap();
-        assert!(ignore_sql.starts_with("INSERT IGNORE INTO `users`"));
+        assert!(ignore_sql.ends_with("ON DUPLICATE KEY UPDATE `email` = `email`"));
     }
 
     #[test]

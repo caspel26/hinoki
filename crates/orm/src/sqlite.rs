@@ -58,7 +58,7 @@ pub(crate) struct SqlitePool(Arc<Inner>);
 pub(crate) struct SqliteLease {
     connection: Option<Connection>,
     inner: Arc<Inner>,
-    _permit: OwnedSemaphorePermit,
+    permit: Option<OwnedSemaphorePermit>,
     in_transaction: bool,
     foreign_keys_disabled: bool,
 }
@@ -144,7 +144,7 @@ impl SqlitePool {
         Ok(SqliteLease {
             connection: Some(connection),
             inner: self.0.clone(),
-            _permit: permit,
+            permit: Some(permit),
             in_transaction: false,
             foreign_keys_disabled: false,
         })
@@ -403,10 +403,25 @@ impl SqliteLease {
         Ok(())
     }
 
-    /// Closes the connection, waiting at most the pool `wait` for its worker,
-    /// so the files are released before the permit is.
     pub(crate) fn discard(&mut self) {
         if let Some(connection) = self.connection.take() {
+            self.close_discarded(connection);
+        }
+    }
+
+    fn close_discarded(&mut self, connection: Connection) {
+        // A cancelled BEGIN IMMEDIATE can still be waiting on a writer.
+        // Transfer the permit with the close so pool drain tracks the work
+        // and the number of pending closes stays bounded by the pool size.
+        let permit = self.permit.take();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn_blocking(move || {
+                // Pool close has its own deadline. Keep the receiver alive
+                // even if the caller times out before SQLite replies.
+                let _ = tokio::runtime::Handle::current().block_on(connection.close());
+                drop(permit);
+            });
+        } else {
             let _ = close_connection(connection, Instant::now() + self.inner.wait);
         }
     }
@@ -438,12 +453,8 @@ impl Drop for SqliteLease {
                 }
             }
         }
-        // A discarded connection is closed before the permit is released, so
-        // `SqlitePool::close` can wait for the files to be released. The wait
-        // is bounded: a worker still running an abandoned statement answers
-        // only when that statement ends.
         if let Some(connection) = discard {
-            let _ = close_connection(connection, Instant::now() + self.inner.wait);
+            self.close_discarded(connection);
         }
     }
 }

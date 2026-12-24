@@ -28,6 +28,7 @@ pub(crate) struct MysqlPool(Arc<Inner>);
 
 pub(crate) struct MysqlLease {
     conn: Option<Conn>,
+    transactional: bool,
     _permit: OwnedSemaphorePermit,
     interrupted: Arc<AtomicBool>,
 }
@@ -46,6 +47,40 @@ impl Drop for Flight {
 }
 
 impl Flight {
+    /// ERR packets carry no status flags. Probe the same session after a
+    /// statement error (including 1205, whose rollback scope is configurable).
+    /// Keep the flight armed through the probe so cancellation fails closed.
+    async fn settle_statement<T>(
+        &mut self,
+        result: &Result<T, mysql_async::Error>,
+        conn: &mut Conn,
+        transactional: bool,
+    ) -> Result<(), DbError> {
+        use mysql_async::{consts::StatusFlags, Error};
+        if !transactional {
+            self.settle(result);
+            return Ok(());
+        }
+        if let Err(err) = result {
+            if !matches!(err, Error::Server(server) if server.code != 1213)
+                || conn.query_drop("DO 0").await.is_err()
+            {
+                return Ok(()); // armed: discard the connection, preserve the original error
+            }
+        }
+        self.armed = !conn.last_ok_packet().is_some_and(|ok| {
+            ok.status_flags()
+                .contains(StatusFlags::SERVER_STATUS_IN_TRANS)
+        });
+        if self.armed && result.is_ok() {
+            return Err(DbError::new(
+                ErrorKind::Other,
+                "server ended the transaction",
+            ));
+        }
+        Ok(())
+    }
+
     /// A request that ended with an error from the server is finished, and the
     /// connection stays usable (a duplicate key does not abort the transaction);
     /// any other outcome leaves the connection unusable.
@@ -96,6 +131,8 @@ impl MysqlPool {
             .with_ttl_check_interval(Duration::from_secs(30));
         let opts: Opts = OptsBuilder::from_opts(opts)
             .pool_opts(pool_opts)
+            // Conditional writes depend on changed rows, even for custom URLs.
+            .client_found_rows(false)
             .stmt_cache_size(Some(128))
             .into();
         let pool = Pool::new(opts);
@@ -141,6 +178,7 @@ impl MysqlPool {
             .map_err(|e| error(&e, ErrorKind::Connect))?;
         Ok(MysqlLease {
             conn: Some(conn),
+            transactional: false,
             _permit: permit,
             interrupted: Arc::new(AtomicBool::new(false)),
         })
@@ -169,7 +207,14 @@ impl MysqlPool {
 
 impl MysqlLease {
     pub(crate) async fn begin(&mut self) -> Result<(), DbError> {
-        self.batch("START TRANSACTION").await
+        self.batch("START TRANSACTION").await?;
+        self.transactional = true;
+        Ok(())
+    }
+
+    pub(crate) fn allow_migration_ddl(&mut self) {
+        // The migration lock is session-scoped across implicit DDL commits.
+        self.transactional = false;
     }
 
     pub(crate) async fn batch(&mut self, sql: &str) -> Result<(), DbError> {
@@ -210,7 +255,9 @@ impl MysqlLease {
             Ok::<_, mysql_async::Error>(decoded)
         }
         .await;
-        flight.settle(&res);
+        flight
+            .settle_statement(&res, conn, self.transactional)
+            .await?;
         res.map_err(|e| error(&e, ErrorKind::Other))?
             .into_iter()
             .collect()
@@ -245,7 +292,9 @@ impl MysqlLease {
             Ok::<_, mysql_async::Error>((columns, rows))
         }
         .await;
-        flight.settle(&res);
+        flight
+            .settle_statement(&res, conn, self.transactional)
+            .await?;
         let (columns, rows) = res.map_err(|e| error(&e, ErrorKind::Other))?;
         let rows = rows.into_iter().collect::<Result<Vec<_>, _>>()?;
         Ok(RowSet { columns, rows })
@@ -272,7 +321,9 @@ impl MysqlLease {
         } else {
             conn.exec_drop(sql, params).await
         };
-        flight.settle(&result);
+        flight
+            .settle_statement(&result, conn, self.transactional)
+            .await?;
         result.map_err(|e| error(&e, ErrorKind::Other))?;
         Ok(conn.affected_rows())
     }
@@ -386,9 +437,7 @@ fn decode_values(row: &mysql_async::Row) -> Result<Vec<Value>, DbError> {
             decode_cell(
                 value,
                 column.column_type(),
-                column
-                    .flags()
-                    .contains(mysql_async::consts::ColumnFlags::BINARY_FLAG),
+                column.character_set() == 63,
                 column.column_length(),
             )
         })
@@ -409,9 +458,7 @@ fn decode(row: &mysql_async::Row) -> Result<Row, DbError> {
                 decode_cell(
                     value,
                     column.column_type(),
-                    column
-                        .flags()
-                        .contains(mysql_async::consts::ColumnFlags::BINARY_FLAG),
+                    column.character_set() == 63,
                     column.column_length(),
                 )?,
             ))
@@ -446,7 +493,16 @@ fn decode_cell(
                     .map_err(|_| DbError::new(ErrorKind::Type, "could not decode a JSON column"))?,
             )
         }
-        M::Bytes(value) if binary && length == 16 => Value::Uuid(
+        // Decimal expressions also have the binary character set. Their
+        // payload is exact decimal text, even when the display width is 16.
+        M::Bytes(value) if matches!(ty, T::MYSQL_TYPE_DECIMAL | T::MYSQL_TYPE_NEWDECIMAL) => {
+            Value::Text(
+                String::from_utf8(value.clone()).map_err(|_| {
+                    DbError::new(ErrorKind::Type, "could not decode a decimal column")
+                })?,
+            )
+        }
+        M::Bytes(value) if binary && ty == T::MYSQL_TYPE_STRING && length == 16 => Value::Uuid(
             uuid::Uuid::from_slice(value)
                 .map_err(|_| DbError::new(ErrorKind::Type, "could not decode a UUID column"))?,
         ),
@@ -577,6 +633,7 @@ mod require_ssl_tests {
             .expect("test semaphore permit");
         let mut lease = MysqlLease {
             conn: None,
+            transactional: false,
             _permit: permit,
             interrupted: Arc::new(AtomicBool::new(false)),
         };

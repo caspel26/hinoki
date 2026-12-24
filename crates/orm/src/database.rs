@@ -6,13 +6,14 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use deadpool_postgres::{Config, Object, PoolConfig, Runtime, SslMode, Timeouts};
+use deadpool_postgres::{Config, PoolConfig, Runtime, SslMode, Timeouts};
 use tokio_postgres::types::{FromSql, ToSql, Type};
 use tokio_postgres::NoTls;
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::error::{lease_released, DbError, ErrorKind};
 use crate::mysql::{MysqlLease, MysqlPool};
+use crate::pgpool::{Object, PgManager, Pool};
 use crate::pgrows::{extract_pg_count, PgRows};
 use crate::sqlite::{connect_path, SqliteLease, SqlitePool};
 use crate::tls::{connector, extract_options};
@@ -129,7 +130,7 @@ pub struct Database {
 #[derive(Clone)]
 enum DatabaseBackend {
     Postgres {
-        pool: deadpool_postgres::Pool,
+        pool: Pool,
         tls: Option<MakeRustlsConnect>,
     },
     Sqlite(SqlitePool),
@@ -336,7 +337,7 @@ async fn fetch_pg_with_recovery(
 ) -> Result<PgRows, DbError> {
     match run_fetch_pg(conn, sql, values).await {
         Err(err) if is_stale_plan(&err) => {
-            conn.statement_cache.remove(sql, &[]);
+            conn.invalidate(sql);
             run_fetch_pg(conn, sql, values).await
         }
         other => other,
@@ -368,10 +369,10 @@ async fn run_fetch_pg_pair(
     let stale_b = err_b.as_ref().is_some_and(is_stale_plan);
     if stale_a || stale_b {
         if stale_a {
-            conn.statement_cache.remove(a.0, &[]);
+            conn.invalidate(a.0);
         }
         if stale_b {
-            conn.statement_cache.remove(b.0, &[]);
+            conn.invalidate(b.0);
         }
         let rows_a = fetch_pg_with_recovery(conn, a.0, a.1).await?;
         let rows_b = fetch_pg_with_recovery(conn, b.0, b.1).await?;
@@ -423,13 +424,13 @@ async fn run_fetch_pg_trio(
     let stale_c = err_c.as_ref().is_some_and(is_stale_plan);
     if stale_a || stale_b || stale_c {
         if stale_a {
-            conn.statement_cache.remove(a.0, &[]);
+            conn.invalidate(a.0);
         }
         if stale_b {
-            conn.statement_cache.remove(b.0, &[]);
+            conn.invalidate(b.0);
         }
         if stale_c {
-            conn.statement_cache.remove(c.0, &[]);
+            conn.invalidate(c.0);
         }
         let rows_a = fetch_pg_with_recovery(conn, a.0, a.1).await?;
         let rows_b = fetch_pg_with_recovery(conn, b.0, b.1).await?;
@@ -574,7 +575,7 @@ async fn scalar_with_recovery(
 ) -> Result<Option<i64>, DbError> {
     match run_scalar(conn, sql, values).await {
         Err(err) if is_stale_plan(&err) => {
-            conn.statement_cache.remove(sql, &[]);
+            conn.invalidate(sql);
             run_scalar(conn, sql, values).await
         }
         other => other,
@@ -590,7 +591,7 @@ async fn fetch_with_recovery(
 ) -> Result<Vec<Row>, DbError> {
     match run_fetch(conn, sql, values).await {
         Err(err) if is_stale_plan(&err) => {
-            conn.statement_cache.remove(sql, &[]);
+            conn.invalidate(sql);
             run_fetch(conn, sql, values).await
         }
         other => other,
@@ -604,7 +605,7 @@ async fn fetch_set_with_recovery(
 ) -> Result<RowSet, DbError> {
     match run_fetch_set(conn, sql, values).await {
         Err(err) if is_stale_plan(&err) => {
-            conn.statement_cache.remove(sql, &[]);
+            conn.invalidate(sql);
             run_fetch_set(conn, sql, values).await
         }
         other => other,
@@ -614,7 +615,7 @@ async fn fetch_set_with_recovery(
 async fn execute_with_recovery(conn: &Object, sql: &str, values: &[Value]) -> Result<u64, DbError> {
     match run_execute(conn, sql, values).await {
         Err(err) if is_stale_plan(&err) => {
-            conn.statement_cache.remove(sql, &[]);
+            conn.invalidate(sql);
             run_execute(conn, sql, values).await
         }
         other => other,
@@ -749,11 +750,17 @@ impl Database {
                 DbError::new(ErrorKind::Connect, "invalid database TLS configuration")
             })?)
         };
-        let pool = match &tls {
-            Some(tls) => config.create_pool(Some(Runtime::Tokio1), tls.clone()),
-            None => config.create_pool(Some(Runtime::Tokio1), NoTls),
-        }
-        .map_err(|_| DbError::new(ErrorKind::Connect, "invalid database configuration"))?;
+        let invalid = || DbError::new(ErrorKind::Connect, "invalid database configuration");
+        let pg = config.get_pg_config().map_err(|_| invalid())?;
+        let manager = match &tls {
+            Some(tls) => deadpool_postgres::Manager::new(pg, tls.clone()),
+            None => deadpool_postgres::Manager::new(pg, NoTls),
+        };
+        let pool = Pool::builder(PgManager(manager))
+            .config(config.get_pool_config())
+            .runtime(Runtime::Tokio1)
+            .build()
+            .map_err(|_| invalid())?;
         Ok(Self {
             backend: DatabaseBackend::Postgres { pool, tls },
             max_size,
@@ -1191,6 +1198,7 @@ impl Transaction {
                 "could not acquire the database migration lock",
             ));
         }
+        mysql.lock().await.allow_migration_ddl();
         self.mysql_migration_lock = true;
         Ok(())
     }
@@ -1224,6 +1232,16 @@ impl Transaction {
     fn settle<T>(&self, sql: &str, outcome: &Result<T, DbError>) {
         if matches!(&self.backend, TransactionBackend::Mysql(_)) {
             return;
+        }
+        // The current transaction is already aborted. Evict for the next
+        // use, without replaying the statement in this transaction.
+        if outcome.as_ref().is_err_and(is_stale_plan) {
+            if let TransactionBackend::Postgres {
+                conn: Some(conn), ..
+            } = &self.backend
+            {
+                conn.invalidate(sql);
+            }
         }
         match outcome {
             // Only a server-reported error aborts the transaction; a
