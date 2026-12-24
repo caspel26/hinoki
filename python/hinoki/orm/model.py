@@ -286,6 +286,12 @@ def _decimal_problem(value: Any) -> str | None:
     return None if value.is_finite() else "A Decimal column needs a finite value."
 
 
+def _int_problem(value: Any) -> str | None:
+    if -(2**63) <= value < 2**63:
+        return None
+    return "The integer is out of range for a 64-bit column."
+
+
 def _duration_problem(value: Any) -> str | None:
     micros = (value.days * 86_400 + value.seconds) * 1_000_000 + value.microseconds
     if -(2**63) <= micros < 2**63:
@@ -294,6 +300,7 @@ def _duration_problem(value: Any) -> str | None:
 
 
 STORED_PROBLEMS: dict[str, Callable[[Any], str | None]] = {
+    "int": _int_problem,
     "date": _date_problem,
     "time": _time_problem,
     "decimal": _decimal_problem,

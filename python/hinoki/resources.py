@@ -1985,6 +1985,16 @@ async def write_links(
             raise await self.refuse(key, principal) from None
 
 
+def _check_key_range(model: type[Model], item_id: Any) -> None:
+    """An integer outside the signed 64-bit column range cannot match any row."""
+    if (
+        model.__field_types__[model.__primary_key__].kind == "int"
+        and type(item_id) is int
+        and not -(2**63) <= item_id < 2**63
+    ):
+        raise model.NotFound(f"{model.__name__} not found")
+
+
 async def retrieve_row(
     self: CrudBase,
     request: Request,
@@ -2000,6 +2010,7 @@ async def retrieve_row(
         principal,
         hook="get_queryset",
     )
+    _check_key_range(resource.model, item_id)
     query = await with_links(self, query, principal, resource.retrieve_schema)
     item = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
     if resource.detail is not None and type(self).to_schema is CrudBase.to_schema:
@@ -2063,6 +2074,7 @@ async def update_row(
         principal,
         hook="get_queryset",
     )
+    _check_key_range(resource.model, item_id)
     try:
         visible = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
     except resource.model.NotFound:
@@ -2110,6 +2122,7 @@ async def delete_row(
         principal,
         hook="get_queryset",
     )
+    _check_key_range(resource.model, item_id)
     visible = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
     if resource.owner and getattr(visible, resource.owner) != resource.owner_of(
         principal
@@ -2466,6 +2479,7 @@ class CrudBase(API):
         """One row of ``scoped_rows``; a missing id and another owner's row are
         the same 404."""
         rows = await self.scoped_rows(principal)
+        _check_key_range(self.resource.model, item_id)
         return await rows.filter(
             **{self.resource.model.__primary_key__: item_id}
         ).aget()
@@ -2644,6 +2658,7 @@ async def restore_row(
 ) -> Any:
     resource = self.resource
     key = {resource.model.__primary_key__: item_id}
+    _check_key_range(resource.model, item_id)
     # Lock the row alone (a scope may join, which not every database can lock),
     # so it cannot change hands between the scoped read and the write.
     await resource.model.with_deleted().filter(**key).for_update().afirst()
