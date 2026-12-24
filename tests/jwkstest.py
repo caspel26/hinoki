@@ -95,6 +95,18 @@ class Gated(HTTPClient):
         return await super().arequest(method, url, **options)
 
 
+class Counted(Gated):
+    """Counts the requests it starts, abandoned ones included."""
+
+    started = 0
+
+    async def arequest(
+        self, method: str, url: str, **options: Unpack[RequestOptions]
+    ) -> ClientResponse:
+        self.started += 1
+        return await super().arequest(method, url, **options)
+
+
 def published(*keys: JWTKey) -> FakeReply:
     return FakeReply(json={"keys": [key.public_jwk() for key in keys]})
 
@@ -423,6 +435,30 @@ async def test_cancelling_the_last_waiter_cancels_the_fetch() -> None:
     gate.open.set()
     # The abandoned fetch did not use up the refresh interval.
     assert await accepted(using(source), signed(A))
+
+
+async def test_abandoned_fetches_for_an_unknown_kid_use_up_the_interval() -> None:
+    gate = Counted.fake({("GET", "/jwks"): published(A)})
+    gate.open = asyncio.Event()
+    clock = Clock()
+    source = JWKSSource(URL, client=gate, algorithms=["EdDSA"], clock=clock)
+    gate.open.set()
+    assert await accepted(using(source), signed(A))
+    gate.open = asyncio.Event()
+    clock.now = 30
+    for number in range(5):
+        abandoned = asyncio.create_task(source.key_set(f"unknown-{number}"))
+        await asyncio.sleep(0.01)
+        abandoned.cancel()
+        await asyncio.wait((abandoned,))
+    assert gate.started == 2  # the first fetch and one for all five
+    gate.open.set()
+    clock.now = 59
+    await source.key_set("unknown")
+    assert gate.started == 2
+    clock.now = 60
+    await source.key_set("unknown")
+    assert gate.started == 3
 
 
 async def test_stopping_the_server_during_a_fetch_leaves_nothing_behind(
