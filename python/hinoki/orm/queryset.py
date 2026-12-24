@@ -1718,12 +1718,22 @@ def matches_every_row(item: tuple[str, str, list[Any]]) -> bool:
     _, op, values = item
     if op == NOT_OP:
         return any(matches_no_row(member) for member in values)
+    if op == OR_OP:
+        return any(matches_every_row(member) for member in values)
+    if op == AND_OP:
+        return all(matches_every_row(member) for member in values)
     return op == "not_in" and not values
 
 
 def matches_no_row(item: tuple[str, str, list[Any]]) -> bool:
     """``IN`` over nothing but ``NULL``, an empty list included."""
     _, op, values = item
+    if op == NOT_OP:
+        return all(matches_every_row(member) for member in values)
+    if op == OR_OP:
+        return all(matches_no_row(member) for member in values)
+    if op == AND_OP:
+        return any(matches_no_row(member) for member in values)
     return op == "in" and all(value is None for value in values)
 
 
