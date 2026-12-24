@@ -332,8 +332,9 @@ triggers and indexes. The column cannot be a primary or unique key for this
 operation. Every other column change rebuilds the table, and a rebuild does not
 carry over triggers, `CHECK` or `DEFAULT` clauses, or indexes outside the
 migration state: the planner works offline and cannot see them. Inspect
-`sqlite_master` first and add SQL that recreates such objects to the migration
-before applying it.
+`sqlite_master` first. Before applying the migration, add SQL that recreates
+triggers and indexes; write `CHECK` and `DEFAULT` clauses into the generated
+`CREATE TABLE "__hinoki_..."` statement, since SQLite cannot add them later.
 
 SQLite JSON columns are declared `jsontext`, so SQLite keeps the text as written
 ([JSON columns](models.md#json-columns)).
