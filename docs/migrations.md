@@ -326,6 +326,15 @@ equivalent to the portable file apart from the dialect difference it exists for.
 | MySQL | DDL commits implicitly: a failed migration may be partially applied (Hinoki says so). Check the schema and `status` before retrying; keep a backup |
 | MariaDB | separate backend on the MySQL wire protocol; JSON is a text alias decoded by typed fields |
 
+For SQLite, adding a nullable column such as `note: str | None = None` to an
+otherwise unchanged table uses `ALTER TABLE ... ADD COLUMN` and preserves
+triggers and indexes. The column cannot be a primary or unique key for this
+operation. Every other column change rebuilds the table, and a rebuild does not
+carry over triggers, `CHECK` or `DEFAULT` clauses, or indexes outside the
+migration state: the planner works offline and cannot see them. Inspect
+`sqlite_master` first and add SQL that recreates such objects to the migration
+before applying it.
+
 SQLite JSON columns are declared `jsontext`, so SQLite keeps the text as written
 ([JSON columns](models.md#json-columns)).
 

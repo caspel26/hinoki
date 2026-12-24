@@ -149,7 +149,7 @@ The sync forms work on a worker thread served by Hinoki or inside [`app.blocking
 
 ### Nesting and savepoints
 
-A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from `atomic=True`, `async with`, or a decorated function. An exception inside the inner scope rolls back only that savepoint; the outer transaction continues and commits when it ends. A decorated function called from an `atomic=True` action therefore joins the request's transaction as a savepoint rather than committing on its own.
+A scope opened while another scope of the same task is already open becomes a savepoint, whether it comes from `atomic=True`, `async with`, or a decorated function. If the database keeps the transaction open, an inner exception rolls back to that savepoint and the outer block can continue. A decorated function called from an `atomic=True` action therefore joins the request's transaction as a savepoint rather than committing on its own.
 
 <!-- doctest: skip reason="fragment: InvoiceIn is defined outside this block" -->
 ```python
@@ -166,7 +166,18 @@ async def create_with_discount(data: InvoiceIn, coupon_id: UUID) -> Invoice:
     return invoice  # the invoice committed when the outer block ended
 ```
 
-A child task cannot share its parent's active transaction: opening a nested scope from another task raises `DatabaseError`.
+Only the owning task can open a nested scope. Avoid concurrent statements
+on the same transaction. If a cancelled inner block cannot roll back to its
+savepoint, the cancellation still propagates. Even if you catch the resulting
+`TimeoutError` inside the outer block, the outer transaction must roll back
+and an attempted commit raises `DatabaseError`.
+
+On MySQL and MariaDB, an InnoDB deadlock (1213) ends the whole transaction.
+Catching the inner error cannot restore a savepoint. Later statements and
+commit fail, so retry the entire outer operation if it is safe to repeat.
+A lock wait timeout (1205) leaves the transaction usable only if the server
+keeps it open. Avoid DDL in `atomic()`. An implicit commit can make earlier
+changes permanent before Hinoki detects that the transaction has ended.
 
 ### Decorated functions and routes
 

@@ -282,7 +282,9 @@ async def first_delivery(cache: Cache, event_id: str) -> bool:
     return await cache.aset_bytes_when(f"seen:{event_id}", b"1", ttl=3600, nx=True)
 ```
 
-`DatabaseCache` reads the result from the number of changed rows: on MySQL and MariaDB do not set `client_found_rows=true` in the database URL, which counts unchanged rows too. Every `nx=True` caller and every `CacheIdempotency` claim would then appear to win, and `aupdate_bytes` could report a first write that it did not store.
+`DatabaseCache` uses the number of changed rows to tell whether a conditional
+write succeeded. Hinoki disables `client_found_rows` on MySQL and MariaDB even
+if the URL requests it, so a refused `nx=True` write returns `False`.
 
 ## Publish a message to Redis subscribers
 

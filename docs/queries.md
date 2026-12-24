@@ -339,6 +339,11 @@ Negation compiles to `(...) IS NOT TRUE`, matching `NULL` rows as well. Forward
 foreign-key lookups (`author__name`) work inside `Q`; many-to-many lookups are
 refused so outer rows never multiply. Nesting is bounded to 16 levels.
 
+The write guard follows empty membership tests through nested `Q` groups.
+For example, `await Item.filter(Q(category="books") | Q(id__not_in=[])).adelete()`
+raises `FieldError` because the second branch matches every row. With `&`,
+the category still limits the delete.
+
 ## Writes and aggregations
 
 Locks, `F` expressions, creates, updates, bulk writes and upserts are on [Write rows](queries-writes.md). `group_by` and typed aggregates are on [Aggregations and group by](queries-aggregations.md).

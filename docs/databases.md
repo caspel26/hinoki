@@ -196,13 +196,28 @@ output and connection errors.
 | SQLite | no network, no TLS | one writer at a time; bounded connections and a busy timeout of at least five seconds, extended when `Database.connect(wait=...)` is larger; a relative path resolves from the server's working directory (start it from the project root; migrations anchor it beside `hinoki.toml`) |
 | PostgreSQL | `sslmode=prefer`; use `verify-full` for remote servers; `sslrootcert` adds a PEM CA to the system roots. `require`, `verify-ca` and `verify-full` all verify the certificate | native UUID, timestamp, JSON and byte types |
 | MySQL | TLS required, certificate and host verified against the system trust store; `require_ssl=false` only for an isolated disposable local server | InnoDB, native JSON; no `RETURNING` |
-| MariaDB | TLS required by default | separate backend, tested on MariaDB 11.4 with its own conformance job. `JSON` is a text alias: typed `dict`/`list` fields decode by declaration; low-level `Database.afetch()` returns JSON values as bytes |
+| MariaDB | TLS required by default | separate backend, tested on MariaDB 11.4 with its own conformance job. `JSON` is a text alias: typed `dict`/`list` fields decode by declaration; low-level `Database.afetch()` returns JSON values as text |
 
 SQL Server and Oracle are not supported. Any other scheme, such as `oracle://`
 or `mssql://`, fails when the pool is created with
 `DatabaseError: unsupported database URL scheme`; the message does not repeat
 the URL. A supported scheme written without its slashes, such as
 `sqlite:./app.db`, fails with `invalid database URL: the scheme needs ://`.
+
+Each PostgreSQL connection caches up to 128 prepared statements. For example,
+repeated calls to `await database.afetch("SELECT $1::int AS n", 7)` reuse the
+same plan on that connection. A new SQL shape evicts the least recently used
+plan when the cache is full. After a plan error (`0A000` or `26000`), Hinoki
+evicts the entry. Outside a transaction it retries once. Inside a transaction
+the error reaches the caller so the transaction or savepoint can roll back.
+
+On MySQL and MariaDB, text columns with a binary collation such as
+`utf8mb4_bin` still return strings. The binary character set identifies binary
+data, including Hinoki's `BINARY(16)` UUID columns. Low-level reads of
+`DECIMAL` expressions return exact text. For example,
+`await database.afetch("SELECT CAST(1.50 AS DECIMAL(14,2)) AS amount")`
+returns `[{"amount": "1.50"}]`. On a model with a `Decimal` field,
+`await Item.all().asum("price")` returns a `Decimal` or `None` for an empty sum.
 
 ### PostgreSQL TLS
 
@@ -336,7 +351,10 @@ succeeded. Concurrent calls wait for each other and report the same outcome.
 `close()` blocks the calling thread. Call it after the work that uses the
 database has finished: called from a coroutine while another coroutine on the
 same event loop still holds a connection, it stalls the loop until `wait` runs
-out and then raises. A connection thread that is still running a statement
+out and then raises. When a SQLite write is cancelled, Hinoki transfers
+the discarded connection to a blocking worker so other requests can keep
+running. The connection keeps its pool slot until the worker finishes.
+A connection thread that is still running a statement
 abandoned by a cancelled request answers only when that statement ends; the
 wait is bounded, but the files stay open until then.
 `DatabaseModule` closes the database when the worker's lifespan ends; if the
