@@ -23,6 +23,7 @@ from hinoki.orm.links import LinkSide
 
 SEARCH_PARAM = "link_q_"
 SEARCH_LENGTH = 100
+KEY_DIGITS = 19  # of the longest signed 64-bit integer
 
 
 def side_of(entry: ModelAdmin[Any], name: str) -> LinkSide:
@@ -110,7 +111,9 @@ def _integer(raw: str) -> int | str:
     """A posted integer key as a number; other text stays as it is, and is
     refused by the key coercion."""
     digits = raw.removeprefix("-")
-    return int(raw) if digits.isascii() and digits.isdigit() else raw
+    # Longer than any 64-bit key: left as text, which the key coercion refuses.
+    number = len(digits) <= KEY_DIGITS and digits.isascii() and digits.isdigit()
+    return int(raw) if number else raw
 
 
 async def viewable(
