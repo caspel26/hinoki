@@ -179,6 +179,13 @@ def to_datetime(raw: str, zone: tzinfo = UTC_ZONE) -> datetime.datetime:
         value = datetime.datetime.fromisoformat(raw)
     except ValueError:
         raise FieldProblem("use a date and time such as 2026-11-13T09:30") from None
+    try:
+        return _to_utc(value, zone)
+    except OverflowError:
+        raise FieldProblem("this date is outside the supported range") from None
+
+
+def _to_utc(value: datetime.datetime, zone: tzinfo) -> datetime.datetime:
     if value.tzinfo is not None:
         return value.astimezone(datetime.UTC)
     candidates = [value.replace(tzinfo=zone, fold=fold) for fold in (0, 1)]
