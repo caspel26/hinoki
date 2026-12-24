@@ -9,7 +9,7 @@ from typing import ClassVar
 import pytest
 
 from hinoki import Hinoki, Schema, http
-from hinoki.db import Database, DatabaseModule, UniqueViolation
+from hinoki.db import Database, DatabaseError, DatabaseModule, UniqueViolation
 from hinoki.errors import Conflict
 from hinoki.http.request import Request
 from hinoki.modules import Module, ModuleContext
@@ -190,3 +190,40 @@ async def test_a_swallowed_database_error_never_becomes_a_2xx(pool: Pool) -> Non
     )
     assert reply.status == 500
     assert await rows(pool) == 0
+
+
+async def test_nested_cancellation_preserves_timeout() -> None:
+    assert URL is not None
+    db = await Database.connect(URL, max_size=1)
+    try:
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.1), db.atomic(), db.atomic():
+                await db.afetch("SELECT pg_sleep(2)::text AS waited")
+    finally:
+        db.close()
+
+
+async def cancelled_with_busy_savepoint(db: Database) -> None:
+    async with db.atomic(), asyncio.TaskGroup() as tasks:
+        with pytest.raises(TimeoutError):
+            await timeout_with_child(db, tasks)
+
+
+async def timeout_with_child(db: Database, tasks: asyncio.TaskGroup) -> None:
+    async with asyncio.timeout(None) as timer, db.atomic():
+        await db.aexecute("INSERT INTO tx_cancelled VALUES (1)")
+        tasks.create_task(db.afetch("SELECT pg_sleep(0.4)::text"))
+        timer.reschedule(asyncio.get_running_loop().time() + 0.1)
+        await asyncio.sleep(2)
+
+
+async def test_failed_cancel_cleanup_prevents_outer_commit() -> None:
+    assert URL is not None
+    db = await Database.connect(URL, max_size=1)
+    try:
+        await db.aexecute("CREATE TEMP TABLE tx_cancelled (n integer)")
+        with pytest.raises(DatabaseError, match="savepoint"):
+            await cancelled_with_busy_savepoint(db)
+        assert not await db.afetch("SELECT n FROM tx_cancelled")
+    finally:
+        db.close()

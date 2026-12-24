@@ -275,3 +275,23 @@ async def test_typed_aggregations_and_group_by(sqlite_db: Database) -> None:
         await Item.all().asum("sku")
     with pytest.raises(FieldError, match="SQLite"):
         await DecimalOrder.all().asum("amount")
+
+
+async def test_nested_constant_groups_do_not_allow_unfiltered_delete(
+    sqlite_db: Database,
+) -> None:
+    await Tag.acreate(label="keep")
+    broad = Q(label="other") | (Q(id__not_in=[]) & ~Q(id__in=[]))
+    for group in (broad, ~(Q(label="other") & Q(id__in=[]))):
+        with pytest.raises(FieldError, match="at least one condition"):
+            await Tag.filter(group).adelete()
+    assert await Tag.filter(broad & Q(label="other")).adelete() == 0
+    assert await Tag.all().acount() == 1
+
+
+async def test_empty_bulk_upsert_needs_no_database() -> None:
+    assert await Tag.abulk_upsert([], conflict_target="id") == 0
+
+
+def test_empty_sync_bulk_upsert_needs_no_database() -> None:
+    assert Tag.bulk_upsert([], conflict_target="id") == 0

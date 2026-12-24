@@ -265,3 +265,33 @@ async fn timestamp_text_without_an_offset_reads_as_utc_and_garbage_names_the_col
     assert!(!err.contains("9999") && !err.contains("date"), "{err}");
     let _ = std::fs::remove_file(path);
 }
+
+#[tokio::test]
+async fn abandoning_a_waiting_writer_does_not_block_the_runtime() {
+    let (db, path) = database_with_wait(Duration::from_secs(2));
+    let held = db.begin().await.unwrap();
+    let start = std::time::Instant::now();
+    assert!(timeout(Duration::from_millis(50), db.begin())
+        .await
+        .is_err());
+    let elapsed = start.elapsed();
+    held.rollback().await.unwrap();
+    db.close().unwrap();
+    let _ = std::fs::remove_file(path);
+    assert!(elapsed < Duration::from_secs(1), "blocked for {elapsed:?}");
+}
+
+#[tokio::test]
+async fn a_discarded_writer_keeps_its_slot_until_the_worker_finishes() {
+    let (db, path) = database_with_wait(Duration::from_millis(100));
+    let held = db.begin().await.unwrap();
+    assert!(timeout(Duration::from_millis(30), db.begin())
+        .await
+        .is_err());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let available = db.status().1;
+    held.rollback().await.unwrap();
+    db.close().unwrap();
+    let _ = std::fs::remove_file(path);
+    assert_eq!(available, 0);
+}

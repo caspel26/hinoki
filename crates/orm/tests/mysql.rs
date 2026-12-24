@@ -78,10 +78,10 @@ async fn typed_values_round_trip_and_pool_recovers_after_errors() {
     let row: std::collections::HashMap<_, _> = rows[0].iter().cloned().collect();
     assert_eq!(row["id"], Value::Uuid(id));
     assert_eq!(row["n"], Value::Int(7));
-    // MariaDB exposes its JSON-as-LONGTEXT alias as bytes in the generic row
+    // MariaDB exposes its JSON-as-LONGTEXT alias as text in the generic row
     // API; the typed Python Model layer decodes declared dict/list fields.
     let expected_json = if is_mariadb {
-        Value::Bytes(br#"{"a":[1,2]}"#.to_vec())
+        Value::Text(r#"{"a":[1,2]}"#.to_owned())
     } else {
         Value::Json(serde_json::json!({"a": [1, 2]}))
     };
