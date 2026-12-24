@@ -13,7 +13,7 @@ from hinoki.admin import Admin, ModelAdmin
 from hinoki.admin.forms import FieldProblem, to_datetime
 from hinoki.admin.users.limits import FREE_FAILURES, UserBackoff
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import TooManyRequests
+from hinoki.errors import RegistrationError, TooManyRequests
 from hinoki.orm import (
     Model,
     OnDelete,
@@ -127,3 +127,63 @@ def test_parallel_guesses_count_before_they_are_answered() -> None:
 def test_a_date_past_the_range_is_a_field_problem(value: str) -> None:
     with pytest.raises(FieldProblem, match="range"):
         to_datetime(value)
+
+
+class Person(Model, table="row_people"):
+    id: int = field(primary_key=True)
+    name: str
+    email: str
+
+
+class Note(Model, table="row_notes"):
+    id: int = field(primary_key=True)
+    person_id: int = foreign_key(Person, on_delete=OnDelete.CASCADE)
+
+
+class PersonAdmin(ModelAdmin[Person]):
+    columns = ("name", "email")
+    masked = ("email",)
+
+
+def test_a_masked_column_is_not_searched_or_sortable() -> None:
+    entry = PersonAdmin()
+    entry.validate_config("people")
+    assert entry.search == ("name",)
+
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("search", ("email",)),
+        ("filters", ("email",)),
+        ("sort_fields", {"email": "email"}),
+        ("masked", ("phone",)),
+    ],
+)
+def test_a_masked_column_cannot_be_reachable(option: str, value: object) -> None:
+    exposed = type("Exposed", (PersonAdmin,), {option: value})
+    with pytest.raises(RegistrationError, match="masked"):
+        exposed().validate_config("people")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"filters": ("person__email",)},
+        {
+            "columns": ("person__email",),
+            "sort_fields": {"person__email": "person__email"},
+        },
+    ],
+)
+def test_a_relation_cannot_reach_a_masked_column(options: dict[str, object]) -> None:
+    class NoteAdmin(ModelAdmin[Note]):
+        pass
+
+    for name, value in options.items():
+        setattr(NoteAdmin, name, value)
+    site = Admin(access=Access(auth=Open(), permissions=[]), secret=SECRET)
+    site.register(Person, PersonAdmin, slug="people")
+    site.register(Note, NoteAdmin, slug="notes")
+    with pytest.raises(RegistrationError, match="masked"):
+        site.check_autocomplete_fields()
