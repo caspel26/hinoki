@@ -84,7 +84,7 @@ def routed_lane(
         selection, crud_reason = None, "native_plan_build_failed"
     if selection is not None:
         return LaneDecision("native", "crud", crud_reason, (), crud_reason)
-    found = lane_blockers(binding, pipeline.events)
+    found = lane_blockers(binding, pipeline.events, tracing=pipeline.has_tracing())
     if not found and native_dispatch:
         hook = task_refusal(binding, pipeline.events)
         if hook is None:
@@ -121,6 +121,11 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
     "native_dispatch_off": (
         "`server.native_dispatch` is false, so no handler is driven by the lane",
         "set it to true, or leave it unset",
+    ),
+    "tracing_enabled": (
+        "`TracingModule` is registered, so requests run on the Python pipeline to "
+        "record server spans and propagate W3C trace context",
+        None,
     ),
     "static_access": (
         "`access=` on a static mount: Python checks the caller, then Rust looks "

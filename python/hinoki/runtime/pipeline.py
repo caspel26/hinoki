@@ -1177,6 +1177,12 @@ class Pipeline:
             )
         return await error_response(exc, rid, self.app.errors, self.debug)
 
+    def has_tracing(self) -> bool:
+        """Whether a ``TracingModule`` is active or configured on the app."""
+        return self.ctx.find(TracingModule) is not None or any(
+            isinstance(module, TracingModule) for module in self.app.modules
+        )
+
     def _ensure_base_context(self) -> contextvars.Context:
         version = self.ctx._version
         cached = self._base_context

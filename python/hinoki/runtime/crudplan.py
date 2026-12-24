@@ -349,18 +349,24 @@ def formatter_reason(formatter: object) -> str:
     return "response_options" if isinstance(formatter, WireFormatter) else ""
 
 
+def _setup_refusal(binding: Binding, pipeline: Any) -> str | None:
+    """What keeps a route off the native plan whatever its CRUD action is."""
+    if pipeline.has_tracing():
+        return "tracing_enabled"
+    if binding.route.middleware:
+        return "middleware"
+    if binding.route.deprecated:
+        return "deprecated"
+    return formatter_reason(pipeline.app.errors.formatter) or None
+
+
 def select_crud_plan(
     binding: Binding, pipeline: Any
 ) -> tuple[CrudPlanSelection | None, str]:
     """Build a dark native plan, or return a stable reason for lane C."""
-    fmt_reason = formatter_reason(pipeline.app.errors.formatter)
-    if binding.route.middleware or binding.route.deprecated or fmt_reason:
-        reason = (
-            "middleware"
-            if binding.route.middleware
-            else ("deprecated" if binding.route.deprecated else fmt_reason)
-        )
-        return None, reason
+    refused = _setup_refusal(binding, pipeline)
+    if refused is not None:
+        return None, refused
     candidate, reason = crud_candidate(binding)
     if candidate is None:
         return None, reason

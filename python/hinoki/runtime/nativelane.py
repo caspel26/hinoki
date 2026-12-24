@@ -27,7 +27,7 @@ import asyncio
 import logging
 import threading
 import types
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from urllib.parse import unquote
@@ -45,6 +45,7 @@ from hinoki.runtime.answers import answer_status
 from hinoki.runtime.binding import BODY_METHODS, Binding, parse_query
 from hinoki.runtime.endings import handler_error
 from hinoki.runtime.nativeproof import (
+    has_await,
     hook_of,
     is_async,
     is_context_free,
@@ -130,13 +131,17 @@ def needs_request_data(binding: Binding) -> bool:
     return binding.route.method in BODY_METHODS or route_guarded(binding)
 
 
-def lane_refusal(binding: Binding, bus: EventBus | None = None) -> str | None:
+def lane_refusal(
+    binding: Binding, bus: EventBus | None = None, *, tracing: bool = False
+) -> str | None:
     """Why the native lane does not serve this route, or ``None`` when it does.
     ``bus`` is the application's: a write with a handler for its model event
     stays on the Python path, where the handler can run."""
     route = binding.route
     reason = None
-    if binding.streams:
+    if tracing:
+        reason = "tracing is enabled"
+    elif binding.streams:
         reason = "streamed response"
     elif not binding.is_async:
         reason = "not an async def handler"
@@ -186,10 +191,15 @@ class Blocker(NamedTuple):
     location: str | None
 
 
-def lane_blockers(binding: Binding, bus: EventBus | None = None) -> list[Blocker]:
+def lane_blockers(
+    binding: Binding, bus: EventBus | None = None, *, tracing: bool = False
+) -> list[Blocker]:
     """Every reason :func:`lane_refusal` could give, not only the first; empty
     exactly when it returns ``None``. Proof findings are bounded."""
-    found = [
+    found: list[Blocker] = []
+    if tracing:
+        found.append(Blocker("tracing_enabled", "", None))
+    found += [
         Blocker(code, name, None) for code, name in native_handler_blockers(binding)
     ]
     if not binding.is_async:
@@ -570,36 +580,7 @@ class NativeLane:
         """``(action, status, body)`` of every ``constant=True`` route: its
         handler runs once and the checked, shaped JSON is what Rust serves.
         A constant route the lane cannot answer this way fails startup."""
-        pages = []
-        for action, binding in enumerate(self.pipeline.bindings):
-            if not binding.route.constant:
-                continue
-            route = binding.route
-            if action not in self.direct or binding.native_defaults:
-                raise RuntimeError(
-                    f"{route.method} {route.path}: constant=True needs a plain "
-                    "async handler without arguments, access policy, transaction "
-                    "or other request data"
-                )
-            pages.append(
-                (action, int(route.status), await self._constant_body(binding))
-            )
-        return pages
-
-    async def _constant_body(self, binding: Binding) -> bytes:
-        route = binding.route
-        value = await cast("Callable[[], Awaitable[Any]]", route.handler)()
-        if (
-            value is None
-            or route.status in BODYLESS
-            or isinstance(value, Answer | HandlerResponse | SparseResult)
-        ):
-            raise RuntimeError(
-                f"{route.method} {route.path}: constant=True needs a handler that "
-                "returns a JSON value"
-            )
-        shaped = shape_result(binding, value, enforce_response(binding, value))
-        return bytes(core.encode_json(shaped))
+        return await build_constant_pages(self.pipeline, direct=self.direct)
 
     def _direct_checked(
         self,
@@ -1064,3 +1045,65 @@ class NativeLane:
         error = self._send(run, response)
         if error is not None:
             self._translate_now(run, error)
+
+
+def _check_constant_binding(
+    action: int, binding: Binding, direct: Mapping[int, Binding] | None
+) -> None:
+    route = binding.route
+    eligible = (
+        action in direct
+        if direct is not None
+        else (
+            binding.is_async
+            and not binding.params
+            and not binding.takes_request
+            and not binding.needs_session
+            and not route.atomic
+            and route.access is None
+            and route.status not in BODYLESS
+            and not needs_request_data(binding)
+            and native_handler_eligible(binding)
+        )
+    )
+    if not eligible or binding.native_defaults:
+        raise RuntimeError(
+            f"{route.method} {route.path}: constant=True needs a plain "
+            "async handler without arguments, access policy, transaction "
+            "or other request data"
+        )
+    if has_await(route.handler):
+        raise RuntimeError(
+            f"{route.method} {route.path}: constant=True handlers cannot await anything"
+        )
+
+
+async def _render_constant_body(binding: Binding) -> bytes:
+    route = binding.route
+    value = await cast("Callable[[], Awaitable[Any]]", route.handler)()
+    if (
+        value is None
+        or route.status in BODYLESS
+        or isinstance(value, Answer | HandlerResponse | SparseResult)
+    ):
+        raise RuntimeError(
+            f"{route.method} {route.path}: constant=True needs a handler that "
+            "returns a JSON value"
+        )
+    shaped = shape_result(binding, value, enforce_response(binding, value))
+    return bytes(core.encode_json(shaped))
+
+
+async def build_constant_pages(
+    pipeline: Pipeline, *, direct: Mapping[int, Binding] | None = None
+) -> list[tuple[int, int, bytes]]:
+    """Validate and render every ``constant=True`` route on ``pipeline``."""
+    pages = []
+    for action, binding in enumerate(pipeline.bindings):
+        if not binding.route.constant:
+            continue
+        _check_constant_binding(action, binding, direct)
+        pages.append(
+            (action, int(binding.route.status), await _render_constant_body(binding))
+        )
+    return pages

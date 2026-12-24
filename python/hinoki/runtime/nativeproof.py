@@ -578,22 +578,6 @@ def own_code_refusal(target: object, bus: EventBus | None = None) -> str | None:
     return None
 
 
-CONTEXT_UNSAFE_NODES = (
-    ast.Await,
-    ast.AsyncWith,
-    ast.AsyncFor,
-    ast.AsyncFunctionDef,
-    ast.Yield,
-    ast.YieldFrom,
-    ast.Call,
-    ast.With,
-    ast.Global,
-    ast.Nonlocal,
-    ast.Import,
-    ast.ImportFrom,
-)
-
-
 def _attribute_is_context_free(func: types.FunctionType, node: ast.Attribute) -> bool:
     try:
         owner = resolve(func, node.value)
@@ -606,22 +590,50 @@ def _attribute_is_context_free(func: types.FunctionType, node: ast.Attribute) ->
     )
 
 
+def _expr_is_context_free(func: types.FunctionType, node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant | ast.Name):
+        return True
+    if isinstance(node, ast.Attribute):
+        return _attribute_is_context_free(func, node)
+    items: list[ast.expr | None] = []
+    if isinstance(node, ast.List | ast.Tuple | ast.Set):
+        items = list(node.elts)
+    elif isinstance(node, ast.Dict):
+        items = [*node.keys, *node.values]
+    else:
+        return False
+    # A ``None`` key is a ``**`` unpacking, which runs user code.
+    return all(item is not None and _expr_is_context_free(func, item) for item in items)
+
+
+def _stmt_is_context_free(func: types.FunctionType, stmt: ast.stmt) -> bool:
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Expr):
+        return isinstance(stmt.value, ast.Constant)
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or _expr_is_context_free(func, stmt.value)
+    return False
+
+
+def has_await(func: Callable[..., Any]) -> bool:
+    """Whether ``func``'s own body contains an ``await`` expression."""
+    try:
+        _, definition = function_tree(func)
+    except ProofError:
+        return False
+    return any(isinstance(node, ast.Await) for node in ast.walk(definition))
+
+
 def is_context_free(func: Callable[..., Any]) -> bool:
     """Whether ``func`` is statically proven to never call any callable,
-    await anything, or read/write any ``ContextVar`` (including logging and
-    ``request_id``). Only module-attribute data lookups without ``__getattr__``
-    and plain Python expressions are accepted."""
+    invoke user operators/subscripts/iteration, await anything, or read/write
+    any ``ContextVar``. Only literal/container returns, name loads and safe
+    module-attribute lookups without ``__getattr__`` are accepted."""
     try:
         function, definition = function_tree(func)
     except ProofError:
         return False
-    for node in ast.walk(definition):
-        if node is definition:
-            continue
-        if isinstance(node, CONTEXT_UNSAFE_NODES) or comprehension_is_async(node):
-            return False
-        if isinstance(node, ast.Attribute) and not _attribute_is_context_free(
-            function, node
-        ):
-            return False
-    return True
+    if not isinstance(definition, ast.AsyncFunctionDef):
+        return False
+    return all(_stmt_is_context_free(function, stmt) for stmt in definition.body)

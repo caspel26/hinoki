@@ -47,6 +47,7 @@ from hinoki.runtime.lifespan import lifespan_ended
 from hinoki.runtime.listener import inherited_address, open_listener, signal_ready
 from hinoki.runtime.nativelane import (
     NativeLane,
+    build_constant_pages,
     build_native_body,
     lane_refusal,
     needs_request_data,
@@ -334,6 +335,8 @@ class KisoWorker:
             )
             if self.lane is not None:
                 self.core._set_constants(await self.lane.constant_pages())
+            else:
+                await build_constant_pages(self.pipeline)
             if self.inline_dispatch and self.lane is not None and self.lane.direct:
                 self.core._set_inline_lane(self.lane, sorted(self.lane.direct))
             if self.listener_fd is None:
@@ -411,7 +414,7 @@ class KisoWorker:
 
     def _select_lane(self) -> NativeLane | None:
         """The native lane for the routes that prove eligible, once at startup."""
-        if not self.native_dispatch:
+        if not self.native_dispatch or self.pipeline.has_tracing():
             return None
         actions = set()
         for action, binding in enumerate(self.pipeline.bindings):
