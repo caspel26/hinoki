@@ -196,7 +196,10 @@ async def test_concurrent_upserts_of_one_key_do_not_deadlock(
     db: Database, key: tuple[str, str | int]
 ) -> None:
     target, value = key
-    row: dict[str, Any] = {"id": 1 if value in ("a", 1) else 9, "sku": "a" if value == 1 else value}
+    row: dict[str, Any] = {
+        "id": 1 if value in ("a", 1) else 9,
+        "sku": "a" if value == 1 else value,
+    }
     for _ in range(10):
         await db.aexecute("DELETE FROM tx_stock WHERE sku='new'")
         await asyncio.gather(
