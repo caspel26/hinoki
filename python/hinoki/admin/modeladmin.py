@@ -161,6 +161,8 @@ class ModelAdmin[M: Model]:
     ordering: ClassVar[tuple[str, ...]] = ()
     sort_fields: ClassVar[Mapping[str, str]] = {}
     exclude: ClassVar[tuple[str, ...]] = ()
+    # Columns ``display_for`` hides from some callers: no search, sort or filter.
+    masked: ClassVar[tuple[str, ...]] = ()
     readonly: ClassVar[tuple[str, ...]] = ()
     blank: ClassVar[tuple[str, ...]] = ()  # text columns that may be saved empty
     autocomplete_fields: ClassVar[tuple[str, ...]] = ()
@@ -412,13 +414,14 @@ class ModelAdmin[M: Model]:
         return tuple(visible[:6])
 
     def default_search(self) -> tuple[str, ...]:
-        """The first three shown text columns: what a search box is expected to
-        look in, without ever reaching a column the list does not show."""
+        """The first three shown text columns that are not ``masked``: what a
+        search box is expected to look in, without ever reaching a column the
+        list does not show."""
         kinds = self.model.__field_types__
         return tuple(
             name
             for name in self.shown_columns()
-            if name in kinds and kinds[name].kind == "str"
+            if name in kinds and kinds[name].kind == "str" and name not in self.masked
         )[:3]
 
     def skipped(self) -> frozenset[str]:
@@ -507,6 +510,7 @@ class ModelAdmin[M: Model]:
         self._validate_field_options(slug)
         self._validate_autocomplete_fields(slug)
         self._validate_sort_fields(slug)
+        self._validate_masked(slug)
         self._validate_inlines(slug)
         self._validate_tab_filters()
         # listfilters imports this module
@@ -604,6 +608,29 @@ class ModelAdmin[M: Model]:
                 raise RegistrationError(
                     f"admin {slug!r}: sort_fields[{column!r}] targets "
                     f"unknown column {target!r}"
+                )
+
+    def _validate_masked(self, slug: str) -> None:
+        """A ``masked`` column must not be reachable by its real value."""
+        unknown = sorted(set(self.masked) - set(self.model.__columns__))
+        if unknown:
+            raise RegistrationError(
+                f"admin {slug!r}: masked names unknown columns {unknown}"
+            )
+        filtered = [
+            item if isinstance(item, str) else getattr(item, "field", "")
+            for item in self.filters
+        ]
+        for label, used in (
+            ("search", self.search),
+            ("sort_fields", (*self.sort_fields, *self.sort_fields.values())),
+            ("filters", filtered),
+        ):
+            exposed = sorted(set(self.masked) & set(used))
+            if exposed:
+                raise RegistrationError(
+                    f"admin {slug!r}: {label} names masked columns {exposed}; "
+                    "remove them from one of the two"
                 )
 
     def _validate_field_options(self, slug: str) -> None:

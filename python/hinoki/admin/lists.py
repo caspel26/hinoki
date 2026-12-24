@@ -73,7 +73,7 @@ def apply_state(
         query = query.filter(**dict(entry.tab_list[state.view - 1].filters))
     if state.q and entry.search:
         query = matching(entry, query, state.q)
-    shown = set(entry.shown_columns())
+    shown = set(entry.shown_columns()) - set(entry.masked)
     own = set(entry.model.__columns__)
     if state.sort in shown:
         sort_fields = getattr(entry, "sort_fields", {})
@@ -119,7 +119,7 @@ def table_head(site: Site, slug: str, entry: ModelAdmin[Any], bulk: bool) -> Raw
     sort_fields = getattr(entry, "sort_fields", {})
     headings = tuple(
         _heading_for_column(site, slug, name)
-        if name in columns or name in sort_fields
+        if (name in columns or name in sort_fields) and name not in entry.masked
         else Heading(label=column_label(name), href="", sort="")
         for name in entry.shown_columns()
     )

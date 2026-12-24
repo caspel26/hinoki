@@ -178,7 +178,8 @@ def check_targets(
     entry: ModelAdmin[Any], slug: str, models: typing.Mapping[str, ModelAdmin[Any]]
 ) -> None:
     """Every relation filter names a model that is registered, and a column that
-    its admin does not ``exclude``."""
+    its admin does not ``exclude``; no relation filter or sort reaches a column
+    that the admin of its model lists in ``masked``."""
     for spec in entry.filter_specs:
         if spec.relation is None:
             continue
@@ -191,6 +192,24 @@ def check_targets(
                 f"admin {slug!r}: filters: {spec.name!r} needs a registered "
                 f"{spec.relation.model.__name__} admin that shows {spec.column!r}"
             )
+        refuse_masked(slug, "filters", spec.name, spec.column, target)
+    for path in entry.sort_fields.values():
+        found = relation_column(entry.model, path)
+        if found is None:
+            continue
+        for target in models.values():
+            if target.model is found[0].model:
+                refuse_masked(slug, "sort_fields", path, found[1], target)
+
+
+def refuse_masked(
+    slug: str, option: str, path: str, column: str, target: ModelAdmin[Any]
+) -> None:
+    if column in target.masked:
+        raise RegistrationError(
+            f"admin {slug!r}: {option}: {path!r} reaches {column!r}, which the "
+            f"{target.model.__name__} admin lists in masked"
+        )
 
 
 def refuse(message: str, status: int = 400) -> typing.NoReturn:
