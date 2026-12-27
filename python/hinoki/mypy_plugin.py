@@ -21,7 +21,6 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from mypy import errorcodes
-from mypy.checkexpr import has_any_type
 from mypy.nodes import Expression, TypeInfo, Var
 from mypy.plugin import MethodContext, Plugin
 from mypy.subtypes import is_subtype
@@ -36,6 +35,11 @@ from mypy.types import (
     UnionType,
     get_proper_type,
 )
+
+try:
+    from mypy.subtypes import has_any_type  # type: ignore[attr-defined,unused-ignore]
+except ImportError:  # before mypy 2.5
+    from mypy.checkexpr import has_any_type  # type: ignore[attr-defined,unused-ignore]
 
 MODEL = "hinoki.orm.model.Model"
 EXPRESSIONS = "hinoki.orm.expressions"

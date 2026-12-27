@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any, NamedTuple
 
 from hinoki import core
@@ -141,7 +142,7 @@ class FileReader:
         if self.remaining <= 0:
             return None
         if self.file is None:
-            self.file = await self.executor.run(open, self.path, "rb")
+            self.file = await self.executor.run(partial(open, self.path, "rb"))
         chunk: bytes = await self.executor.run(
             self.file.read, min(CHUNK, self.remaining)
         )
