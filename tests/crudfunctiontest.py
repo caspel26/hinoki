@@ -267,8 +267,8 @@ def test_functools_partial_shares_options_between_declarations() -> None:
 def test_a_crud_class_must_extend_api_only() -> None:
     with pytest.raises(RegistrationError, match="derives from API classes"):
 
-        @crud(Note, path="/notes", read=NoteOut, access=writer)
-        class Notes:  # type: ignore[type-var]
+        @crud(Note, path="/notes", read=NoteOut, access=writer)  # type: ignore[type-var]
+        class Notes:
             pass
 
 
