@@ -271,6 +271,9 @@ fn parse_mode(value: &str) -> Result<SslMode, ()> {
     }
 }
 
+// ring is deprecated for lacking post-quantum key exchange; changing provider is
+// a separate decision.
+#[allow(deprecated)]
 pub(crate) fn connector(options: &TlsOptions) -> Result<MakeRustlsConnect, ()> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -294,7 +297,10 @@ pub(crate) fn connector(options: &TlsOptions) -> Result<MakeRustlsConnect, ()> {
         }
     }
 
-    let config = rustls::ClientConfig::builder()
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|_| ())?
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(MakeRustlsConnect::new(config))
