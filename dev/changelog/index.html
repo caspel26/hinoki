@@ -509,6 +509,10 @@
               
             
               
+                <li><a class="side__link" href="../deployment/"><span>Deploy with Docker</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../kiso/"><span>Kiso server</span></a></li>
               
             
@@ -616,7 +620,12 @@
         </header>
         
 <p>What each Hinoki release contains, newest first. <strong>Unreleased</strong> describes the features of the first release, planned as <code>0.1.0</code>, grouped by area. In the <code>0.1.x</code> line, documented Python, CLI, settings and runtime contracts, plus migration files, stay compatible across patch releases. A later <code>0.y.0</code> may include breaking changes, described in its release notes. The same text lives in <a href="https://github.com/caspel26/hinoki/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
-<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a><a class="cl__ver" href="#v-0-1-0rc3" data-target="v-0-1-0rc3">0.1.0rc3</a><a class="cl__ver" href="#v-0-1-0rc2" data-target="v-0-1-0rc2">0.1.0rc2</a><a class="cl__ver" href="#v-0-1-0rc1" data-target="v-0-1-0rc1">0.1.0rc1</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header></article><article class="cl__card" id="v-0-1-0rc3" data-version="v-0-1-0rc3"><header class="cl__head"><h2>0.1.0rc3</h2><span class="cl__chip">Latest</span><time>2026-12-24</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc3">GitHub release</a></header><section class="cl__sec" data-kind="other"><h3>Upgrading from rc2</h3><ul>
+<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a><a class="cl__ver" href="#v-0-1-0rc3" data-target="v-0-1-0rc3">0.1.0rc3</a><a class="cl__ver" href="#v-0-1-0rc2" data-target="v-0-1-0rc2">0.1.0rc2</a><a class="cl__ver" href="#v-0-1-0rc1" data-target="v-0-1-0rc1">0.1.0rc1</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header><section class="cl__sec" data-kind="docs"><h3>📚 Documentation</h3><ul>
+<li><strong>Deploy with Docker</strong>: a guide with a Dockerfile and Compose files for development and production.<blockquote>
+<p><code>docs/deployment.md</code></p>
+</blockquote>
+</li>
+</ul></section></article><article class="cl__card" id="v-0-1-0rc3" data-version="v-0-1-0rc3"><header class="cl__head"><h2>0.1.0rc3</h2><span class="cl__chip">Latest</span><time>2026-12-24</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc3">GitHub release</a></header><section class="cl__sec" data-kind="other"><h3>Upgrading from rc2</h3><ul>
 <li>Apply the new migrations of the apps you use: <code>jobs</code> 0002 (unique idempotency keys), <code>mailqueue</code> 0002 and <code>sessions</code> 0002 (case-sensitive comparisons on MySQL and MariaDB).</li>
 <li>A generated CRUD action with no policy of its own now inherits the access declared on the class.</li>
 <li><code>WSGIAdapter</code> refuses <code>server.trusted_proxies</code> with the default <code>x-forwarded</code> header family.</li>

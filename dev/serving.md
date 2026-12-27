@@ -269,6 +269,8 @@ The path is checked against Kiso and Granian (`--interface wsgi`, with one and t
 
 ## Going to production
 
+To run the application in containers, see [Deploy with Docker](https://hinoki.caspel.dev/dev/deployment.md).
+
 Before the first deployment:
 
 - Run `uv run hinoki check` and `uv run pytest`; both must pass.
