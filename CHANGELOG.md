@@ -4,6 +4,11 @@ What each Hinoki release contains, newest first.
 
 ## [Unreleased]
 
+### 📚 Documentation
+
+- **Deploy with Docker**: a guide with a Dockerfile and Compose files for development and production.
+> `docs/deployment.md`
+
 ## [0.1.0rc3] - 2026-12-24
 
 ### Upgrading from rc2
