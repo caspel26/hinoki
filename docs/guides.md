@@ -83,6 +83,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Transactions](transactions.md): `atomic=True` on actions, `db.atomic` in application code.
 - [Settings](settings.md): typed, immutable settings from the environment, dotenv and TOML, with redacted secrets.
 - [Serve an application](serving.md): `hinoki dev` while you work, `hinoki serve` in production, on Kiso (the default) or Granian.
+- [Deploy with Docker](deployment.md): a Dockerfile and Compose files for development and production.
 - [Kiso server](kiso.md): what Hinoki's Rust server runs natively, its limits, workers and signals, reload and reverse-proxy behaviour.
 - [Test an application](testing.md): test through the whole stack with `ASGIClient`, against a disposable database, from the test `hinoki new` generates.
 - [Command line](cli.md): every `hinoki` command, the short forms inside a project and the explicit forms outside one.

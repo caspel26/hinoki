@@ -168,6 +168,7 @@ nav:
           - Transactions: transactions.md
           - Settings: settings.md
           - Serve an application: serving.md
+          - Deploy with Docker: deployment.md
           - Kiso server: kiso.md
           - Test an application: testing.md
           - Command line: cli.md
