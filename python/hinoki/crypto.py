@@ -53,6 +53,7 @@ __all__ = [
     "KeysUnavailable",
     "PasswordHasher",
     "UnverifiedToken",
+    "random_token",
 ]
 
 log = logging.getLogger("hinoki.crypto")

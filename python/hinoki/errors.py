@@ -1621,6 +1621,7 @@ __all__ = [
     "CascadeTooLarge",
     "CascadeTooLargeConflict",
     "Conflict",
+    "DbErrors",
     "ErrorContract",
     "ErrorDetail",
     "ErrorEvent",
@@ -1656,4 +1657,7 @@ __all__ = [
     "UnknownUser",
     "ValidationError",
     "ValidationType",
+    "define",
+    "define_many",
+    "scoped",
 ]
