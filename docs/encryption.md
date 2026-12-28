@@ -260,8 +260,8 @@ assert not hmac_verify("webhook-secret", b'{"event":"refunded"}', mac)
 
 ## Check one-time codes (TOTP)
 
-The codes are those of authenticator apps: RFC 6238, HMAC-SHA1, 6 digits,
-30 seconds. Make one secret per user with `totp_secret()` (20 random bytes) and
+The codes are those of authenticator apps: RFC 6238. The defaults are what most
+apps assume: HMAC-SHA1, 6 digits, 30 seconds. Make one secret per user with `totp_secret()` (20 random bytes) and
 store it sealed with your key ring. To enroll an app, give it the secret in
 base32.
 
@@ -288,4 +288,23 @@ With several workers, make "check and store the step" one conditional database
 update, so that two requests cannot both use a code. Limit attempts too
 ([rate limiting](endpoints.md#rate-limit-an-action)): six digits can be guessed.
 
-The admin's own second factor is built in; see [the admin guide](admin.md).
+### Other digits, periods and hashes
+
+`totp_code` and `totp_verify` take `digits` (6 to 8), `period` (10 to 300
+seconds) and `algorithm` (`"SHA1"`, `"SHA256"` or `"SHA512"`). Pass the same
+values to both, and the ones the authenticator was enrolled with: an app that
+ignores them shows codes that never match.
+
+```python
+from hinoki.crypto import totp_code, totp_secret, totp_verify
+
+secret = totp_secret()
+code = totp_code(secret, at=0, digits=8, period=60, algorithm="SHA256")
+step = totp_verify(secret, code, at=0, digits=8, period=60, algorithm="SHA256")
+assert step == 0
+```
+
+The step that `totp_verify` returns counts periods, so a stored one means nothing
+under another `period`: clear or convert it when the period changes.
+
+The admin's own second factor is built in and keeps the defaults; see [the admin guide](admin.md).

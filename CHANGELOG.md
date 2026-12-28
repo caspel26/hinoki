@@ -12,7 +12,7 @@ What each Hinoki release contains, newest first.
 - **Encrypted model fields**: `field(encrypted=True)` seals a text column with the database's key ring (`database.encryption_keys`) and hands the model the plaintext. `field(hash_of=...)` adds a keyed-hash column to look up exact values (`database.hash_keys`, `Model.hashes`), and `Model.areencrypt()` or `hinoki db reencrypt` moves stored rows to new keys.
 > `docs/encryption.md`
 
-- **Encrypt values, sign with HMAC and check TOTP codes**: `hinoki.crypto` exports `KeyRing` (AES-256-GCM with key rotation), `hmac_sign`, `hmac_verify`, `totp_secret`, `totp_code` and `totp_verify`.
+- **Encrypt values, sign with HMAC and check TOTP codes**: `hinoki.crypto` exports `KeyRing` (AES-256-GCM with key rotation), `hmac_sign`, `hmac_verify`, `totp_secret`, `totp_code` and `totp_verify`, with 6 to 8 digits, a chosen period and SHA-1, SHA-256 or SHA-512.
 > `docs/encryption.md`
 
 - **Sign JWTs with RSA and P-256 keys, and read PEM**: `JWTKey.from_pem` reads private and public keys, and `issue()` signs `RS256` and `ES256` as well as `EdDSA` and HMAC.
