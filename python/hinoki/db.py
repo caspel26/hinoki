@@ -251,10 +251,13 @@ class Database(Resource):
         engine: core.Database,
         max_size: int = 10,
         keyring: KeyRing | None = None,
+        hash_keyring: KeyRing | None = None,
     ) -> None:
         self.engine = engine
         # Seals and opens the ``field(encrypted=True)`` columns.
         self.keyring = keyring
+        # Hashes the ``field(hash_of=...)`` columns.
+        self.hash_keyring = hash_keyring
         self.max_size = max_size
 
     @property
@@ -284,11 +287,12 @@ class Database(Resource):
         max_size: int = 10,
         wait: float = 5.0,
         keyring: KeyRing | None = None,
+        hash_keyring: KeyRing | None = None,
     ) -> Database:
         """Open the pool and check the server; PostgreSQL URLs may configure TLS."""
         warn_unverified_tls(url)
         engine = await core.Database.connect(url, max_size, int(wait * 1000))
-        return cls(engine, max_size, keyring)
+        return cls(engine, max_size, keyring, hash_keyring)
 
     def active(self) -> ActiveTransaction | None:
         found = current.get()
@@ -852,8 +856,10 @@ class DatabaseModule(Module):
         max_size: int = 10,
         wait: float = 5.0,
         keyring: KeyRing | None = None,
+        hash_keyring: KeyRing | None = None,
     ) -> None:
         self.keyring = keyring
+        self.hash_keyring = hash_keyring
         self.url = url
         self.max_size = max_size
         self.wait = wait
@@ -868,17 +874,22 @@ class DatabaseModule(Module):
                 "DatabaseModule needs a `database: DatabaseSettings` field in the "
                 "application's settings"
             )
-        keys = group.encryption_keys
+        keys, hash_keys = group.encryption_keys, group.hash_keys
         return cls(
             group.url.reveal(),
             max_size=group.max_size,
             keyring=None if keys is None else KeyRing.parse(keys),
+            hash_keyring=None if hash_keys is None else KeyRing.parse(hash_keys),
         )
 
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         database = await Database.connect(
-            self.url, max_size=self.max_size, wait=self.wait, keyring=self.keyring
+            self.url,
+            max_size=self.max_size,
+            wait=self.wait,
+            keyring=self.keyring,
+            hash_keyring=self.hash_keyring,
         )
         ctx.provide(Database, database)
         try:

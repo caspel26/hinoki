@@ -118,6 +118,12 @@ class KeyRing:
         body = base64.urlsafe_b64encode(sealed).decode().rstrip("=")
         return f"{VERSION}.{self.active}.{body}"
 
+    def keyed_hashes(self, value: str, context: str) -> list[str]:
+        """The hex HMAC-SHA256 of ``value`` bound to ``context`` under every key,
+        the first key's first: what a lookup of an exact value compares with."""
+        message = f"{len(context)}:{context}{value}"  # no two pairs read alike
+        return [hmac_sign(key, message) for key in self._keys.values()]
+
     @staticmethod
     def key_id_of(token: str) -> str:
         """The id of the key that sealed ``token``, or ``""`` for another format."""

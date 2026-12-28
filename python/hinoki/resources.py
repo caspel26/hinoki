@@ -452,10 +452,11 @@ class RowScope[M: Model, U]:
                 f"RowScope({self.model.__name__}, {self.column!r}) requires a "
                 f"text, integer, uuid, or boolean column, got {field_type.kind}"
             )
-        if target_column in target_model.__encrypted_columns__:
+        sealed = target_model.__encrypted_columns__ | target_model.__hashed_columns__
+        if target_column in sealed:
             raise RegistrationError(
                 f"RowScope({self.model.__name__}, {self.column!r}) names an "
-                "encrypted column, which cannot be compared with a caller"
+                "encrypted or hash column, which cannot be compared with a caller"
             )
         if self._source == "caller" and field_type.kind != "str":
             raise RegistrationError(
@@ -1288,11 +1289,7 @@ class _CrudConfig:
         for column in self.assigned():
             if column not in columns:
                 raise RegistrationError(f"{name} has no column {column!r} to assign")
-        if self.owner in self.model.__encrypted_columns__:
-            raise RegistrationError(
-                f"{name}: owner= column {self.owner!r} is encrypted and cannot be "
-                "compared with a caller"
-            )
+        self.check_sealed_assignments()
         self.check_row_scope(columns)
         self.check_schemas(
             columns, custom_output=custom_output, custom_fields=custom_fields
@@ -1401,9 +1398,11 @@ class _CrudConfig:
     def _check_owned_link_scope(self, side: LinkEnd, scope: OwnedRows[Any]) -> None:
         name = self.model.__name__
         kind = side.target.__field_types__.get(scope.column)
-        if scope.column in side.target.__encrypted_columns__:
+        target = side.target
+        if scope.column in target.__encrypted_columns__ | target.__hashed_columns__:
             raise RegistrationError(
-                f"crud({name}): own_rows names the encrypted column {scope.column!r}"
+                f"crud({name}): own_rows names the encrypted or hash column "
+                f"{scope.column!r}"
             )
         if scope.model is not side.target or kind is None or kind.kind != "str":
             raise RegistrationError(
@@ -1447,6 +1446,21 @@ class _CrudConfig:
             )
         by_cursor = isinstance(self.pagination, CursorPagination)
         self.filters.check(self.model, cursor=by_cursor, reserved=self.pagination.names)
+
+    def check_sealed_assignments(self) -> None:
+        """Sealed text cannot be compared with a caller, and a hash follows its
+        source: neither is the server's to assign."""
+        name = self.model.__name__
+        if self.owner in self.model.__encrypted_columns__:
+            raise RegistrationError(
+                f"{name}: owner= column {self.owner!r} is encrypted and cannot be "
+                "compared with a caller"
+            )
+        hashed = sorted(set(self.assigned()) & set(self.model.__hashed_columns__))
+        if hashed:
+            raise RegistrationError(
+                f"{name}: owner=/assign= cannot set the hash columns {hashed}"
+            )
 
     def check_schemas(
         self,
@@ -1508,7 +1522,8 @@ class _CrudConfig:
     def check_input(self, label: str, schema: type[Schema], columns: set[str]) -> None:
         self.check_names(label, schema, columns)
         self.check_nullable(label, schema)
-        sent = set(schema.specs()) & self.server_columns()
+        derived = self.server_columns() | set(self.model.__hashed_columns__)
+        sent = set(schema.specs()) & derived
         if sent:
             raise RegistrationError(
                 f"{self.model.__name__}: {label} schema accepts {sorted(sent)}, "

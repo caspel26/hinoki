@@ -425,6 +425,7 @@ class ModelAdmin[M: Model]:
             and kinds[name].kind == "str"
             and name not in self.masked
             and name not in self.model.__encrypted_columns__
+            and name not in self.model.__hashed_columns__
         )[:3]
 
     def skipped(self) -> frozenset[str]:
@@ -442,6 +443,7 @@ class ModelAdmin[M: Model]:
             for column in (
                 self.model.__soft_delete__,
                 *(track.changed_at for track in self.model.__status_tracks__),
+                *self.model.__hashed_columns__,
             )
             if column is not None and column not in self.exclude
         )
@@ -504,6 +506,11 @@ class ModelAdmin[M: Model]:
                 raise RegistrationError(
                     f"admin {slug!r}: {label} names unknown columns {unknown}"
                 )
+        hashed = sorted(set(self.assign) & set(self.model.__hashed_columns__))
+        if hashed:
+            raise RegistrationError(
+                f"admin {slug!r}: assign cannot set the hash columns {hashed}"
+            )
         hidden = sorted(set(self.search) & set(self.exclude))
         if hidden:
             raise RegistrationError(

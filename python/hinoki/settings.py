@@ -1191,10 +1191,14 @@ class DatabaseSettings(Settings):
     max_size: int = 10
     # The key ring of ``field(encrypted=True)`` columns, the sealing key first.
     encryption_keys: Secret | tuple[Secret, ...] | None = None
+    # The keys of ``field(hash_of=...)`` columns, the writing key first.
+    hash_keys: Secret | tuple[Secret, ...] | None = None
 
     def validate(self) -> None:
         if self.encryption_keys is not None:
             DataKeyRing.parse(self.encryption_keys)
+        if self.hash_keys is not None:
+            DataKeyRing.parse(self.hash_keys)
         if self.max_size < 1:
             raise ValueError("max_size must be >= 1")
         fields = [name for name in DATABASE_FIELDS if self.field_is_set(name)]

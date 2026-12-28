@@ -2394,6 +2394,8 @@ def write_statement(  # noqa: PLR0913 - one keyword per write compilation slot
             if written and track.changed_at not in assigned:
                 assigned[track.changed_at] = _read_utc(track.clock or model.__clock__)
         assignments = list(assigned.items())
+    if model.__hashed_columns__:
+        assignments = encryption.derive_hashes(model, assignments)
     if model.__encrypted_columns__:
         assignments = encryption.seal_assignments(model, assignments)
     if model.__json_columns__:
