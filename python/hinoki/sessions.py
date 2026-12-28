@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, TypeVar, cast
+from typing import TYPE_CHECKING, Literal, TypeVar, cast
 
 from hinoki import core
 from hinoki.auth import BaseAuth, Caller, Credentials
@@ -22,7 +23,6 @@ from hinoki.cache import CacheError
 from hinoki.db import Database, DatabaseModule, numbered_placeholders
 from hinoki.errors import APIError, Unauthorized
 from hinoki.fields import Secret, SecretInput, secret_keys
-from hinoki.http.response import set_cookie
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.redis import MAX_PREFIX, Redis, RedisModule
 from hinoki.utils import utc_now
@@ -70,6 +70,9 @@ if k and redis.call('PTTL', k) < tonumber(ARGV[3]) then
 end
 return 1
 """
+# How long a revocation outlives the session's expiry: a request that loaded the
+# session before its lifetime was shortened may still be running.
+TOMBSTONE_GRACE_MS = 3_600_000
 REDIS_DELETE_SCRIPT = b"""
 local e = redis.call('HGET', KEYS[1], 'e')
 if not e then return 0 end
@@ -77,8 +80,8 @@ local k = redis.call('HGET', KEYS[1], 'k')
 if k then redis.call('SREM', k, ARGV[1]) end
 redis.call('DEL', KEYS[1])
 local px = math.floor((tonumber(e) - tonumber(ARGV[2])) / 1000)
-if px < 1 then px = 1 end
-redis.call('SET', KEYS[2], '1', 'PX', px)
+if px < 0 then px = 0 end
+redis.call('SET', KEYS[2], '1', 'PX', px + tonumber(ARGV[3]))
 return 1
 """
 REDIS_DELETE_SUBJECT_SCRIPT = b"""
@@ -90,8 +93,8 @@ for _, h in ipairs(members) do
   if e then
     redis.call('DEL', key)
     local px = math.floor((tonumber(e) - tonumber(ARGV[2])) / 1000)
-    if px < 1 then px = 1 end
-    redis.call('SET', ARGV[4] .. h, '1', 'PX', px)
+    if px < 0 then px = 0 end
+    redis.call('SET', ARGV[4] .. h, '1', 'PX', px + tonumber(ARGV[6]))
     revoked = revoked + 1
   end
 end
@@ -201,6 +204,11 @@ class SessionStore(Resource):
         raise NotImplementedError
 
 
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+# At least two labels: browsers refuse a cookie for a top-level domain.
+_COOKIE_DOMAIN = re.compile(rf"\.?{_LABEL}(?:\.{_LABEL})+")
+
+
 @dataclass(frozen=True, slots=True)
 class SessionSettings(Resource):
     cookie_name: str = "hinoki_session"
@@ -210,6 +218,9 @@ class SessionSettings(Resource):
     idle_timeout: timedelta = timedelta(days=1)
     touch_seconds: int = 60
     csrf_secret: SecretInput = field(default=b"", repr=False, compare=False)
+    cookie_domain: str | None = None
+    cookie_path: str = "/"
+    cookie_samesite: Literal["Strict", "Lax", "None"] = "Lax"
     _csrf_keys: tuple[bytes, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -247,6 +258,40 @@ class SessionSettings(Resource):
                     for v in self.csrf_secret
                 ),
             )
+        self._check_cookie()
+
+    def _check_cookie(self) -> None:
+        """Refuse options that make a browser drop the cookie."""
+        if self.cookie_samesite not in ("Strict", "Lax", "None"):
+            raise ValueError('cookie_samesite must be "Strict", "Lax" or "None"')
+        if self.cookie_samesite == "None" and not self.cookie_secure:
+            raise ValueError('cookie_samesite="None" needs cookie_secure')
+        if not self.cookie_path.startswith("/"):
+            raise ValueError("cookie_path starts with '/'")
+        domain = self.cookie_domain
+        if domain is not None and not _COOKIE_DOMAIN.fullmatch(domain):
+            raise ValueError("cookie_domain is a host name such as 'example.com'")
+        name = self.cookie_name.lower()
+        if name.startswith(("__secure-", "__host-")) and not self.cookie_secure:
+            raise ValueError("a __Secure- or __Host- cookie needs cookie_secure")
+        if name.startswith("__host-") and (
+            self.cookie_domain is not None or self.cookie_path != "/"
+        ):
+            raise ValueError("a __Host- cookie has no cookie_domain and path '/'")
+        self._cookie_header("", None)  # the header writer refuses bad characters
+
+    def _cookie_header(self, value: str, max_age: int | None) -> tuple[str, str]:
+        """The ``set-cookie`` header of the session cookie."""
+        return core.set_cookie_header(
+            self.cookie_name,
+            value,
+            path=self.cookie_path,
+            max_age=max_age,
+            http_only=True,
+            secure=self.cookie_secure,
+            same_site=self.cookie_samesite,
+            domain=self.cookie_domain,
+        )
 
     def csrf_keys(self) -> tuple[bytes, ...]:
         """``csrf_secret`` normalized to key bytes (first signs, all verify)."""
@@ -469,11 +514,14 @@ class DatabaseSessionStore(SessionStore):
         )
 
     async def purge_expired(self, now: datetime | None = None) -> int:
-        instant = (now or utc_now()).isoformat()
+        instant = now or utc_now()
+        revoked_until = instant - timedelta(milliseconds=TOMBSTONE_GRACE_MS)
         return await _session_db(
             self._execute(
-                "DELETE FROM hinoki_sessions WHERE expires_at <= ?",
-                instant,
+                "DELETE FROM hinoki_sessions WHERE expires_at <= ? "
+                "AND (revoked = 0 OR expires_at <= ?)",
+                instant.isoformat(),
+                revoked_until.isoformat(),
             )
         )
 
@@ -618,6 +666,7 @@ class RedisSessionStore(SessionStore):
             (self._session_key(token_hash), self._revoked_key(token_hash)),
             token_hash,
             _to_us(utc_now()),
+            TOMBSTONE_GRACE_MS,
         )
 
     async def delete_by_subject(self, subject: str) -> int:
@@ -632,6 +681,7 @@ class RedisSessionStore(SessionStore):
                 f"{self.prefix}:s:",
                 f"{self.prefix}:r:",
                 REDIS_REVOKE_BATCH,
+                TOMBSTONE_GRACE_MS,
             )
             match reply:
                 case [int(revoked), int(popped)]:
@@ -702,6 +752,7 @@ class Session:
         self.last_seen_at = record.last_seen_at if record else self.created_at
         self._subject = record.subject if record else None
         self.max_bytes = settings.max_bytes
+        self._settings = settings
         self.cookie_name = settings.cookie_name
         self.cookie_secure = settings.cookie_secure
         self.csrf_keys = settings.csrf_keys()
@@ -783,6 +834,16 @@ class Session:
         self._data.clear()
         self.modified = True
 
+    def expire_after(self, lifetime: timedelta) -> None:
+        """End this session ``lifetime`` from now, instead of at the
+        ``absolute_timeout`` of the settings. The idle timeout still applies.
+        To shorten an existing session for certain, ``rotate()`` it too: another
+        request that is changing it would otherwise store the old lifetime."""
+        if lifetime <= timedelta(0):
+            raise ValueError("a session lifetime must be positive")
+        self.expires_at = utc_now() + lifetime
+        self.modified = True
+
     async def rotate(self) -> None:
         self._record_original_token_for_revocation()
         self.token = secrets.token_urlsafe(32)
@@ -847,13 +908,12 @@ class Session:
         if self.invalidated:
             if self._pending_delete is not None:
                 await self.store.delete(self._pending_delete)
-            return set_cookie(
-                self.cookie_name, "", max_age=0, secure=self.cookie_secure
-            )
+            return self._settings._cookie_header("", 0)
         if self.token is None:
             self.token = secrets.token_urlsafe(32)
         instant = now or utc_now()
-        if self.expires_at <= instant:
+        loaded = self.record.expires_at if self.record else self.expires_at
+        if min(loaded, self.expires_at) <= instant:
             raise SessionUnavailable("the session has expired")
         await self._store(_digest(self.token), instant)
         if self._pending_delete is not None:
@@ -865,12 +925,7 @@ class Session:
                 int((self.expires_at - instant).total_seconds()),
             ),
         )
-        return set_cookie(
-            self.cookie_name,
-            self.token,
-            max_age=max_age,
-            secure=self.cookie_secure,
-        )
+        return self._settings._cookie_header(self.token, max_age)
 
 
 def _digest(token: str) -> str:

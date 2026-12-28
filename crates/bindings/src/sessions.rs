@@ -18,6 +18,10 @@ struct StoredSession {
 
 type SessionTuple<'py> = (Bound<'py, PyBytes>, i64, i64, i64, i64, Option<String>);
 
+// A tombstone outlives the expiry it was made with: a request that loaded the
+// session before its lifetime was shortened may still be running.
+const TOMBSTONE_GRACE_US: i64 = 3_600_000_000;
+
 #[derive(Default)]
 struct State {
     records: HashMap<String, StoredSession>,
@@ -70,7 +74,7 @@ impl State {
         let stale: Vec<String> = self
             .revoked
             .iter()
-            .filter(|(_, &until)| until <= now_us)
+            .filter(|(_, &until)| until.saturating_add(TOMBSTONE_GRACE_US) <= now_us)
             .map(|(k, _)| k.clone())
             .collect();
         if !stale.is_empty() {
@@ -235,6 +239,8 @@ mod tests {
             vec!["b".to_owned(), "c".to_owned()]
         );
         assert_eq!(st.prune(101, 2), 0);
+        assert_eq!(st.revoked.len(), 2);
+        assert_eq!(st.prune(100 + TOMBSTONE_GRACE_US, 2), 0);
         assert!(st.revoked.is_empty());
     }
 }
