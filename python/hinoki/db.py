@@ -152,6 +152,8 @@ class ActiveTransaction:
         # Set on the retry of a deadlocked write: MySQL and MariaDB then lock
         # for writing even the rows they only check.
         self.lock_exclusively = False
+        # Set while the pipeline would run the write again if it were given up.
+        self.reruns = False
         self.commit_callbacks: list[
             tuple[CommitCallback, CommitErrorHandler | None]
         ] = []
@@ -766,6 +768,18 @@ def locking_exclusively() -> bool:
     """Whether checks in the open transaction lock for writing."""
     transaction = current.get()
     return transaction is not None and transaction.lock_exclusively
+
+
+def may_run_again() -> bool:
+    """Whether the open transaction's write is run again if it raises
+    ``Deadlock``."""
+    transaction = current.get()
+    return transaction is not None and transaction.reruns
+
+
+class StaleRow(Deadlock):
+    """A row changed while a generated write waited for it: the write is run
+    again. Raised only where ``may_run_again``, so no request ever sees it."""
 
 
 def current_scope() -> AtomicScope:

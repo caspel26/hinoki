@@ -1480,6 +1480,11 @@ def refuse_tail_paths(routes: Iterable[Route | WebSocketRoute]) -> None:
             )
 
 
+# Set on a generated action to the action itself, so a function that copies its
+# attributes (``functools.wraps``) is not taken for it: it may be run again.
+REPEATABLE = "hinoki_repeatable"
+
+
 def declared_at(target: object) -> str:
     """``file:line`` where ``target`` was declared, else its qualified name."""
     try:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import collections.abc
 import contextlib
+import copy
 import dataclasses
 import enum
 import functools
@@ -25,7 +26,7 @@ from hinoki import context
 from hinoki.access import Access
 from hinoki.api import API
 from hinoki.auth import BaseAuth, Caller, Public
-from hinoki.db import locking_exclusively
+from hinoki.db import StaleRow, locking_exclusively, may_run_again
 from hinoki.errors import (
     APIError,
     ErrorDetail,
@@ -71,6 +72,7 @@ from hinoki.pagination import (
     Pagination,
 )
 from hinoki.routing import (
+    REPEATABLE,
     ActionDefaults,
     Options,
     Route,
@@ -1499,8 +1501,9 @@ class _CrudConfig:
 
     def values(self, data: Schema) -> dict[str, Any]:
         found = {name: getattr(data, name) for name in type(data).specs()}
+        # Copied: a hook may change them, and a deadlocked write runs again.
         return {
-            name: value
+            name: detached(value)
             for name, value in found.items()
             if value is not UNSET and name not in self.link_ids
         }
@@ -2075,6 +2078,15 @@ async def create_row(
         fk_col = cast(str, row_scope.fk_column)
         if fk_col in values or type(self).store is CrudBase.store:
             await _check_scope_target(row_scope, values.get(fk_col), principal)
+    if (
+        locking_exclusively()
+        and row_scope is not None
+        and row_scope.is_relation_path
+        and row_scope.fk_column in values
+    ):
+        # Inserting the row share-locks its parent: take the parent for writing
+        # first, or two retries deadlock again.
+        await row_scope.target_in_scope(values[row_scope.fk_column], principal)
     created = await self.call_hook("store", values, principal)
     self.check_written(created)
     if any(getattr(created, key) != value for key, value in assigned_values.items()):
@@ -2090,6 +2102,17 @@ async def create_row(
         raise RegistrationError("store changed a server-assigned field")
     await record_audit(self, "create", item, principal)
     return await self.call_hook("to_schema", item)
+
+
+def _check_assigned(item: Any, before: dict[str, Any]) -> None:
+    """Refuse a ``change`` hook that rewrote a server-assigned column."""
+    if all(getattr(item, name) == value for name, value in before.items()):
+        return
+    # Another request may have changed it while this one waited for the row:
+    # read it afresh before blaming the hook.
+    if may_run_again():
+        raise StaleRow("a server-assigned column changed during the write")
+    raise RegistrationError("change changed a server-assigned field")
 
 
 def _checks_after(resource: _CrudConfig) -> bool:
@@ -2222,17 +2245,13 @@ async def update_row(
     self.check_written(updated)
     if getattr(updated, resource.model.__primary_key__) != item_id:
         raise RegistrationError("change returned a different item")
-    if any(getattr(updated, name) != value for name, value in assigned_before.items()):
-        raise RegistrationError("change changed a server-assigned field")
+    _check_assigned(updated, assigned_before)
     await write_links(self, updated, resource.update, data, principal, scoped)
     persisted = await self.reload_written(
         item_id, principal, locked=target.locks_row(hold=resource.lock_item)
     )
     self.check_written(persisted)
-    if any(
-        getattr(persisted, name) != value for name, value in assigned_before.items()
-    ):
-        raise RegistrationError("change changed a server-assigned field")
+    _check_assigned(persisted, assigned_before)
     await record_audit(self, "update", persisted, principal)
     return await self.call_hook("to_schema", persisted)
 
@@ -2412,6 +2431,7 @@ class CrudBase(API):
             if existing is None or getattr(existing, GENERATED, False):
                 check_restore_access(config)
                 cls.restore = restore_route(config)  # type: ignore[attr-defined]
+                setattr(cls.restore, REPEATABLE, cls.restore)  # type: ignore[attr-defined]
         check_handwritten_access(cls, config)
 
     @classmethod
@@ -2667,6 +2687,13 @@ class CrudBase(API):
         return result
 
 
+def detached(value: Any) -> Any:
+    """A copy of a mutable input value; an immutable one is returned as it is."""
+    if isinstance(value, list | dict | set | Schema):
+        return copy.deepcopy(value)
+    return value
+
+
 def item_type(model: type[Model]) -> Any:
     return typing.get_type_hints(model)[model.__primary_key__]
 
@@ -2855,6 +2882,8 @@ def generate(resource: _CrudConfig) -> dict[str, Callable[..., Any]]:
     """The generated actions of ``resource``, by name."""
     key = item_type(resource.model)
     found = {**read_routes(resource, key), **write_routes(resource, key)}
+    for action in found.values():
+        setattr(action, REPEATABLE, action)
     return {name: route for name, route in found.items() if name not in resource.omit}
 
 
