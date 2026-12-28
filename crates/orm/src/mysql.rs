@@ -131,6 +131,12 @@ impl MysqlPool {
             .with_ttl_check_interval(Duration::from_secs(30));
         let opts: Opts = OptsBuilder::from_opts(opts)
             .pool_opts(pool_opts)
+            // Hinoki locks a row and then expects to read it as committed now.
+            // MariaDB 11.6 and later turn that into an error by default; the
+            // versioned comment leaves other servers as they are.
+            .setup(vec![
+                "SET SESSION sql_mode=@@sql_mode /*M!110602 , innodb_snapshot_isolation=OFF */",
+            ])
             // Conditional writes depend on changed rows, even for custom URLs.
             .client_found_rows(false)
             .stmt_cache_size(Some(128))

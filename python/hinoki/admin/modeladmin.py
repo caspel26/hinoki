@@ -372,7 +372,8 @@ class ModelAdmin[M: Model]:
             saved = await row.aupdate_within(scope, **values)
             await self.ensure_visible(saved, principal)
             return saved
-        found = await scope.aupdate(values)
+        async with scope.locked_for_write(getattr(row, key)) as writable:
+            found = await writable.aupdate(values)
         if not found:
             raise self.model.NotFound(f"{self.model.__name__} not found")
         await self.ensure_visible(found[0], principal)
@@ -380,11 +381,9 @@ class ModelAdmin[M: Model]:
 
     async def remove(self, row: M, principal: Caller[Any]) -> None:
         key = self.model.__primary_key__
-        gone = (
-            await self.active_scope(principal)
-            .filter(**{key: getattr(row, key)})
-            .adelete()
-        )
+        scope = self.active_scope(principal).filter(**{key: getattr(row, key)})
+        async with scope.locked_for_write(getattr(row, key)) as writable:
+            gone = await writable.adelete()
         if not gone:
             raise self.model.NotFound(f"{self.model.__name__} not found")
 

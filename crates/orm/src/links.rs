@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::error::{DbError, ErrorKind};
 use crate::query::{
-    compile_delete_with, compile_select_with, quote_with, render_joins, Builder, Delete, Dialect,
-    Filter, Join, Op, QueryError, Select, SubFilter,
+    compile_delete_with, compile_select_for_lock, compile_select_with, quote_with, render_joins,
+    Builder, Delete, Dialect, Filter, Join, Op, QueryError, RowLock, Select, SubFilter, SHARE,
 };
 use crate::{Row, Transaction, Value};
 
@@ -421,7 +421,7 @@ impl Ctx<'_> {
             lock: None,
         };
         let (mut sql, params) =
-            compile_select_with(&select, self.dialect).map_err(compile_error)?;
+            compile_select_for_lock(&select, self.dialect).map_err(compile_error)?;
         sql.push_str(self.locking(" FOR UPDATE"));
         Ok(!self.fetch(&sql, &params).await?.is_empty())
     }
@@ -468,6 +468,7 @@ impl Ctx<'_> {
         let t = self.table;
         let mut b = Builder::<Value>::new(String::new(), self.dialect);
         b.base = Some(t.target_table.clone());
+        b.current = (lock && self.dialect == Dialect::Mysql).then_some(SHARE);
         let table = self.q(&t.target_table)?;
         let pk = format!("{table}.{}", self.q(&t.target_pk)?);
         let mut sql = format!("SELECT {pk} FROM {table}");
@@ -527,19 +528,19 @@ impl Ctx<'_> {
             return Ok(String::new());
         };
         Ok(format!(
-            " AND {} IN (SELECT {} FROM {} WHERE {} IS NULL)",
+            " AND {} IN (SELECT {} FROM {} WHERE {} IS NULL{})",
             self.q(&t.owner_column)?,
             self.q(&t.owner_pk)?,
             self.q(&t.owner_table)?,
             self.q(live)?,
+            self.locking(" LOCK IN SHARE MODE"),
         ))
     }
 
     /// The links this owner holds to targets that are not soft-deleted, whatever
     /// the caller's scope: `max_items` bounds every load of the relation.
     async fn count(&self) -> Result<usize, DbError> {
-        let (mut sql, params) = count_select(self.table, self.dialect, self.owner_value())?;
-        sql.push_str(self.locking(" FOR UPDATE"));
+        let (sql, params) = count_select(self.table, self.dialect, self.owner_value())?;
         let rows = self.fetch(&sql, &params).await?;
         match rows.first().and_then(|row| row.first()) {
             Some((_, Value::Int(n))) => Ok(usize::try_from(*n).unwrap_or(usize::MAX)),
@@ -633,6 +634,7 @@ impl Ctx<'_> {
                 .map_err(compile_error)?,
         );
         b.base = Some(t.target_table.clone());
+        b.current = (lock && self.dialect == Dialect::Mysql).then_some(SHARE);
         let mut filters = vec![Filter {
             column: t.target_pk.clone(),
             op: Op::In,
@@ -700,7 +702,8 @@ impl Ctx<'_> {
             count: false,
             lock: None,
         };
-        compile_select_with(&select, self.dialect).map_err(compile_error)
+        // Every caller appends ``FOR UPDATE``.
+        compile_select_for_lock(&select, self.dialect).map_err(compile_error)
     }
 
     fn scope_subfilter(&self) -> Vec<SubFilter<Value>> {
@@ -926,7 +929,8 @@ fn count_select(
         limit: None,
         offset: None,
         count: true,
-        lock: None,
+        // The limit is checked against what is committed, the targets too.
+        lock: (dialect == Dialect::Mysql).then_some(RowLock::Current),
     };
     compile_select_with(&select, dialect).map_err(compile_error)
 }

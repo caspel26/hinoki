@@ -1989,7 +1989,9 @@ class Model:
         if scope is None:
             self.load_stored(await cls.aupdate(**{key: stored[key]}, **changed))
             return True
-        rows = await scope.filter(**{key: stored[key]}).aupdate(changed)
+        narrowed = scope.filter(**{key: stored[key]})
+        async with narrowed.locked_for_write(stored[key]) as writable:
+            rows = await writable.aupdate(changed)
         if not rows:
             raise cls.NotFound(f"{cls.__name__} not found")
         self.load_stored(rows[0])

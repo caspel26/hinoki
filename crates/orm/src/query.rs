@@ -141,6 +141,16 @@ pub enum RowLock {
     Wait,
     NoWait,
     SkipLocked,
+    /// MySQL and MariaDB only: for rows about to be written. Locks them, and
+    /// share-locks what the subqueries read, so all of it is the committed
+    /// state rather than the snapshot.
+    Current,
+    /// MySQL and MariaDB only: the committed state, for a check that writes
+    /// nothing. Everything it reads is share-locked.
+    Share,
+    /// MySQL and MariaDB only: everything read is locked for writing. For the
+    /// retry of a write that deadlocked on its share locks.
+    Exclusive,
 }
 
 #[derive(Debug, Clone)]
@@ -477,6 +487,9 @@ pub(crate) struct Builder<V> {
     /// Table an UPDATE or DELETE writes: MySQL refuses a subquery that reads
     /// it, so those subqueries are materialized.
     write_table: Option<String>,
+    /// The locking clause every subquery takes (``Current``, ``Share`` and
+    /// ``Exclusive``), so it reads what is committed.
+    pub(crate) current: Option<&'static str>,
     depth: usize,
     filter_depth: usize,
 }
@@ -489,6 +502,7 @@ impl<V: Clone> Builder<V> {
             base: None,
             dialect,
             write_table: None,
+            current: None,
             depth: 0,
             filter_depth: 0,
         }
@@ -604,6 +618,7 @@ impl<V: Clone> Builder<V> {
         self.depth -= 1;
         self.base = outer;
         sql.push_str(&clause?);
+        sql.push_str(self.current.unwrap_or_default());
         Ok(sql)
     }
 
@@ -939,6 +954,20 @@ pub fn compile_select_bound<V: Clone>(
     compile_select_counted(q, dialect, &mut |n| Some(count(n)), false)
 }
 
+/// A select whose caller appends the locking tail: on MySQL and MariaDB the
+/// subqueries lock too, or they would read the transaction's snapshot.
+pub(crate) fn compile_select_for_lock<V: Clone>(q: &Select<V>, dialect: Dialect) -> Compiled<V> {
+    let (sql, params) = compile_select_counted(q, dialect, &mut |_| None, false)?;
+    if dialect != Dialect::Mysql || q.subfilters.is_empty() {
+        return Ok((sql, params));
+    }
+    let mut locked = q.clone();
+    locked.lock = Some(RowLock::Current);
+    let (mut sql, params) = compile_select_counted(&locked, dialect, &mut |_| None, false)?;
+    sql.truncate(sql.len() - " FOR UPDATE".len());
+    Ok((sql, params))
+}
+
 /// Compile a linked prefetch with NULL ordered before non-NULL values.
 pub fn compile_select_linked<V: Clone>(
     q: &Select<V>,
@@ -972,6 +1001,9 @@ fn compile_select_counted<V: Clone>(
     }
     let mut b = Builder::new(format!("SELECT {columns} FROM {table}"), dialect);
     b.sql.push_str(&join_clauses(q, dialect)?);
+    if dialect == Dialect::Mysql {
+        b.current = subquery_lock(q.lock);
+    }
     if joined {
         b.base = Some(q.table.clone());
     }
@@ -989,18 +1021,42 @@ fn compile_select_counted<V: Clone>(
 /// joined rows stay unlocked; MySQL and MariaDB cannot (MariaDB has no `OF`),
 /// so a joined query is refused there. SQLite has no row locks: a transaction
 /// already holds the database write lock, and the waiting modes cannot apply.
+/// MariaDB has no `FOR SHARE`; both servers accept this spelling.
+pub(crate) const SHARE: &str = " LOCK IN SHARE MODE";
+
+fn subquery_lock(lock: Option<RowLock>) -> Option<&'static str> {
+    match lock? {
+        RowLock::Current | RowLock::Share => Some(SHARE),
+        RowLock::Exclusive => Some(" FOR UPDATE"),
+        _ => None,
+    }
+}
+
 fn lock_clause<V>(q: &Select<V>, dialect: Dialect) -> Result<String, QueryError> {
     let Some(lock) = q.lock else {
         return Ok(String::new());
     };
-    if q.count {
+    // A current read may count: PostgreSQL's aggregate cannot be locked.
+    let current_count = dialect == Dialect::Mysql && lock == RowLock::Current;
+    if q.count && !current_count {
         return Err(QueryError::BadFilter("a count cannot lock rows".into()));
     }
     let wait = match lock {
-        RowLock::Wait => "",
+        RowLock::Wait | RowLock::Current | RowLock::Share | RowLock::Exclusive => "",
         RowLock::NoWait => " NOWAIT",
         RowLock::SkipLocked => " SKIP LOCKED",
     };
+    let current = match lock {
+        RowLock::Current | RowLock::Exclusive => Some(" FOR UPDATE"),
+        RowLock::Share => Some(SHARE),
+        _ => None,
+    };
+    if let Some(clause) = current {
+        return match dialect {
+            Dialect::Mysql => Ok(clause.to_owned()),
+            _ => Err(QueryError::Unsupported("a current read")),
+        };
+    }
     match dialect {
         Dialect::Postgres => Ok(format!(
             " FOR UPDATE OF {}{wait}",
@@ -2095,6 +2151,41 @@ mod tests {
                 Err(QueryError::Unsupported("NOWAIT and SKIP LOCKED"))
             );
         }
+    }
+
+    #[test]
+    fn a_current_read_locks_joins_and_subqueries_on_mysql_only() {
+        let mut q = locked(RowLock::Current);
+        q.joins = vec![joined()];
+        let mut inner = select(vec![]);
+        inner.columns = vec!["id".into()];
+        q.subfilters = vec![SubFilter {
+            column: "id".into(),
+            negated: false,
+            select: Box::new(inner),
+        }];
+        let (mysql, _) = compile_select_with(&q, Dialect::Mysql).unwrap();
+        assert!(mysql.ends_with("LIMIT ? FOR UPDATE"));
+        assert!(mysql.contains(" LOCK IN SHARE MODE)"));
+        for dialect in [Dialect::Postgres, Dialect::Sqlite] {
+            assert_eq!(
+                compile_select_with(&q, dialect),
+                Err(QueryError::Unsupported("a current read"))
+            );
+        }
+    }
+
+    #[test]
+    fn a_share_lock_writes_nothing_exclusive() {
+        let mut q = locked(RowLock::Share);
+        q.joins = vec![joined()];
+        let (mysql, _) = compile_select_with(&q, Dialect::Mysql).unwrap();
+        assert!(mysql.ends_with("LIMIT ? LOCK IN SHARE MODE"));
+        assert!(!mysql.contains("FOR UPDATE"));
+        assert_eq!(
+            compile_select_with(&q, Dialect::Postgres),
+            Err(QueryError::Unsupported("a current read"))
+        );
     }
 
     #[test]

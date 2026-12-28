@@ -149,6 +149,9 @@ class ActiveTransaction:
         self.savepoints = 0
         self.finished = False
         self.rollback_only = False
+        # Set on the retry of a deadlocked write: MySQL and MariaDB then lock
+        # for writing even the rows they only check.
+        self.lock_exclusively = False
         self.commit_callbacks: list[
             tuple[CommitCallback, CommitErrorHandler | None]
         ] = []
@@ -757,6 +760,12 @@ class Atomic:
                 return func(*args, **kwargs)
 
         return sync_call
+
+
+def locking_exclusively() -> bool:
+    """Whether checks in the open transaction lock for writing."""
+    transaction = current.get()
+    return transaction is not None and transaction.lock_exclusively
 
 
 def current_scope() -> AtomicScope:

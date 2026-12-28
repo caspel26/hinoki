@@ -9,7 +9,14 @@ import contextlib
 import dataclasses
 import weakref
 from collections import OrderedDict
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+)
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -22,6 +29,7 @@ from hinoki.db import (
     Database,
     DatabaseError,
     lending_transaction,
+    locking_exclusively,
     may_nest,
     stored_rows,
 )
@@ -934,6 +942,189 @@ class QuerySet[M: Model]:
 
     def _has_user_subfilters(self) -> bool:
         return any(not sub.is_scope for sub in self.subfilters)
+
+    def crosses_relations(self) -> bool:
+        """Whether a condition of this query reads another table's rows."""
+        return bool(self.loading.joined) or self._has_user_subfilters()
+
+    def locks_row(self, *, hold: bool = False, defer: bool = False) -> bool:
+        """Whether ``lock_for_write`` locks the row it is asked about. ``defer``
+        leaves a relation-path scope unlocked: the caller checks it afterwards."""
+        if hold or self.crosses_relations():
+            return True
+        if defer:
+            return False
+        # A relation-path scope is a subquery too: a write would see it, but on
+        # MySQL and MariaDB a read that decides the write would not.
+        return bool(self.subfilters) and current_database().dialect in NO_RETURNING
+
+    async def lock_for_write(
+        self, key: Any, *, hold: bool = False, defer: bool = False
+    ) -> QuerySet[M]:
+        """The query to write the one row ``key`` through; used by the writes
+        Hinoki makes itself. A query that crosses no relation is returned as it
+        is, with the row locked first when ``hold`` is set. Otherwise the row is
+        locked until the open transaction ends, and the result writes it without
+        a join: ``NotFound`` when the row has left this query. The lock comes
+        first because a database need not recheck a subquery after waiting."""
+        if not self.locks_row(hold=hold, defer=defer):
+            return self
+        model = self.model
+        dialect = current_database().dialect
+        refuse_unsupported_columns(model, self.filters, (), dialect)
+        # A row outside the query is refused before anything locks it: it may
+        # be another tenant's.
+        if not await self.derive(lock=None).aexists():
+            raise model.NotFound(f"{model.__name__} not found")
+        crossing = self.crosses_relations()
+        if crossing or hold:
+            row = QuerySet(model.concrete()).filter(**{model.__primary_key__: key})
+            if not await row.derive(lock=self.lock or "wait"):
+                raise model.NotFound(f"{model.__name__} not found")
+        if crossing:
+            return await self._written_by_key(key, dialect)
+        if self.subfilters and dialect in NO_RETURNING:
+            await self.check_committed(dialect, "current")
+        return self
+
+    async def _written_by_key(self, key: Any, dialect: str) -> QuerySet[M]:
+        """For the locked row ``key``: this query without its joins."""
+        model = self.model
+        column = model.__primary_key__
+        own = tuple(item for item in self.filters if item[0] in model.__columns__)
+        # Conditions already on the model's own columns stay beside the new one:
+        # wrapping them would add a level of nesting at every rewrite.
+        beside = tuple(
+            dataclasses.replace(s, is_scope=True)  # a write of this row may use it
+            for s in self.subfilters
+            if s.column in model.__columns__
+        )
+        nested = tuple(s for s in self.subfilters if s.column not in model.__columns__)
+        conditions: tuple[SubQuery, ...] = ()
+        if dialect in NO_RETURNING:
+            # The write's own subquery would read this transaction's snapshot,
+            # so the conditions are checked here, on the committed rows.
+            await self.check_committed(dialect, "share")
+        else:
+            if not await self.derive(lock=None).aexists():
+                raise model.NotFound(f"{model.__name__} not found")
+            matched = SubQuery(
+                column,
+                False,
+                model.__table__,
+                column,
+                model,
+                tuple(self.joins(counting=True)),
+                self.filters,
+                self.filters,
+                nested,
+                is_scope=True,
+            )
+            conditions = (*beside, matched)
+        cur = self.loading
+        query = LinkedQuerySet(
+            model,
+            own,
+            tuple(item for item in self.order if item[0] in model.__columns__),
+            self.limit_to,
+            self.offset_by,
+            Loading((), cur.selected, cur.prefetched, cur.scoped),
+            conditions,
+        )
+        query.implicit_filter_count = self.implicit_filter_count
+        return query.filter(**{column: key})
+
+    async def aget_current(self) -> M:
+        """``aget`` for a row the transaction has locked, as it is committed
+        now: MySQL and MariaDB answer a plain ``SELECT`` from the snapshot."""
+        database = current_database()
+        if database.dialect not in NO_RETURNING:
+            return await self.aget()
+        # A current read locks every table it joins, so the related rows that are
+        # only loaded are read apart, without a lock.
+        cur = self.loading
+        loaded = tuple(dict.fromkeys((*cur.selected, *cur.prefetched)))
+        query = self.derive(loading=Loading(cur.joined, (), loaded, cur.scoped))
+        # The row is already locked for writing; what a filter joins is only read.
+        sql, params = query.compile_current(database.dialect, "share")
+        rows = await stored_rows(database, sql, params)
+        if not rows:
+            raise self.model.NotFound(f"{self.model.__name__} not found")
+        item = query.build(rows[0])
+        await query.load([item])
+        for name in loaded:
+            await query._read_hidden(item, name, database)
+        return item
+
+    async def _read_hidden(self, item: M, name: str, database: Database) -> None:
+        """A forward relation the plain read did not find may be a row made
+        while this transaction waited: read that one as committed now."""
+        relation = self.model.__relations__.get(name)
+        if relation is None or not relation.forward:
+            return
+        if not isinstance(item.__dict__.get(STORE, {}).get(name), Hidden):
+            return
+        key = getattr(item, relation.column)
+        column = relation.model.__primary_key__
+        # In the snapshot but deleted: hidden for good, and not to be locked.
+        if await fetch_in(relation.model, column, [key]):
+            return
+        query = relation.model.all().filter(**{column: key})
+        sql, params = query.compile_current(database.dialect, "share")
+        rows = await stored_rows(database, sql, params)
+        if rows:
+            store(item, name, forward_value(key, query.build(rows[0])))
+
+    async def check_committed(self, dialect: str, lock: str) -> None:
+        """MySQL and MariaDB: raise ``NotFound`` unless a row matches this query
+        as committed now. ``lock`` is ``"share"`` when the rows are only checked
+        or already locked, ``"current"`` when the caller will write them: two
+        writers holding a share lock on one row would deadlock."""
+        if locking_exclusively():
+            lock = "exclusive"
+        sql, params = core.compile_query(
+            "select",
+            self.model.__table__,
+            columns=[self.model.__primary_key__],
+            filters=list(self.filters),
+            joins=self.joins(counting=True),
+            subfilters=self._raw_subfilters(dialect),
+            dialect=dialect,
+            lock=lock,
+        )
+        if not await current_database().afetch(sql, *params):
+            raise self.model.NotFound(f"{self.model.__name__} not found")
+
+    def compile_current(
+        self, dialect: str, lock: str = "current"
+    ) -> tuple[str, list[Any]]:
+        """MySQL and MariaDB: the rows of this query as committed now, locked
+        for writing, or with ``lock="share"`` against writers. ``compile`` with
+        ``FOR UPDATE`` appended would filter on
+        the transaction's snapshot."""
+        refuse_unsupported_columns(self.model, self.filters, self.order, dialect)
+        return core.compile_query(
+            "select",
+            self.model.__table__,
+            columns=list(self.model.__columns__),
+            filters=list(self.filters),
+            order=list(self.order),
+            limit=self.limit_to,
+            offset=self.offset_by,
+            joins=self.joins(),
+            subfilters=self._raw_subfilters(dialect),
+            dialect=dialect,
+            lock=lock,
+        )
+
+    @contextlib.asynccontextmanager
+    async def locked_for_write(self, key: Any) -> AsyncIterator[QuerySet[M]]:
+        """``lock_for_write`` for a caller that may not be in a transaction."""
+        if not self.crosses_relations():
+            yield self
+            return
+        async with write_transaction(current_database()):
+            yield await self.lock_for_write(key)
 
     def _raw_subfilters(self, dialect: str) -> list[core._RawSub] | None:
         if not self.subfilters:
@@ -2405,8 +2596,9 @@ async def locked_keys(
         subfilters=subfilters,
         order=[(key, False)],
         dialect=dialect,
+        lock="current",
     )
-    rows = await current_database().afetch(sql + " FOR UPDATE", *params)
+    rows = await current_database().afetch(sql, *params)
     return [row[key] for row in rows]
 
 

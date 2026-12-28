@@ -25,6 +25,7 @@ from hinoki import context
 from hinoki.access import Access
 from hinoki.api import API
 from hinoki.auth import BaseAuth, Caller, Public
+from hinoki.db import locking_exclusively
 from hinoki.errors import (
     APIError,
     ErrorDetail,
@@ -48,10 +49,12 @@ from hinoki.orm.keyset import CursorRequest, cursor_order, fetch_request, prepar
 from hinoki.orm.model import MARK, FieldMeta
 from hinoki.orm.queryset import (
     MAX_NAME,
+    NO_RETURNING,
     SEPARATOR,
     TEXT_DECIMAL_OPERATORS,
     SubQuery,
     column_kind,
+    locked_keys,
 )
 from hinoki.orm.relations import ALIAS_PREFIX, LinkEnd, Relation
 from hinoki.pagination import (
@@ -551,22 +554,43 @@ class RowScope[M: Model, U]:
             is_scope=True,
         )
 
+    @property
+    def parent_model(self) -> type[Model]:
+        """The model the scoped foreign key of a relation path points at."""
+        return self._hops[0].model
+
     async def target_in_scope(self, fk_value: Any, caller: Caller[U] | None) -> bool:
         """Return whether ``fk_value`` identifies a live related row inside
         this relation-path scope for ``caller``."""
+        found = self._target(fk_value, caller)
+        # Read first without a lock: another's parent is refused untouched.
+        if found is None or not await found.aexists():
+            return False
+        dialect = current_database().dialect
+        if dialect in NO_RETURNING:
+            try:
+                await found.check_committed(dialect, "share")
+            except self.parent_model.NotFound:
+                return False
+        return True
+
+    async def target_visible(self, fk_value: Any, caller: Caller[U] | None) -> bool:
+        """``target_in_scope`` without the lock of a MySQL current read."""
+        found = self._target(fk_value, caller)
+        return found is not None and await found.aexists()
+
+    def _target(self, fk_value: Any, caller: Caller[U] | None) -> QuerySet[Any] | None:
         value = self.value_for(caller)
         if fk_value is None:
-            return False
+            return None
         first = self._hops[0]
         lookup = (
             self._target_column
             if len(self._hops) == 1
             else f"{self._hops[1].name}{SEPARATOR}{self._target_column}"
         )
-        return await (
-            first.model.all()
-            .filter(**{first.model.__primary_key__: fk_value, lookup: value})
-            .aexists()
+        return first.model.all().filter(
+            **{first.model.__primary_key__: fk_value, lookup: value}
         )
 
     def apply(self, query: QuerySet[M], caller: Caller[U] | None) -> QuerySet[M]:
@@ -1053,6 +1077,7 @@ class _CrudConfig:
     update_method: Literal["PATCH", "PUT"] = "PATCH"
     operation_ids: Mapping[str, str] = dataclasses.field(default_factory=dict)
     stable_order: bool = True
+    lock_item: bool = False
     row_scope: RowScope[Any, Any] | None = None
     links: Mapping[str, Callable[[Any], QuerySet[Any]]] = dataclasses.field(
         default_factory=dict
@@ -2067,6 +2092,98 @@ async def create_row(
     return await self.call_hook("to_schema", item)
 
 
+def _checks_after(resource: _CrudConfig) -> bool:
+    """MySQL and MariaDB with a relation-path scope: the first attempt leaves the
+    row unlocked, so that a hook may lock a parent first, and the scope is
+    checked again after the write. A rerun locks the row before the hook."""
+    scope = resource.row_scope
+    if scope is None or not scope.is_relation_path or resource.lock_item:
+        return False
+    return current_database().dialect in NO_RETURNING and not locking_exclusively()
+
+
+async def _check_parent_kept(resource: _CrudConfig, item: Any, principal: Any) -> None:
+    """``NotFound`` when the parent of ``item`` is no longer in the scope."""
+    scope = cast(RowScope[Any, Any], resource.row_scope)
+    parent = getattr(item, cast(str, scope.fk_column))
+    if not await scope.target_in_scope(parent, principal):
+        raise resource.model.NotFound(f"{resource.model.__name__} not found")
+
+
+async def _share_parent(resource: _CrudConfig, target: QuerySet[Any]) -> None:
+    """MySQL and MariaDB, before a write Hinoki makes itself: lock the parent in
+    share mode ahead of the row. The write locks it anyway, after the row, which
+    deadlocks with code that locks a parent and then its rows."""
+    scope = resource.row_scope
+    if scope is None or not scope.is_relation_path:
+        return
+    dialect = current_database().dialect
+    if dialect not in NO_RETURNING:
+        return
+    # A refused write locks nothing: the row may be another's.
+    try:
+        held = await target.aget()
+    except resource.model.NotFound:
+        return
+    column = cast(str, scope.fk_column)
+    parent = scope.parent_model
+    query = (
+        parent.concrete()
+        .all()
+        .filter(**{parent.__primary_key__: getattr(held, column)})
+    )
+    # A rerun takes it for writing: a model hook may have to update the parent.
+    lock = "exclusive" if locking_exclusively() else "share"
+    sql, params = query.compile_current(dialect, lock)
+    await current_database().afetch(sql, *params)
+
+
+async def _locked_item(
+    target: QuerySet[Any], item_id: Any, *, hold: bool, defer: bool
+) -> tuple[QuerySet[Any], Any]:
+    """The query to write ``item_id`` through and the row itself. Where the
+    write has to lock the row, it is read as committed after that wait."""
+    scoped = await target.lock_for_write(item_id, hold=hold, defer=defer)
+    if target.locks_row(hold=hold, defer=defer):
+        return scoped, await target.aget_current()
+    return scoped, await target.aget()
+
+
+async def _lock_parents(
+    resource: _CrudConfig,
+    target: QuerySet[Any],
+    item_id: Any,
+    data: Any,
+    principal: Any,
+) -> None:
+    """MySQL and MariaDB, before a row that moves between parents is locked for
+    writing: lock the row, then both parents in key order, so two opposite moves
+    queue instead of deadlocking. A write that will be refused is checked with
+    plain reads and locks nothing."""
+    scope = resource.row_scope
+    dialect = current_database().dialect
+    if scope is None or not scope.is_relation_path or dialect not in NO_RETURNING:
+        return
+    try:
+        values = resource.values(data.value() if isinstance(data, Deferred) else data)
+    except (ValidationError, APIError):
+        return  # answered after the row lookup, as every deferred check is
+    column = cast(str, scope.fk_column)
+    # A write that will be refused locks nothing here: it may be another's row.
+    if values.get(column) is None or not (
+        await target.aexists() and await scope.target_visible(values[column], principal)
+    ):
+        return
+    model = resource.model
+    query = model.concrete().all().filter(**{model.__primary_key__: item_id})
+    rows = await query.for_update()
+    if not rows:
+        return
+    parent = scope.parent_model
+    keys = [getattr(rows[0], column), values[column]]
+    await locked_keys(parent, [(parent.__primary_key__, "in", keys)], dialect)
+
+
 async def update_row(
     self: CrudBase, request: Request, item_id: Any, data: Any, principal: Any = None
 ) -> Any:
@@ -2078,10 +2195,14 @@ async def update_row(
         hook="get_queryset",
     )
     _check_key_range(resource.model, item_id)
-    try:
-        visible = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
-    except resource.model.NotFound:
-        raise
+    target = query.filter(**{resource.model.__primary_key__: item_id})
+    if locking_exclusively():
+        await _lock_parents(resource, target, item_id, data, principal)
+    if not self.overrides("change"):
+        await _share_parent(resource, target)
+    scoped, visible = await _locked_item(
+        target, item_id, hold=resource.lock_item, defer=_checks_after(resource)
+    )
     if resource.owner and getattr(visible, resource.owner) != resource.owner_of(
         principal
     ):
@@ -2093,7 +2214,6 @@ async def update_row(
         fk_col = cast(str, row_scope.fk_column)
         if fk_col in values:
             await _check_scope_target(row_scope, values[fk_col], principal)
-    scoped = query.filter(**{resource.model.__primary_key__: item_id})
     if resource.owner:
         scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})
     item = visible
@@ -2105,7 +2225,9 @@ async def update_row(
     if any(getattr(updated, name) != value for name, value in assigned_before.items()):
         raise RegistrationError("change changed a server-assigned field")
     await write_links(self, updated, resource.update, data, principal, scoped)
-    persisted = await self.reload_written(item_id, principal)
+    persisted = await self.reload_written(
+        item_id, principal, locked=target.locks_row(hold=resource.lock_item)
+    )
     self.check_written(persisted)
     if any(
         getattr(persisted, name) != value for name, value in assigned_before.items()
@@ -2126,16 +2248,24 @@ async def delete_row(
         hook="get_queryset",
     )
     _check_key_range(resource.model, item_id)
-    visible = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
+    target = query.filter(**{resource.model.__primary_key__: item_id})
+    defer = _checks_after(resource)
+    if not self.overrides("remove"):
+        await _share_parent(resource, target)
+    scoped, visible = await _locked_item(
+        target, item_id, hold=resource.lock_item, defer=defer
+    )
     if resource.owner and getattr(visible, resource.owner) != resource.owner_of(
         principal
     ):
         raise Forbidden("You cannot change this item.")
-    scoped = query.filter(**{resource.model.__primary_key__: item_id})
     if resource.owner:
         scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})
     item = visible
-    if not await self.call_hook("remove", item, scoped, principal):
+    removed = await self.call_hook("remove", item, scoped, principal)
+    if not removed:
+        if defer:  # the row was not locked: its parent may have left the scope
+            await _check_parent_kept(resource, item, principal)
         raise await self.refuse(item_id, principal)
     await record_audit(self, "delete", item, principal)
 
@@ -2353,8 +2483,11 @@ class CrudBase(API):
         """Verify hook return model and enforce ``resource.row_scope``."""
         return cast(QuerySet[Any], _scoped_query(self, query, principal, hook=hook))
 
-    async def reload_written(self, item_id: Any, principal: Any) -> Any:
-        """Read back a write through ``written_queryset``."""
+    async def reload_written(
+        self, item_id: Any, principal: Any, *, locked: bool = False
+    ) -> Any:
+        """Read back a write through ``written_queryset``; as committed now
+        when the row was ``locked`` after a possible wait."""
         key = self.resource.model.__primary_key__
         query = _scoped_query(
             self,
@@ -2362,8 +2495,10 @@ class CrudBase(API):
             principal,
             hook="written_queryset",
         )
-        query = await with_links(self, query, principal)
-        return await query.filter(**{key: item_id}).aget()
+        query = (await with_links(self, query, principal)).filter(**{key: item_id})
+        if locked:
+            return await query.aget_current()
+        return await query.aget()
 
     def link_queryset(
         self,
@@ -2498,9 +2633,13 @@ class CrudBase(API):
             **{self.resource.model.__primary_key__: item_id}
         ).aget()
 
+    def overrides(self, name: str) -> bool:
+        """Whether this resource replaces the hook ``name``."""
+        return getattr(type(self), name) is not getattr(CrudBase, name)
+
     async def call_hook(self, name: str, *arguments: Any) -> Any:
         """Run overrides as async, or on the bounded executor when sync."""
-        if getattr(type(self), name) is getattr(CrudBase, name):
+        if not self.overrides(name):
             return await self.call_default_hook(name, *arguments)
         return await self.call_custom_hook(name, *arguments)
 
@@ -2673,9 +2812,6 @@ async def restore_row(
     resource = self.resource
     key = {resource.model.__primary_key__: item_id}
     _check_key_range(resource.model, item_id)
-    # Lock the row alone (a scope may join, which not every database can lock),
-    # so it cannot change hands between the scoped read and the write.
-    await resource.model.with_deleted().filter(**key).for_update().afirst()
     query = _scoped_query(
         self,
         await self.call_hook("get_queryset", principal),
@@ -2685,7 +2821,13 @@ async def restore_row(
     scoped = query.deleted_instead().filter(**key)
     if resource.owner:
         scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})
-    row = await scoped.aget()
+    if not await scoped.aexists():  # refused before anything locks it
+        raise resource.model.NotFound(f"{resource.model.__name__} not found")
+    # Lock the row alone (a scope may join, which not every database can lock),
+    # so it cannot change hands between the scoped read and the write.
+    await resource.model.with_deleted().filter(**key).for_update().afirst()
+    scoped = await scoped.lock_for_write(item_id, hold=True)
+    row = await scoped.aget_current()
     restored = await row.arestore()
     await record_audit(self, "restore", restored, principal)
     return await self.call_hook("to_schema", restored)
