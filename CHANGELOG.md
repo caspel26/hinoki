@@ -9,7 +9,7 @@ What each Hinoki release contains, newest first.
 - **Text lookups**: `startswith`, `endswith` and `iexact` join `contains` in `filter`, `exclude` and `Q`: case-insensitive, with `%` and `_` taken literally.
 > `docs/queries.md`
 
-- **Encrypted model fields**: `field(encrypted=True)` seals a text column with the database's key ring (`database.encryption_keys`) and hands the model the plaintext. `field(hash_of=...)` adds a keyed-hash column to look up exact values (`database.hash_keys`, `Model.hashes`), and `Model.areencrypt()` moves stored rows to new keys.
+- **Encrypted model fields**: `field(encrypted=True)` seals a text column with the database's key ring (`database.encryption_keys`) and hands the model the plaintext. `field(hash_of=...)` adds a keyed-hash column to look up exact values (`database.hash_keys`, `Model.hashes`), and `Model.areencrypt()` or `hinoki db reencrypt` moves stored rows to new keys.
 > `docs/encryption.md`
 
 - **Encrypt values, sign with HMAC and check TOTP codes**: `hinoki.crypto` exports `KeyRing` (AES-256-GCM with key rotation), `hmac_sign`, `hmac_verify`, `totp_secret`, `totp_code` and `totp_verify`.

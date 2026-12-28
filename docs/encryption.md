@@ -228,8 +228,8 @@ left alone.
 1. Deploy the new key **last** in the list everywhere, so that every process can
    read what it will write.
 2. Move it first and deploy again.
-3. Run `areencrypt()` for each model with encrypted columns (in `hinoki shell`, or
-   a job of yours) until it returns `0`.
+3. Run [`hinoki db reencrypt`](cli.md#db), or `areencrypt()` for each model with
+   encrypted columns, until every model reports `0`.
 4. Remove the old key.
 
 It reads `batch_size` keys at a time (500) and locks one row in its own
