@@ -41,6 +41,7 @@ mod openapidiff;
 mod outbound;
 mod pagerender;
 mod pagetemplate;
+mod pem;
 mod policy;
 mod pytypes;
 mod query;
@@ -260,6 +261,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(nativerun::continue_native, m)?)?;
     m.add_function(wrap_pyfunction!(handoff::handoff_batch, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::jwt_encode, m)?)?;
+    m.add_function(wrap_pyfunction!(pem::pem_key, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::jwt_decode, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::extract_cookie, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::jwt_unverified, m)?)?;

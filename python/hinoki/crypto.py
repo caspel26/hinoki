@@ -4,8 +4,8 @@
   pool with the GIL released, so hashing never stalls the event loop.
 * ``JWTAuth``: a bearer-token provider that verifies compact JWTs against keys
   *you* configure; the token's ``alg`` is compared with the key's algorithm and
-  never chooses it. ``HS256/384/512``, ``EdDSA`` (Ed25519) and, for
-  verification only, ``RS256`` and ``ES256``.
+  never chooses it. ``HS256/384/512``, ``EdDSA`` (Ed25519), ``RS256`` and
+  ``ES256``.
 * ``JWKSSource`` and ``JWKSCache``: keys read from JWKS endpoints you name,
   cached with bounded refreshing.
 * ``random_token``: URL-safe text from the operating system's CSPRNG.
@@ -212,7 +212,8 @@ class JWTKey:
     HMAC secrets must be at least as long as the hash (32/48/64 bytes). For
     ``EdDSA`` the key is the 32-byte private seed, or with ``public=True`` the
     32-byte public key of a verify-only deployment. ``RS256`` and ``ES256`` keys
-    are public keys that only verify: build them with ``from_jwk``. ``key`` is
+    come from ``from_pem`` (private, signing, or public) or ``from_jwk``
+    (public). ``key`` is
     bytes, text or a ``Secret`` (such as a ``Settings`` field). ``kid`` is
     required when several keys are configured. The key is excluded from
     ``repr``.
@@ -240,13 +241,29 @@ class JWTKey:
                     f"{self.algorithm} needs a secret of at least "
                     f"{HS_MIN_BYTES[self.algorithm]} bytes"
                 )
-        elif self.algorithm == "EdDSA":
-            if len(material) != ED25519_BYTES:
-                raise ValueError("EdDSA keys are 32 bytes")
-        elif not self.public:
-            raise ValueError(f"{self.algorithm} keys verify only: use JWTKey.from_jwk")
-        else:
+        elif self.algorithm == "EdDSA" and len(material) != ED25519_BYTES:
+            raise ValueError("EdDSA keys are 32 bytes")
+        elif self.algorithm != "EdDSA" or self.public:
             core._jwt_check_key(self.spec())
+
+    @classmethod
+    def from_pem(
+        cls,
+        kid: str | None,
+        pem: bytes | str | Secret,
+        *,
+        algorithm: str | None = None,
+    ) -> JWTKey:
+        """A key from one PEM block: a ``PRIVATE KEY`` (PKCS#8) or ``RSA PRIVATE
+        KEY`` signs and verifies, a ``PUBLIC KEY`` only verifies. The key says
+        its algorithm, ``RS256``, ``ES256`` or ``EdDSA``; ``algorithm`` asserts
+        it. ``ValueError`` says why a block is refused, never echoing it."""
+        found, material, public = core._pem_key(
+            secret_bytes(pem).decode("ascii", "replace")
+        )
+        if algorithm not in (None, found):
+            raise ValueError(f"this is an {found} key, not {algorithm}")
+        return cls(kid, found, material, public=public)
 
     @classmethod
     def verify_only(cls, kid: str | None, public_key: bytes) -> JWTKey:
