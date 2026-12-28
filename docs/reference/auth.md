@@ -39,3 +39,17 @@
 ::: hinoki.crypto.PasswordHasher
 
 ::: hinoki.crypto.random_token
+
+::: hinoki.crypto.KeyRing
+
+::: hinoki.crypto.KeyRingError
+
+::: hinoki.crypto.hmac_sign
+
+::: hinoki.crypto.hmac_verify
+
+::: hinoki.crypto.totp_secret
+
+::: hinoki.crypto.totp_code
+
+::: hinoki.crypto.totp_verify

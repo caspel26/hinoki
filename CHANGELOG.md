@@ -6,6 +6,9 @@ What each Hinoki release contains, newest first.
 
 ### ✨ New Features
 
+- **Encrypt values, sign with HMAC and check TOTP codes**: `hinoki.crypto` exports `KeyRing` (AES-256-GCM with key rotation), `hmac_sign`, `hmac_verify`, `totp_secret`, `totp_code` and `totp_verify`.
+> `docs/encryption.md`
+
 - **Sign JWTs with RSA and P-256 keys, and read PEM**: `JWTKey.from_pem` reads private and public keys, and `issue()` signs `RS256` and `ES256` as well as `EdDSA` and HMAC.
 > `docs/authentication-jwt.md`
 

@@ -59,9 +59,9 @@ These are directions, not commitments, and none of them is available today.
 
 - Moving more of the request path into the Rust core, before new features.
 - HTTP email providers (outbound email is SMTP only today).
-- Built-in one-time credentials, with the secrets hashed or encrypted at rest and attempts bounded: single-use tokens for links (password reset, email verification, invitations), one-time codes sent by email, and TOTP (RFC 6238) with recovery codes for application users (the admin's own two-factor sign-in ships; see [two-factor authentication](docs/admin.md#two-factor)). They depend on general encryption-at-rest key rotation (shared `RateLimit` database storage and signing key rings for CSRF, sessions, admin and JWTs already exist).
+- Built-in one-time credentials, with the secrets hashed or encrypted at rest and attempts bounded: single-use tokens for links (password reset, email verification, invitations), one-time codes sent by email, and TOTP (RFC 6238) with recovery codes for application users (the admin's own two-factor sign-in ships; see [two-factor authentication](docs/admin.md#two-factor); the [TOTP, HMAC and key ring helpers](docs/encryption.md) are available to build your own). They depend on general encryption-at-rest key rotation (shared `RateLimit` database storage and signing key rings for CSRF, sessions, admin and JWTs already exist).
 - Cursor pagination in the admin, and filters across relations on generated `crud(...)` lists.
-- General encryption-at-rest key rotation (signing key rings for CSRF, sessions and admin, plus `KeySet`/`JWKSSource` for JWTs, are available today).
+- General encryption-at-rest key rotation: encrypted model fields and re-encrypting stored values (`KeyRing` for values you seal yourself, signing key rings for CSRF, sessions and admin, and `KeySet`/`JWKSSource` for JWTs are available today).
 - Range filters and ordering for `Decimal` on SQLite.
 
 This roadmap is intentionally curated; detailed queue notes and owner decisions are maintained locally and are not part of the public repository.

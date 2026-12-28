@@ -152,6 +152,7 @@ nav:
       - Security and checks:
           - Authentication and access: authentication.md
           - Verify JSON Web Tokens: authentication-jwt.md
+          - Encryption, HMAC and one-time codes: encryption.md
           - Load your application's user: user-resolution.md
           - Application sessions: sessions.md
           - Cookies, redirects and HTML pages: cookies.md
