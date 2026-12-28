@@ -40,7 +40,7 @@ from hinoki.errors import (
 from hinoki.fields import UNSET, Unset
 from hinoki.fieldtypes import FieldType
 from hinoki.filters import FilterSet, Select
-from hinoki.handlerhints import hints_of, signature_of
+from hinoki.handlerhints import called_signature, hints_of, signature_of
 from hinoki.http.cors import Cors
 from hinoki.http.request import Request
 from hinoki.http.response import Response
@@ -999,6 +999,56 @@ def check_declaration_conflicts(cls: type, names: Sequence[str], kind: str) -> N
 
 def check_hook_conflicts(cls: type[CrudBase]) -> None:
     check_declaration_conflicts(cls, HOOKS, "hook")
+
+
+HOOK_ARGUMENTS: dict[str, tuple[str, ...]] = {
+    "get_queryset": ("principal",),
+    "filter_queryset": ("query", "params", "principal"),
+    "written_queryset": ("principal",),
+    "link_queryset": ("relation", "principal"),
+    "resolve_fields": ("item", "fields", "principal"),
+    "to_schema": ("item",),
+    "store": ("values", "principal"),
+    "change": ("item", "scoped", "values", "principal"),
+    "remove": ("item", "scoped", "principal"),
+}
+
+
+def _hook_is_called(config: _CrudConfig, name: str) -> bool:
+    """A method with a hook's name is one only when an action calls it;
+    ``get_queryset`` is also what ``scoped_rows`` calls for handwritten ones."""
+    if name == "get_queryset":
+        return True
+    if name == "link_queryset":
+        return bool(config.links)
+    actions = HOOK_ACTIONS.get(name, ("list", "retrieve", "create", "update"))
+    return any(
+        action not in config.omit and enabled(config, action) for action in actions
+    )
+
+
+def check_hook_signatures(cls: type[CrudBase], config: _CrudConfig) -> None:
+    """An overridden hook must accept the positional arguments Hinoki passes."""
+    for name, arguments in HOOK_ARGUMENTS.items():
+        declared = inspect.getattr_static(cls, name)
+        if declared is inspect.getattr_static(CrudBase, name):
+            continue
+        if not _hook_is_called(config, name):
+            continue
+        # What ``self.name`` gives: functions bind, other callables do not.
+        bind = getattr(type(declared), "__get__", None)
+        hook = declared if bind is None else bind(declared, object(), cls)
+        try:
+            signature = called_signature(hook)
+        except (TypeError, ValueError):
+            continue  # a callable that states no signature
+        try:
+            signature.bind(*arguments)
+        except TypeError:
+            raise RegistrationError(
+                f"{cls.__name__}.{name} is called as {name}({', '.join(arguments)}), "
+                "which its signature does not accept"
+            ) from None
 
 
 def check_hook_callers(cls: type[CrudBase], config: _CrudConfig) -> None:
@@ -2412,6 +2462,7 @@ class CrudBase(API):
             custom_fields=custom_fields,
         )
         check_hook_conflicts(cls)
+        check_hook_signatures(cls, config)
         check_hook_callers(cls, config)
         warn_unscoped_owner_reads(cls, config)
         cls.resource = config
