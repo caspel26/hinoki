@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import inspect
 import io
 import json
@@ -105,11 +106,13 @@ def test_handoff_cancels_registered_futures_and_rejects_late_work() -> None:
 
 
 def test_jwt_provider_rejects_a_multi_key_set_with_a_missing_kid() -> None:
+    seeded = JWTKey("seed", "EdDSA", b"v" * 32).public_jwk()
+    public = base64.urlsafe_b64decode(f"{seeded['x']}=")
     with pytest.raises(ValueError, match="every key needs a distinct kid"):
         check_key_set(
             (
                 JWTKey(None, "HS256", b"s" * 32),
-                JWTKey("verify", "EdDSA", b"v" * 32, True),
+                JWTKey("verify", "EdDSA", public, True),
             )
         )
 
