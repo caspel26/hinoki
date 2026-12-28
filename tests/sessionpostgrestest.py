@@ -63,4 +63,6 @@ async def test_sessions_are_revoked_by_subject_and_purged(
     await store.save("b" * 64, record("bob"))
     await store.save("c" * 64, record("bob"))
     assert await store.delete_by_subject("bob") == 2
-    assert await store.purge_expired(utc_now() + timedelta(hours=1)) == 2
+    # a revoked row is kept for an hour past its expiry
+    assert await store.purge_expired(utc_now() + timedelta(minutes=30)) == 0
+    assert await store.purge_expired(utc_now() + timedelta(hours=2)) == 2

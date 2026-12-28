@@ -464,11 +464,12 @@ async def test_database_session_purge_removes_expired_including_revoked(
         store = DatabaseSessionStore(database)
         now = datetime(2026, 1, 1, tzinfo=UTC)
         expired_hash, live_hash = "e" * 64, "l" * 64
+        # past its expiry by more than the hour a tombstone outlives it
         expired = SessionRecord(
             {},
             now - timedelta(days=2),
-            now - timedelta(seconds=1),
-            now - timedelta(seconds=1),
+            now - timedelta(hours=2),
+            now - timedelta(hours=2),
             now - timedelta(days=1),
         )
         live = SessionRecord(
