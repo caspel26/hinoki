@@ -56,7 +56,7 @@ from hinoki.http.middleware import MiddlewareRequest
 from hinoki.http.request import Request, media_type
 from hinoki.http.response import Redirect, encode_header
 from hinoki.http.response import Response as HandlerResponse
-from hinoki.http.security import same_site_origin
+from hinoki.http.security import normalized_origin, same_site_origin
 from hinoki.http.stream import File, Streamed
 from hinoki.idempotency import (
     Idempotency,
@@ -444,6 +444,9 @@ class Pipeline:
         self.reminders = Reminders([b.route for b in self.bindings])
         settings = app.settings if isinstance(app.settings, AppSettings) else None
         self.security = settings.security if settings else SecuritySettings()
+        self.trusted_origins = frozenset(
+            map(normalized_origin, self.security.trusted_origins)
+        )
         self.cookie_format = app.response_settings.cookie_format
         self._init_proxy_and_ids(settings)
         self._set_header_policy()
@@ -2112,12 +2115,7 @@ class Pipeline:
         """Reject cross-site unsafe requests using a session cookie."""
         if binding.route.method in {"GET", "HEAD", "OPTIONS"} or session.is_new:
             return
-        if not same_site_origin(
-            headers.get("origin"),
-            headers.get("sec-fetch-site", ""),
-            headers.get("host", ""),
-            str(scope.get("scheme") or "http"),
-        ):
+        if not self._origin_allowed(scope, headers):
             raise HTTPError(HTTPStatus.FORBIDDEN, "csrf_rejected")
         csrf = headers.get("x-csrf-token", "")
         if not csrf or not session.verify_csrf(csrf):
@@ -2130,15 +2128,24 @@ class Pipeline:
         verify. Require an Origin or Fetch Metadata signal and reject anything
         that is not same-origin before credentials reach the provider.
         """
+        unproven = headers.get("origin") is None and (
+            headers.get("sec-fetch-site", "") != "same-origin"
+        )
+        if unproven or not self._origin_allowed(scope, headers):
+            raise HTTPError(HTTPStatus.FORBIDDEN, "csrf_rejected")
+
+    def _origin_allowed(self, scope: Scope, headers: dict[str, str]) -> bool:
+        """A listed ``security.trusted_origins`` entry, or the request's own
+        origin as far as ``Origin`` and Fetch Metadata tell."""
         origin = headers.get("origin")
-        fetch_site = headers.get("sec-fetch-site", "")
-        if (origin is None and fetch_site != "same-origin") or not same_site_origin(
+        if origin is not None and normalized_origin(origin) in self.trusted_origins:
+            return True
+        return same_site_origin(
             origin,
-            fetch_site,
+            headers.get("sec-fetch-site", ""),
             headers.get("host", ""),
             str(scope.get("scheme") or "http"),
-        ):
-            raise HTTPError(HTTPStatus.FORBIDDEN, "csrf_rejected")
+        )
 
     async def _rate_limit(
         self,
