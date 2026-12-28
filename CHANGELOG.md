@@ -6,6 +6,9 @@ What each Hinoki release contains, newest first.
 
 ### ✨ New Features
 
+- **Trusted origins and session cookie options**: `security.trusted_origins` lets listed origins write with a session or cookie credential; `SessionSettings` takes `cookie_domain`, `cookie_path` and `cookie_samesite`, and `session.expire_after()` gives one session its own lifetime.
+> `docs/sessions.md`, `docs/settings.md`
+
 - **Lock the row before a CRUD hook**: `crud(..., lock_item=True)` locks the row before `change` and `remove` read it, so a hook that decides from the row sees it as it is.
 > `docs/crud.md`
 

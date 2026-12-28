@@ -146,6 +146,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `security` | `hsts_preload` | `false` | Add `preload`; requires subdomains and at least one year of HSTS |
 | `security` | `frame_options` | `sameorigin` | `settings.FrameOptions.DENY` or `.SAMEORIGIN`; `None` (empty in the environment or TOML) sends no header |
 | `security` | `referrer_policy` | `same-origin` | A supported `settings.ReferrerPolicy` enum value |
+| `security` | `trusted_origins` | `()` | Other origins (`https://host[:port]`) whose unsafe requests may use a session or cookie credential ([trusted origins](sessions.md#trusted-origins)) |
 | `security` | `excluded_headers` | `()` | `settings.SecurityHeader` names (`x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`) every answer leaves out unless a `Mount` or a status rule says otherwise ([exclusions](web-security.md#security-header-exclusions)) |
 | `security` | `status_exclusions` | `()` | Statuses (`100` to `599`) whose answers leave out `status_excluded_headers` instead, before routing too (`400 disallowed_host`, unmatched `404`) |
 | `security` | `status_excluded_headers` | `()` | The `settings.SecurityHeader` names left out of the `status_exclusions` answers; needs `status_exclusions` |
