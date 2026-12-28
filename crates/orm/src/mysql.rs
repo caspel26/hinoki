@@ -569,6 +569,10 @@ fn error(error: &mysql_async::Error, fallback: ErrorKind) -> DbError {
             3819 => (ErrorKind::Check, "check constraint violated"),
             // NOWAIT, and a lock wait that ran past the server's timeout
             3572 | 1205 => (ErrorKind::LockNotAvailable, "row lock not available"),
+            1213 => (
+                ErrorKind::Deadlock,
+                "deadlock: the transaction was rolled back",
+            ),
             _ => (ErrorKind::Other, "database error"),
         };
         let mut result = DbError::new(kind, message);
@@ -590,6 +594,7 @@ mod require_ssl_tests {
     #[test]
     fn a_row_lock_not_taken_has_its_own_kind() {
         for (code, kind) in [
+            (1213, ErrorKind::Deadlock),
             (3572, ErrorKind::LockNotAvailable),
             (1205, ErrorKind::LockNotAvailable),
             (1690, ErrorKind::Other),

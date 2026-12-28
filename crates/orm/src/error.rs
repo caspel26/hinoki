@@ -15,6 +15,8 @@ pub enum ErrorKind {
     Check,
     /// A row lock another transaction holds could not be taken.
     LockNotAvailable,
+    /// The server picked this transaction to break a deadlock.
+    Deadlock,
     Type,
     Other,
 }
@@ -70,6 +72,11 @@ impl DbError {
             (ErrorKind::Check, "check constraint violated")
         } else if *code == SqlState::LOCK_NOT_AVAILABLE {
             (ErrorKind::LockNotAvailable, "row lock not available")
+        } else if *code == SqlState::T_R_DEADLOCK_DETECTED {
+            (
+                ErrorKind::Deadlock,
+                "deadlock: the transaction was rolled back",
+            )
         } else {
             (ErrorKind::Other, "database error")
         };

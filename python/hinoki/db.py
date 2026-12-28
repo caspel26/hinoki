@@ -39,6 +39,7 @@ from hinoki.context import borrower, lends_transaction, span_recorder, trace_con
 from hinoki.core import (
     CheckViolation,
     DatabaseError,
+    Deadlock,
     ForeignKeyViolation,
     LockNotAvailable,
     NotNullViolation,
@@ -76,6 +77,7 @@ __all__ = [
     "Database",
     "DatabaseError",
     "DatabaseModule",
+    "Deadlock",
     "ForeignKeyViolation",
     "LockNotAvailable",
     "NoTransaction",
@@ -639,7 +641,9 @@ class AtomicScope:
             state.rollback_only = True
             if not isinstance(failure, Exception):
                 raise
-            if not isinstance(original, asyncio.CancelledError):
+            if isinstance(original, Deadlock):  # the transaction is already gone
+                log.debug("savepoint %s went with the deadlock", self.savepoint)
+            elif not isinstance(original, asyncio.CancelledError):
                 log.exception("rolling back savepoint %s failed", self.savepoint)
 
     @staticmethod

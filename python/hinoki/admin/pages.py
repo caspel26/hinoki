@@ -65,6 +65,7 @@ from hinoki.admin.templates import Raw, escape
 from hinoki.admin.uploads import upload_fields
 from hinoki.api import API
 from hinoki.auth import Caller
+from hinoki.db import Deadlock
 from hinoki.errors import NotFound, RegistrationError
 from hinoki.http.request import Request
 from hinoki.http.response import Response
@@ -894,6 +895,8 @@ async def serve_post(
         return await site.problem(404, str(exc) or "Not found.")
     except FormError as exc:
         refused_errors = merge_unknown(spec, exc.errors)
+    except Deadlock:
+        raise  # MySQL rolled the whole transaction back
     except REFUSALS as exc:  # a Refusal, or the database refusing the write
         status = 409
         refused_errors = {"": refusal_message(exc)}

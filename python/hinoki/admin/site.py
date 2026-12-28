@@ -20,6 +20,7 @@ from hinoki.auth import Caller
 from hinoki.db import (
     CheckViolation,
     DatabaseError,
+    Deadlock,
     ForeignKeyViolation,
     NotNullViolation,
     UniqueViolation,
@@ -630,6 +631,8 @@ async def guarded(operation: Awaitable[Any]) -> str:
     try:
         async with current_database().atomic():
             await operation
+    except Deadlock:
+        raise  # MySQL rolled the whole transaction back: no form to go back to
     except REFUSALS as error:
         return refusal_message(error)
     return ""
