@@ -55,7 +55,9 @@ def add_arguments(
 
 
 @asynccontextmanager
-async def started(app: Hinoki) -> AsyncIterator[ModuleContext]:
+async def started(app: Hinoki, *, hooks: bool = True) -> AsyncIterator[ModuleContext]:
+    """The application's modules, started; ``hooks`` runs its ``on_startup`` and
+    ``on_shutdown`` too."""
     executor = SyncExecutor(workers=1)
     executor.start()
     ctx = ModuleContext()
@@ -64,8 +66,8 @@ async def started(app: Hinoki) -> AsyncIterator[ModuleContext]:
         ctx,
         executor,
         app.runtime,
-        on_startup=app.on_startup,
-        on_shutdown=app.on_shutdown,
+        on_startup=app.on_startup if hooks else (),
+        on_shutdown=app.on_shutdown if hooks else (),
     )
     await lifespan.startup()
     database = ctx.find(Database)

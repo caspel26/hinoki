@@ -1,7 +1,8 @@
-"""``hinoki db introspect``: generate models from an existing database.
+"""``hinoki db``: ``introspect`` (here) and ``reencrypt``.
 
-Read-only: it runs ``SELECT`` statements only, never creates a table (not even
-the migration ledger) and prints the same source for the same schema.
+``introspect`` is read-only: it runs ``SELECT`` statements only, never creates a
+table (not even the migration ledger) and prints the same source for the same
+schema.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import asyncio
 import sys
 from pathlib import Path
 
+from hinoki.cli import reencrypt
 from hinoki.cli.migrations import (
     URL_VARIABLE,
     DatabaseResolutionError,
@@ -32,8 +34,8 @@ def add_arguments(
 ) -> None:
     group = commands.add_parser(
         "db",
-        help="work with an existing database: introspect it into models",
-        description="Read-only tools for a database the application did not create.",
+        help="introspect a database into models, or move rows to new keys",
+        description="Tools for the data of an application's database.",
     )
     actions = group.add_subparsers(dest="action", required=True)
     intro = actions.add_parser(
@@ -50,6 +52,7 @@ def add_arguments(
     intro.add_argument("--tables", help="comma-separated table names (default: all)")
     intro.add_argument("--schema", default="public", help="PostgreSQL schema")
     intro.add_argument("--output", help="write the source to this file")
+    reencrypt.add_arguments(actions)
 
 
 async def introspect(
@@ -82,6 +85,10 @@ def skipped_names(skipped: list[str]) -> set[str]:
 
 
 def run(args: argparse.Namespace) -> int:
+    return reencrypt.run(args) if args.action == "reencrypt" else _introspect(args)
+
+
+def _introspect(args: argparse.Namespace) -> int:
     try:
         manifest = manifest_for(_with_app(args))
         target = migration_database(args, manifest)
