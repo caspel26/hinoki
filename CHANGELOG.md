@@ -6,6 +6,9 @@ What each Hinoki release contains, newest first.
 
 ### ✨ New Features
 
+- **Text lookups**: `startswith`, `endswith` and `iexact` join `contains` in `filter`, `exclude` and `Q`: case-insensitive, with `%` and `_` taken literally.
+> `docs/queries.md`
+
 - **Encrypted model fields**: `field(encrypted=True)` seals a text column with the database's key ring (`database.encryption_keys`) and hands the model the plaintext. `field(hash_of=...)` adds a keyed-hash column to look up exact values (`database.hash_keys`, `Model.hashes`), and `Model.areencrypt()` moves stored rows to new keys.
 > `docs/encryption.md`
 
