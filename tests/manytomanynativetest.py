@@ -14,9 +14,16 @@ from uuid import UUID, uuid4
 import pytest
 
 from hinoki import UNSET, Access, Caller, Field, Hinoki, Schema, Unset, core, crud
+from hinoki.cli.routes import lanes_of
 from hinoki.crypto import ClaimsJWTAuth, JWTKey
 from hinoki.db import Database, DatabaseModule
-from hinoki.errors import Forbidden, RegistrationError
+from hinoki.errors import (
+    APIError,
+    Forbidden,
+    ModelValidationError,
+    RegistrationError,
+    UnknownLinkTarget,
+)
 from hinoki.events import EventBus, Handlers, Linked
 from hinoki.orm import (
     ManyToMany,
@@ -28,7 +35,14 @@ from hinoki.orm import (
     use_database,
 )
 from hinoki.orm.migrations import plan
-from hinoki.resources import CrudAccess, CrudBase, all_rows, caller_id, own_rows
+from hinoki.resources import (
+    CrudAccess,
+    CrudBase,
+    RowScope,
+    all_rows,
+    caller_id,
+    own_rows,
+)
 from hinoki.runtime.crudplan import (
     action_schemas,
     link_events_listened,
@@ -365,6 +379,24 @@ async def notes_scenario(port: int) -> list[Any]:
     return seen
 
 
+@pytest.mark.parametrize("kind", [ModelValidationError, UnknownLinkTarget])
+def test_a_model_rule_handler_keeps_link_writes_on_the_python_lane(
+    kind: type[Exception],
+) -> None:
+    url = "sqlite://:memory:"
+    app = Hinoki(include=[Notes], modules=[DatabaseModule(url)])
+    app.error_handler(kind)(lambda _error: APIError("Bad.", status=400))
+    lanes = lanes_of(app)
+    reasons = {
+        route.handler.__name__: lanes[id(route)][1]
+        for route in app.routes
+        if route.path.startswith("/notes")
+    }
+
+    assert reasons["create"] == reasons["update"] == "model_rule_handler"
+    assert reasons["retrieve"] != "model_rule_handler"
+
+
 @pytest.mark.parametrize(
     ("path", "scenario"), [("/posts", posts_scenario), ("/notes", notes_scenario)]
 )
@@ -455,6 +487,35 @@ def test_scopes_and_schemas_rust_cannot_apply_stay_on_the_python_lane() -> None:
 
     assert schema_fields(NPost, NullablePostOut, frozenset({"tag_ids"})) is None
     assert schema_fields(NPost, PostOut, frozenset({"tag_ids"})) is not None
+
+
+def test_a_model_rule_handler_covers_row_scoped_links() -> None:
+    scoped = crud(
+        NPost,
+        path="/scoped",
+        read=PostOut,
+        create=PostIn,
+        update=PostPatch,
+        access=signed,
+        owner="owner",
+        identity_key=caller_id,
+        links={"tags": RowScope.by_caller(NTag, "owner")},
+    ).api()
+    url = "sqlite://:memory:"
+
+    def reasons(*handled: type[Exception]) -> set[str]:
+        app = Hinoki(include=[scoped], modules=[DatabaseModule(url)])
+        for kind in handled:
+            app.error_handler(kind)(lambda _error: APIError("Bad.", status=400))
+        lanes = lanes_of(app)
+        return {
+            lanes[id(route)][1]
+            for route in app.routes
+            if route.handler.__name__ in {"create", "update"}
+        }
+
+    assert reasons() == {"eligible"}
+    assert reasons(ModelValidationError) == {"model_rule_handler"}
 
 
 async def test_link_scopes_need_a_caller_to_be_owned() -> None:
