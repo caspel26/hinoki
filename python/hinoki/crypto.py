@@ -9,6 +9,8 @@
 * ``JWKSSource`` and ``JWKSCache``: keys read from JWKS endpoints you name,
   cached with bounded refreshing.
 * ``random_token``: URL-safe text from the operating system's CSPRNG.
+* ``KeyRing``, ``hmac_sign``/``hmac_verify`` and ``totp_code``/``totp_verify``:
+  encryption with rotating keys, HMAC and one-time codes (``hinoki.keyring``).
 
 Secrets come from your settings or environment; nothing here has defaults for
 keys. Failure reasons are logged at debug level (never with the token) and never
@@ -41,6 +43,15 @@ from hinoki.blocking import call_hook, is_coroutine_hook
 from hinoki.errors import APIError, Unauthorized
 from hinoki.fields import Secret, secret_bytes
 from hinoki.http.clients import HTTPClient, Retry, Timeouts
+from hinoki.keyring import (
+    KeyRing,
+    KeyRingError,
+    hmac_sign,
+    hmac_verify,
+    totp_code,
+    totp_secret,
+    totp_verify,
+)
 
 __all__ = [
     "ClaimsJWTAuth",
@@ -49,11 +60,18 @@ __all__ = [
     "JWKSSource",
     "JWTAuth",
     "JWTKey",
+    "KeyRing",
+    "KeyRingError",
     "KeySet",
     "KeysUnavailable",
     "PasswordHasher",
     "UnverifiedToken",
+    "hmac_sign",
+    "hmac_verify",
     "random_token",
+    "totp_code",
+    "totp_secret",
+    "totp_verify",
 ]
 
 log = logging.getLogger("hinoki.crypto")

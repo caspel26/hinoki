@@ -19,7 +19,7 @@ const MODULUS: u32 = 10_u32.pow(DIGITS);
 const MAX_WINDOW: u64 = 5;
 const MAX_SECRET: usize = 128;
 pub const KEY_LEN: usize = 32;
-const MAX_SEALED: usize = 4096;
+const MAX_SEALED: usize = 65_536;
 
 /// The six-digit code of one time step (RFC 4226 dynamic truncation).
 pub fn code(secret: &[u8], step: u64) -> String {
