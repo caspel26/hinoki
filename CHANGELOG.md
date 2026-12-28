@@ -6,6 +6,9 @@ What each Hinoki release contains, newest first.
 
 ### ✨ New Features
 
+- **Sign JWTs with RSA and P-256 keys, and read PEM**: `JWTKey.from_pem` reads private and public keys, and `issue()` signs `RS256` and `ES256` as well as `EdDSA` and HMAC.
+> `docs/authentication-jwt.md`
+
 - **Trusted origins and session cookie options**: `security.trusted_origins` lets listed origins write with a session or cookie credential; `SessionSettings` takes `cookie_domain`, `cookie_path` and `cookie_samesite`, and `session.expire_after()` gives one session its own lifetime.
 > `docs/sessions.md`, `docs/settings.md`
 
