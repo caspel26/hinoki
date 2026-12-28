@@ -3407,6 +3407,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     errors: CrudErrors | None = None,
     input_errors: InputErrors | None = None,
     fields: bool | Sequence[str] = False,
+    lock_item: bool = False,
 ) -> CrudDeclaration:
     """Declare generated CRUD for ``model``.
 
@@ -3429,6 +3430,9 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     ``links={"tags": all_rows(Tag)}`` scopes the targets a many-to-many ids field
     (``tag_ids``) may link and show: a function of the caller's user that returns
     a ``QuerySet`` of the target. Every ids field needs an entry.
+    ``lock_item=True`` locks the row before ``change`` and ``remove`` read it, so
+    they decide from the row as it is; code that locks a parent of the row must
+    then lock the row first.
     ``stable_order=False`` stops the list from appending the primary key to its
     order, so an unordered query reaches the database unordered (``CursorPagination``
     needs an order and refuses it); pages are then not stable under writes.
@@ -3524,6 +3528,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         update_method=check_update_method(update_method),
         operation_ids=checked_op_ids,
         stable_order=effective_stable,
+        lock_item=lock_item,
         errors=checked_errors,
         input_errors=checked_inputs,
         access_stated=access_stated,
