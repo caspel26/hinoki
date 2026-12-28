@@ -800,8 +800,6 @@ PRERENDERED = [
     ),
     ("uri_too_long", "GET /claimed?q=" + "1" * 80, [HOST]),
     ("headers_too_large", "GET /claimed?q=1", [HOST, "x-big: " + "a" * 600]),
-    ("unauthorized", "GET /claimed?q=1", [HOST]),
-    ("forbidden", "GET /claimed?q=1", [HOST, "authorization: Bearer TOKEN"]),
     ("upgrade_required", "GET /socket?q=1", [HOST]),
     (
         "bad_upgrade",
@@ -826,6 +824,12 @@ async def test_kiso_prerendered_answers_carry_no_request_path() -> None:
         for code, target, lines in PRERENDERED:
             sent = [line.replace("TOKEN", unscoped_token()) for line in lines]
             assert await raw_answer(port, target, *sent) == [code, "", "", ""], code
+        for code, lines in (
+            ("unauthorized", [HOST]),
+            ("forbidden", [HOST, f"authorization: Bearer {unscoped_token()}"]),
+        ):  # a covered refusal of a claims route is built for its request
+            answer = await raw_answer(port, "GET /claimed?q=1", *lines)
+            assert answer == [code, "GET", "/claimed", "q=1"]
         worker.core.set_ready(False)  # as while the worker shuts down
         draining = await raw_answer(port, "GET /claimed?q=1", HOST)
         assert draining == ["not_ready", "", "", ""]
