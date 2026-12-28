@@ -21,6 +21,12 @@ pub enum Op {
     IsNull,
     NotNull,
     Contains,
+    /// `Contains` anchored at the start of the value.
+    StartsWith,
+    /// `Contains` anchored at the end of the value.
+    EndsWith,
+    /// Case-insensitive equality: `Contains` anchored at both ends.
+    IExact,
     /// `Contains` on any of several columns; `Filter::column` lists them
     /// separated by commas (a plain name cannot hold one).
     ContainsAny,
@@ -44,6 +50,17 @@ impl Op {
         matches!(self, Self::ContainsPattern | Self::ContainsAnyPattern)
     }
 
+    /// Whether the `LIKE` pattern of this operator has a `%` before and after
+    /// the value.
+    fn wildcards(self) -> (bool, bool) {
+        match self {
+            Self::StartsWith => (false, true),
+            Self::EndsWith => (true, false),
+            Self::IExact => (false, false),
+            _ => (true, true),
+        }
+    }
+
     pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "eq" => Self::Eq,
@@ -57,6 +74,9 @@ impl Op {
             "isnull" => Self::IsNull,
             "notnull" => Self::NotNull,
             "contains" => Self::Contains,
+            "startswith" => Self::StartsWith,
+            "endswith" => Self::EndsWith,
+            "iexact" => Self::IExact,
             "containsany" => Self::ContainsAny,
             _ => return None,
         })
@@ -446,27 +466,47 @@ pub fn like_pattern(text: &str) -> String {
     pattern
 }
 
-fn like(column: &str, holder: &str, dialect: Dialect, prebuilt: bool) -> String {
-    match (dialect, prebuilt) {
+fn like(column: &str, holder: &str, dialect: Dialect, op: Op) -> String {
+    match (dialect, op.is_pattern()) {
         (Dialect::Postgres, true) => format!("{column}::text ILIKE {holder}"),
         (Dialect::Sqlite, true) => {
             format!("CAST({column} AS TEXT) LIKE {holder} ESCAPE '\\'")
         }
-        _ => like_escaping(column, holder, dialect),
+        _ => like_escaping(column, holder, dialect, op.wildcards()),
     }
 }
 
-fn like_escaping(column: &str, holder: &str, dialect: Dialect) -> String {
+fn like_escaping(
+    column: &str,
+    holder: &str,
+    dialect: Dialect,
+    (before, after): (bool, bool),
+) -> String {
+    let joined = |open: &'static str, close: &'static str| {
+        (
+            if before { open } else { "" },
+            if after { close } else { "" },
+        )
+    };
     match dialect {
-        Dialect::Postgres => format!(
-            "{column}::text ILIKE '%' || replace(replace(replace({holder}::text, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%'"
-        ),
-        Dialect::Sqlite => format!(
-            "CAST({column} AS TEXT) LIKE '%' || replace(replace(replace({holder}, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' ESCAPE '\\'"
-        ),
-        Dialect::Mysql => format!(
-            "LOWER(CAST({column} AS CHAR)) LIKE CONCAT('%', LOWER(REPLACE(REPLACE(REPLACE({holder}, '!', '!!'), '%', '!%'), '_', '!_')), '%') ESCAPE '!'"
-        ),
+        Dialect::Postgres => {
+            let (head, tail) = joined("'%' || ", " || '%'");
+            format!(
+                "{column}::text ILIKE {head}replace(replace(replace({holder}::text, '\\', '\\\\'), '%', '\\%'), '_', '\\_'){tail}"
+            )
+        }
+        Dialect::Sqlite => {
+            let (head, tail) = joined("'%' || ", " || '%'");
+            format!(
+                "CAST({column} AS TEXT) LIKE {head}replace(replace(replace({holder}, '\\', '\\\\'), '%', '\\%'), '_', '\\_'){tail} ESCAPE '\\'"
+            )
+        }
+        Dialect::Mysql => {
+            let (head, tail) = joined("'%', ", ", '%'");
+            format!(
+                "LOWER(CAST({column} AS CHAR)) LIKE CONCAT({head}LOWER(REPLACE(REPLACE(REPLACE({holder}, '!', '!!'), '%', '!%'), '_', '!_')){tail}) ESCAPE '!'"
+            )
+        }
     }
 }
 
@@ -754,9 +794,13 @@ impl<V: Clone> Builder<V> {
                 return Ok(format!("{column} {word}"));
             }
             Op::In | Op::NotIn => return self.membership(&column, filter),
-            Op::Contains | Op::ContainsAny | Op::ContainsPattern | Op::ContainsAnyPattern => {
-                return self.contains(&column, filter)
-            }
+            Op::Contains
+            | Op::StartsWith
+            | Op::EndsWith
+            | Op::IExact
+            | Op::ContainsAny
+            | Op::ContainsPattern
+            | Op::ContainsAnyPattern => return self.contains(&column, filter),
             Op::NotAll | Op::All | Op::Any => unreachable!(),
         };
         let [value] = filter.values.as_slice() else {
@@ -781,7 +825,7 @@ impl<V: Clone> Builder<V> {
             )));
         };
         let holder = self.placeholder(value.clone());
-        Ok(like(column, &holder, self.dialect, filter.op.is_pattern()))
+        Ok(like(column, &holder, self.dialect, filter.op))
     }
 
     /// One value matched against every listed column, joined with `OR`.
@@ -804,7 +848,7 @@ impl<V: Clone> Builder<V> {
                 let holder = shared_holder
                     .clone()
                     .unwrap_or_else(|| self.placeholder(value.clone()));
-                like(column, &holder, self.dialect, filter.op.is_pattern())
+                like(column, &holder, self.dialect, filter.op)
             })
             .collect();
         Ok(format!("({})", clauses.join(" OR ")))
@@ -1872,9 +1916,29 @@ mod tests {
 
     #[test]
     fn mysql_contains_does_not_depend_on_backslash_escapes() {
-        let sql = like_escaping("title", "?", Dialect::Mysql);
+        let sql = like_escaping("title", "?", Dialect::Mysql, (true, true));
         assert!(sql.ends_with("ESCAPE '!'"), "{sql}");
         assert!(!sql.contains('\\'), "{sql}");
+    }
+
+    #[test]
+    fn anchored_matches_drop_the_wildcard_on_that_side() {
+        let sql = |op, dialect| {
+            compile_select_with(&select(vec![f("title", op, &[1])]), dialect)
+                .unwrap()
+                .0
+        };
+        for dialect in [Dialect::Postgres, Dialect::Sqlite] {
+            assert!(!sql(Op::StartsWith, dialect).contains("'%' || "));
+            assert!(sql(Op::StartsWith, dialect).contains(" || '%'"));
+            assert!(sql(Op::EndsWith, dialect).contains("'%' || "));
+            assert!(!sql(Op::EndsWith, dialect).contains(" || '%'"));
+            assert!(!sql(Op::IExact, dialect).contains("'%' || "));
+            assert!(!sql(Op::IExact, dialect).contains(" || '%'"));
+        }
+        assert!(sql(Op::StartsWith, Dialect::Mysql).contains("CONCAT(LOWER("));
+        assert!(sql(Op::EndsWith, Dialect::Mysql).contains("'!_'))) ESCAPE '!'"));
+        assert!(sql(Op::IExact, Dialect::Mysql).contains("CONCAT(LOWER("));
     }
 
     #[test]

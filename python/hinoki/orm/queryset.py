@@ -78,7 +78,9 @@ if TYPE_CHECKING:
     from hinoki.orm.model import Model
     from hinoki.schema import Schema
 
-OPERATORS = {"gt", "gte", "lt", "lte", "ne", "in", "not_in", "isnull", "contains"}
+# Case-insensitive text matching; ``%`` and ``_`` of the value are literal.
+TEXT_MATCHES = frozenset({"contains", "startswith", "endswith", "iexact"})
+OPERATORS = {"gt", "gte", "lt", "lte", "ne", "in", "not_in", "isnull"} | TEXT_MATCHES
 MEMBERSHIP = frozenset({"in", "not_in"})
 SEPARATOR = "__"
 MAX_NAME = 63  # the shortest limit of the supported databases
@@ -2312,8 +2314,8 @@ def condition(model: type[Model], key: str, value: Any) -> tuple[str, str, list[
     if suffix == "not_in":
         refuse_null_member(key, values)
     if model.__field_types__[name].kind == "decimal":
-        if suffix == "contains":
-            raise FieldError(f"{key}: contains does not apply to a Decimal column")
+        if suffix in TEXT_MATCHES:
+            raise FieldError(f"{key}: {suffix} does not apply to a Decimal column")
         values = [decimal_value(model, name, item) for item in values]
     return name, suffix, values
 
