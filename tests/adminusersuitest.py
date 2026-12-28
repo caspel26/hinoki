@@ -3,6 +3,7 @@
 import asyncio
 import os
 import re
+import weakref
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -29,7 +30,7 @@ from hinoki.auth import BaseAuth, Caller
 from hinoki.crypto import PasswordHasher
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import RegistrationError
-from hinoki.orm import Model, migrator, pk, use_database
+from hinoki.orm import Model, migrator, pk, queryset, use_database
 from hinoki.orm.migrations import statements
 from hinoki.settings import AdminSettings, AppSettings, Secret
 from hinoki.testing import ASGIClient, Response
@@ -792,6 +793,9 @@ async def test_concurrent_demotions_preserve_a_superuser(
     try:
         await db.aexecute(sql.replace(AdminUser.__table__, table))
         monkeypatch.setattr(AdminUser, "__table__", table)
+        # Compiled SQL is cached by model, so it still names the old table.
+        for cache in ("_SELECT_SQL_CACHE", "_SIMPLE_GET_SQL_CACHE"):
+            monkeypatch.setattr(queryset, cache, weakref.WeakKeyDictionary())
         with use_database(db):
             await racing_demotions(db, other)
     finally:
