@@ -224,6 +224,7 @@ def card_declined(error: CardDeclined) -> errors.APIError:
 `CardDeclined` stands for any exception your code or a library raises, here one the Billing app's payment gateway client defines.
 
 * The most specific class wins: a handler for `HardQuota` is used before one for its base `Quota`. Application handlers are consulted before the built-in ones.
+* A [Model rule](models.md) (`ModelValidationError`, raised before a write) answers `422` like invalid input. A handler registered for `ModelValidationError` or a subclass answers it instead. A handler for `Exception`, `ModelError` or `ValidationError` does not, and invalid request input is shaped by the action's [`input_errors`](errors-validation.md) or an `error_formatter`, never by a handler.
 * A handler may be `def` or `async def`. One that fails, or does not return an `APIError`, counts as "not handled" and the client receives `500 internal_error` without the exception text.
 * An exception type can be registered once (a second registration raises `ValueError`), and only before the app serves (afterwards `RegistrationError`). The decorator returns the function unchanged. A class or a value that is not a function is refused with `TypeError`.
 * `app.errors.handle(Kind)` is the same call without the `app` checks.

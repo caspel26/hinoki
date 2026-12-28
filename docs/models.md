@@ -365,7 +365,8 @@ class Product(Model):
   run on it.
 * **Failure.** `ModelValidationError`, before any SQL, with `details` holding
   each field's `path`, `code` and `message`. In a request it becomes the
-  standard 422 response; the admin shows the messages.
+  standard 422 response, unless an [`app.error_handler`](errors.md#exceptions-you-cannot-change)
+  for it is registered; the admin shows the messages.
 * **Validators** are synchronous, raise `ValueError` to refuse, perform no I/O
   and do not change the value. Rules about other rows, permissions or current
   state belong in an operation.
