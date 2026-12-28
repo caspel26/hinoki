@@ -72,6 +72,7 @@ from hinoki.pagination import (
     Pagination,
 )
 from hinoki.routing import (
+    DECLARED_AT,
     REPEATABLE,
     ActionDefaults,
     Options,
@@ -1079,6 +1080,14 @@ def _user_stacklevel() -> int:
     return level
 
 
+def _declaration_site() -> str:
+    """``file:line`` of the nearest frame outside the hinoki package."""
+    frame: types.FrameType | None = sys._getframe(1)
+    while frame is not None and frame.f_code.co_filename.startswith(_PACKAGE_PREFIXES):
+        frame = frame.f_back
+    return "" if frame is None else f"{frame.f_code.co_filename}:{frame.f_lineno}"
+
+
 def warn_unscoped_owner_reads(cls: type[CrudBase], config: _CrudConfig) -> None:
     """Warn when ``owner=`` guards writes but nothing scopes the generated reads."""
     reads = {"list", "retrieve"} - config.omit
@@ -1105,6 +1114,8 @@ class _CrudConfig:
 
     model: type[Model]
     read: type[Schema]
+    # Where ``crud(...)`` was written: rules report generated actions there.
+    declared_at: str = ""
     detail: type[Schema] | None = None
     create: type[Schema] | None = None
     update: type[Schema] | None = None
@@ -2482,6 +2493,7 @@ class CrudBase(API):
             if existing is None or getattr(existing, GENERATED, False):
                 check_restore_access(config)
                 cls.restore = restore_route(config)  # type: ignore[attr-defined]
+                setattr(cls.restore, DECLARED_AT, config.declared_at)  # type: ignore[attr-defined]
                 setattr(cls.restore, REPEATABLE, cls.restore)  # type: ignore[attr-defined]
         check_handwritten_access(cls, config)
 
@@ -2934,6 +2946,7 @@ def generate(resource: _CrudConfig) -> dict[str, Callable[..., Any]]:
     key = item_type(resource.model)
     found = {**read_routes(resource, key), **write_routes(resource, key)}
     for action in found.values():
+        setattr(action, DECLARED_AT, resource.declared_at)
         setattr(action, REPEATABLE, action)
     return {name: route for name, route in found.items() if name not in resource.omit}
 
@@ -3550,6 +3563,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     checked_inputs = check_crud_input_errors(input_errors, checked_errors, active)
     effective_stable = stable_order and getattr(pagination, "stable", True)
     config = _CrudConfig(
+        declared_at=_declaration_site(),
         model=model,
         read=read,
         detail=detail,

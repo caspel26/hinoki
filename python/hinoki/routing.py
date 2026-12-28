@@ -1480,6 +1480,8 @@ def refuse_tail_paths(routes: Iterable[Route | WebSocketRoute]) -> None:
             )
 
 
+# Set on a generated handler: the ``file:line`` of the application's declaration.
+DECLARED_AT = "hinoki_declared_at"
 # Set on a generated action to the action itself, so a function that copies its
 # attributes (``functools.wraps``) is not taken for it: it may be run again.
 REPEATABLE = "hinoki_repeatable"
@@ -1487,6 +1489,12 @@ REPEATABLE = "hinoki_repeatable"
 
 def declared_at(target: object) -> str:
     """``file:line`` where ``target`` was declared, else its qualified name."""
+    written = getattr(target, DECLARED_AT, "")
+    if written:
+        path, _, number = written.rpartition(":")
+        with contextlib.suppress(ValueError):  # another drive on Windows
+            path = os.path.relpath(path)
+        return f"{path}:{number}"
     try:
         source = cast("Callable[..., object]", target)
         path = inspect.getsourcefile(source)
