@@ -18,7 +18,7 @@ import re
 import secrets
 import time
 from collections.abc import Sequence
-from typing import ClassVar, Self
+from typing import ClassVar, Literal, Self
 
 from hinoki import core
 from hinoki.fields import Secret, secret_bytes
@@ -36,6 +36,11 @@ TOTP_STEP_SECONDS = 30
 TOTP_SECRET_BYTES = 20  # the 160 bits RFC 4226 recommends
 TOTP_MAX_SECRET = 128
 TOTP_MAX_WINDOW = 5
+TOTP_MIN_DIGITS = 6
+TOTP_MAX_DIGITS = 8
+TOTP_MIN_PERIOD = 10
+TOTP_MAX_PERIOD = 300
+TotpAlgorithm = Literal["SHA1", "SHA256", "SHA512"]
 
 
 class KeyRingError(Exception):
@@ -200,38 +205,62 @@ def totp_secret() -> bytes:
     return secrets.token_bytes(TOTP_SECRET_BYTES)
 
 
-def _totp_step(secret: bytes, at: float | None) -> int:
+def _totp_step(secret: bytes, at: float | None, period: int, digits: int) -> int:
+    # Checked here: Rust would raise OverflowError for what does not fit a u32.
+    if not TOTP_MIN_DIGITS <= digits <= TOTP_MAX_DIGITS:
+        raise ValueError(
+            f"a TOTP code has {TOTP_MIN_DIGITS} to {TOTP_MAX_DIGITS} digits"
+        )
     if not 0 < len(secret) <= TOTP_MAX_SECRET:
         raise ValueError(f"a TOTP secret is 1 to {TOTP_MAX_SECRET} bytes")
     now = time.time() if at is None else at
     if not 0 <= now < _MAX_TIME:
         raise ValueError("a TOTP time is a Unix time in seconds, not negative")
-    return int(now) // TOTP_STEP_SECONDS
+    if not TOTP_MIN_PERIOD <= period <= TOTP_MAX_PERIOD:
+        raise ValueError(
+            f"a TOTP period is {TOTP_MIN_PERIOD} to {TOTP_MAX_PERIOD} seconds"
+        )
+    return int(now) // period
 
 
-def totp_code(secret: bytes, *, at: float | None = None) -> str:
-    """The six digit code of ``secret`` at ``at`` (Unix seconds; default now)."""
-    step = _totp_step(secret, at)
-    return core.totp_code(secret, step)
+def totp_code(
+    secret: bytes,
+    *,
+    at: float | None = None,
+    digits: int = 6,
+    period: int = TOTP_STEP_SECONDS,
+    algorithm: TotpAlgorithm = "SHA1",
+) -> str:
+    """The code of ``secret`` at ``at`` (Unix seconds; default now).
+
+    ``digits`` (6 to 8), ``period`` (10 to 300 seconds) and ``algorithm`` must be
+    what the authenticator was enrolled with; the defaults are what most apps
+    assume."""
+    step = _totp_step(secret, at, period, digits)
+    return core.totp_code(secret, step, digits, algorithm)
 
 
-def totp_verify(
+def totp_verify(  # noqa: PLR0913 - the code and how it was made
     secret: bytes,
     code: str,
     *,
     at: float | None = None,
     window: int = 1,
     after: int | None = None,
+    digits: int = 6,
+    period: int = TOTP_STEP_SECONDS,
+    algorithm: TotpAlgorithm = "SHA1",
 ) -> int | None:
     """The time step ``code`` belongs to, within ``window`` steps of ``at``, or
     ``None``. A code stays valid while its step is in the window: store the step
     returned and pass it as ``after`` next time, so a code is accepted once."""
     if not 0 <= window <= TOTP_MAX_WINDOW:
         raise ValueError(f"a TOTP window is 0 to {TOTP_MAX_WINDOW} steps")
-    now_step = _totp_step(secret, at)
-    if not code.isascii():
-        return None
-    step = core.totp_match(secret, now_step, window, code)
+    now_step = _totp_step(secret, at, period, digits)
+    # A lone surrogate cannot cross into Rust; an empty code matches nothing
+    # and still has the other arguments checked.
+    given = code if code.isascii() else ""
+    step = core.totp_match(secret, now_step, window, given, digits, algorithm)
     return None if step is None or (after is not None and step <= after) else step
 
 

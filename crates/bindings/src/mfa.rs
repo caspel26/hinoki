@@ -1,9 +1,10 @@
 //! Primitives of the admin's second factor: TOTP (RFC 6238) and authenticated
 //! encryption of the stored secret.
 //!
-//! Both are built from `ring`, which the TLS stack already depends on: HMAC-SHA1
-//! for the one-time codes (the algorithm every authenticator app implements) and
-//! AES-256-GCM for the secret at rest. Nothing here keeps state; the caller owns
+//! Both are built from `ring`, which the TLS stack already depends on: HMAC for
+//! the one-time codes (SHA-1 by default, the algorithm every authenticator app
+//! implements; SHA-256 and SHA-512 on request) and AES-256-GCM for the secret at
+//! rest. Nothing here keeps state; the caller owns
 //! the replay rule and the key ring. Secrets, keys and codes never appear in an
 //! error message.
 
@@ -14,16 +15,48 @@ use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM, NONCE_LEN};
 use ring::hmac;
 use subtle::ConstantTimeEq;
 
-const DIGITS: u32 = 6;
-const MODULUS: u32 = 10_u32.pow(DIGITS);
+const MIN_DIGITS: u32 = 6;
+const MAX_DIGITS: u32 = 8;
 const MAX_WINDOW: u64 = 5;
 const MAX_SECRET: usize = 128;
 pub const KEY_LEN: usize = 32;
 const MAX_SEALED: usize = 65_536;
 
-/// The six-digit code of one time step (RFC 4226 dynamic truncation).
-pub fn code(secret: &[u8], step: u64) -> String {
-    let key = hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret);
+/// The shape of a code: how many digits, and the HMAC that makes it.
+#[derive(Clone, Copy)]
+pub struct Shape {
+    digits: u32,
+    algorithm: hmac::Algorithm,
+}
+
+/// What authenticator apps assume: six digits of HMAC-SHA1.
+impl Default for Shape {
+    fn default() -> Self {
+        Self {
+            digits: MIN_DIGITS,
+            algorithm: hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY,
+        }
+    }
+}
+
+impl Shape {
+    pub fn new(digits: u32, algorithm: &str) -> Result<Self, &'static str> {
+        if !(MIN_DIGITS..=MAX_DIGITS).contains(&digits) {
+            return Err("a TOTP code has 6 to 8 digits");
+        }
+        let algorithm = match algorithm {
+            "SHA1" => hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY,
+            "SHA256" => hmac::HMAC_SHA256,
+            "SHA512" => hmac::HMAC_SHA512,
+            _ => return Err("a TOTP algorithm is SHA1, SHA256 or SHA512"),
+        };
+        Ok(Self { digits, algorithm })
+    }
+}
+
+/// The code of one time step (RFC 4226 dynamic truncation).
+pub fn code(secret: &[u8], step: u64, shape: Shape) -> String {
+    let key = hmac::Key::new(shape.algorithm, secret);
     let tag = hmac::sign(&key, &step.to_be_bytes());
     let digest = tag.as_ref();
     let offset = usize::from(digest[digest.len() - 1] & 0x0f);
@@ -33,21 +66,35 @@ pub fn code(secret: &[u8], step: u64) -> String {
         digest[offset + 2],
         digest[offset + 3],
     ]);
-    format!("{:0width$}", binary % MODULUS, width = DIGITS as usize)
+    format!(
+        "{:0width$}",
+        binary % 10_u32.pow(shape.digits),
+        width = shape.digits as usize
+    )
 }
 
 /// The latest step within `window` steps of `now_step` whose code equals `given`.
 /// Every candidate is compared, in constant time and without stopping early, so
 /// the time taken does not say which step (if any) matched.
-pub fn matching_step(secret: &[u8], now_step: u64, window: u64, given: &str) -> Option<u64> {
+pub fn matching_step(
+    secret: &[u8],
+    now_step: u64,
+    window: u64,
+    given: &str,
+    shape: Shape,
+) -> Option<u64> {
     if secret.is_empty() || secret.len() > MAX_SECRET || window > MAX_WINDOW {
         return None;
     }
-    let shaped = given.len() == DIGITS as usize && given.bytes().all(|b| b.is_ascii_digit());
-    let given = if shaped { given } else { "------" };
+    let digits = shape.digits as usize;
+    let shaped = given.len() == digits && given.bytes().all(|b| b.is_ascii_digit());
+    // A malformed code is still compared, against a filler of the same length.
+    let filler = "-".repeat(digits);
+    let given = if shaped { given } else { &filler };
     let mut found = None;
     for step in now_step.saturating_sub(window)..=now_step.saturating_add(window) {
-        let equal: bool = code(secret, step).as_bytes().ct_eq(given.as_bytes()).into();
+        let expected = code(secret, step, shape);
+        let equal: bool = expected.as_bytes().ct_eq(given.as_bytes()).into();
         if equal && shaped {
             found = Some(step);
         }
@@ -102,13 +149,24 @@ pub fn open(key: &[u8], aad: &[u8], sealed: &[u8]) -> Result<Vec<u8>, &'static s
 }
 
 #[pyfunction]
-pub fn totp_code(secret: &[u8], step: u64) -> String {
-    code(secret, step)
+#[pyo3(signature = (secret, step, digits=6, algorithm="SHA1"))]
+pub fn totp_code(secret: &[u8], step: u64, digits: u32, algorithm: &str) -> PyResult<String> {
+    let shape = Shape::new(digits, algorithm).map_err(PyValueError::new_err)?;
+    Ok(code(secret, step, shape))
 }
 
 #[pyfunction]
-pub fn totp_match(secret: &[u8], now_step: u64, window: u64, given: &str) -> Option<u64> {
-    matching_step(secret, now_step, window, given)
+#[pyo3(signature = (secret, now_step, window, given, digits=6, algorithm="SHA1"))]
+pub fn totp_match(
+    secret: &[u8],
+    now_step: u64,
+    window: u64,
+    given: &str,
+    digits: u32,
+    algorithm: &str,
+) -> PyResult<Option<u64>> {
+    let shape = Shape::new(digits, algorithm).map_err(PyValueError::new_err)?;
+    Ok(matching_step(secret, now_step, window, given, shape))
 }
 
 #[pyfunction]
@@ -151,7 +209,10 @@ mod tests {
             (2_000_000_000, "279037"),
             (20_000_000_000, "353130"),
         ] {
-            assert_eq!(code(RFC_SECRET, seconds / STEP_SECONDS), expected);
+            assert_eq!(
+                code(RFC_SECRET, seconds / STEP_SECONDS, Shape::default()),
+                expected
+            );
         }
     }
 
@@ -159,28 +220,41 @@ mod tests {
     fn the_window_accepts_neighbouring_steps_only() {
         let now = 1_000_u64;
         for (step, accepted) in [(now - 2, false), (now - 1, true), (now, true)] {
-            let given = code(RFC_SECRET, step);
-            let found = matching_step(RFC_SECRET, now, 1, &given);
+            let given = code(RFC_SECRET, step, Shape::default());
+            let found = matching_step(RFC_SECRET, now, 1, &given, Shape::default());
             assert_eq!(found == Some(step), accepted, "step {step}");
         }
-        let ahead = code(RFC_SECRET, now + 1);
-        assert_eq!(matching_step(RFC_SECRET, now, 1, &ahead), Some(now + 1));
-        let far = code(RFC_SECRET, now + 2);
-        assert_eq!(matching_step(RFC_SECRET, now, 1, &far), None);
+        let ahead = code(RFC_SECRET, now + 1, Shape::default());
+        assert_eq!(
+            matching_step(RFC_SECRET, now, 1, &ahead, Shape::default()),
+            Some(now + 1)
+        );
+        let far = code(RFC_SECRET, now + 2, Shape::default());
+        assert_eq!(
+            matching_step(RFC_SECRET, now, 1, &far, Shape::default()),
+            None
+        );
     }
 
     #[test]
     fn malformed_codes_never_match() {
         for bad in ["", "12345", "1234567", "12345a", "２８７０８２", "      "] {
-            assert_eq!(matching_step(RFC_SECRET, 1, 1, bad), None, "{bad:?}");
+            assert_eq!(
+                matching_step(RFC_SECRET, 1, 1, bad, Shape::default()),
+                None,
+                "{bad:?}"
+            );
         }
-        assert_eq!(matching_step(b"", 1, 1, "287082"), None);
+        assert_eq!(matching_step(b"", 1, 1, "287082", Shape::default()), None);
     }
 
     #[test]
     fn a_step_near_zero_does_not_underflow() {
-        let given = code(RFC_SECRET, 0);
-        assert_eq!(matching_step(RFC_SECRET, 0, 1, &given), Some(0));
+        let given = code(RFC_SECRET, 0, Shape::default());
+        assert_eq!(
+            matching_step(RFC_SECRET, 0, 1, &given, Shape::default()),
+            Some(0)
+        );
     }
 
     #[test]
