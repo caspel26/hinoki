@@ -4,6 +4,17 @@ What each Hinoki release contains, newest first.
 
 ## [Unreleased]
 
+### ✨ New Features
+
+- **Lock the row before a CRUD hook**: `crud(..., lock_item=True)` locks the row before `change` and `remove` read it, so a hook that decides from the row sees it as it is.
+> `docs/crud.md`
+
+- **Deadlock error**: `hinoki.db.Deadlock`, a `DatabaseError`, is raised for the transaction that PostgreSQL, MySQL or MariaDB roll back to break a deadlock.
+> `docs/queries-writes.md`
+
+- **Deadlocked CRUD writes run again**: a generated create, update, delete or restore that the database rolls back to break a deadlock is repeated, up to five times in all.
+> `docs/crud.md`
+
 ### 📚 Documentation
 
 - **Deploy with Docker**: a guide with a Dockerfile and Compose files for development and production.

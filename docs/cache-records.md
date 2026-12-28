@@ -50,7 +50,10 @@ stores `None` as JSON `null` on create; as for every field, `aupdate` ignores
 ### Using records
 
 Handlers call the records directly: `CacheModule` makes the application's cache
-available to them. A `ValueRecord` stores what its type argument names:
+available to them. Every method of both record classes also takes `cache=` to use
+another one, such as `Redis.cache` ([Redis](redis.md#records-on-the-same-pool)).
+`ValueRecord.aset(key, value, ttl=...)` and `HashRecord.areset_ttl(key, ttl=...)`
+replace the record's `ttl` for that call. A `ValueRecord` stores what its type argument names:
 `ValueRecord[Profile](...)` stores `Profile` and `ValueRecord[str](...)` stores
 `str`. `schema=` says the same thing without the type argument
 (`ValueRecord("profile", ttl=60, schema=Profile)`), and without either the

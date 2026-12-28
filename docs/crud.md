@@ -227,7 +227,7 @@ class Invoices(API):
         return await Invoice.acreate(**values)
 ```
 
-Each hook may be `def` or `async def`. Sync hooks run on Hinoki's bounded executor and use the sync ORM methods (`Invoice.create(**values)`); async hooks run on the event loop and use the async ones. A sync hook must not return an un-awaited coroutine.
+Each hook may be `def` or `async def`. Sync hooks run on Hinoki's bounded threads ([which ones](#the-row-a-hook-is-handed)) and use the sync ORM methods (`Invoice.create(**values)`); async hooks run on the event loop and use the async ones. A sync hook must not return an un-awaited coroutine.
 
 When reads are public, `principal` is `None`; when the action has an access policy, it is the authenticated `Caller`. When every generated action that calls a hook has an access policy, you can annotate the parameter with a non-optional `Caller[User]` (no `| None` guard needed). At class declaration Hinoki checks that no public generated action can call a hook expecting a non-optional `Caller[...]`, and that `Caller[User]` matches the user type of a parameterized `BaseAuth[User]` provider; any mismatch raises `RegistrationError`. For mixed public/protected resources, annotate `Caller[User] | None` (or `Caller[Any] | None`).
 
@@ -250,6 +250,100 @@ class Invoices(API):
 ```
 
 Apply visibility filters (such as `archived=False`) in `get_queryset` or `filter_queryset`, and enforce mandatory tenant or account boundaries with [`RowScope`](crud-scope.md#mandatory-row-scope) via `scope=`; `owner=` is an independent write safeguard, not read authorization. Relations are never loaded implicitly: load them in `to_schema`, and in `written_queryset` for the answer to a write, independently of filters that might hide the changed row from later list requests. Writes are constrained by the mandatory `scope=`, the query of `get_queryset`, the primary key and the owner column inside the mutation statement. `change` and `remove` must write through that `scoped_queryset` (call `super()` to keep the default mutation).
+
+`get_queryset` may filter across a relation, such as `Card.filter(account__owner=caller.id)`. For an update or a delete Hinoki first locks the row by its primary key and then applies the whole query as `pk IN (SELECT ...)`, so the `scoped` query that `change` and `remove` receive can write the row; `row.aupdate_within(...)` and the admin's `save`, `remove`, restore and hard delete do the same. A row that has left the query by then is `NotFound`. On MySQL and MariaDB a transaction keeps the snapshot of its first read, so the lock is followed by a current read of the query and its subqueries. That read takes shared locks on the related rows (`LOCK IN SHARE MODE`), so writes under the same parent do not wait for each other, but a hook that then updates a related row can deadlock with another request doing the same, as can code that updates a related row and then this one in one transaction. Both raise [`Deadlock`](queries-writes.md#lock-rows); a generated write is then [run again](#a-deadlocked-write-is-run-again). A bulk `aupdate` or `adelete` that you call yourself on a query crossing a relation is still refused.
+
+### The row a hook is handed
+
+Hinoki does not lock the row before `change` or `remove`, so that a hook may
+lock a parent first. `item` can therefore be older than a write that was still
+open when the request arrived. A resource whose hooks decide from the row (a
+counter, a balance, a state change) passes `lock_item=True`:
+
+<!-- doctest: skip reason="the Invoice model and schemas are the reader's own" -->
+```python
+@crud(
+    Invoice,
+    path="/invoices",
+    read=InvoiceOut,
+    update=InvoicePatch,
+    access=writer,
+    lock_item=True,
+)
+class Invoices(API):
+    async def change(self, item, scoped, values, caller):
+        if item.paid:  # the row as it is, locked until the request ends
+            raise Conflict("a paid invoice is not changed")
+        await scoped.aupdate(values)
+        return await Invoice.filter(id=item.id).aget()
+```
+
+With `lock_item=True` the row is locked before it is read, so code that also
+locks a parent of the row must lock the row first. A hook can instead lock and
+read the row itself:
+
+```python
+async def change(self, item, scoped, values, caller):
+    current = await Invoice.filter(id=item.id).for_update().aget()
+    if current.paid:
+        raise Conflict("a paid invoice is not changed")
+    await scoped.aupdate(values)
+    return await Invoice.filter(id=item.id).aget()
+```
+
+Where Hinoki has to lock the row itself (a relation in `get_queryset`), `item`
+is already the row as committed after that wait. A row outside the resource's
+query is refused before anything locks it. On MySQL and MariaDB the other rows
+a hook reads keep the transaction's snapshot: lock them with `for_update()` too.
+
+On MySQL and MariaDB a relation-path `scope=` is checked before the hook without
+a lock and again after the write: through `scoped`, a row that left the scope
+meanwhile is refused with `403` or `404` and nothing is written. PostgreSQL does
+not lock the parent: there a parent that changes owner while the request waits
+does not stop the write, so lock the parent in the hook when that matters.
+
+That guarantee covers writes made through `scoped`. A hook that writes by primary
+key (`item.asave()`, or a query of its own) can change a row that moved to
+another tenant while the request waited for it. Write through `scoped`, or pass
+`lock_item=True`, which locks the row itself; on PostgreSQL it does not lock the
+parent whose owner a relation-path scope reads. A rerun of a deadlocked write locks the row before
+the hook. When `change` or `remove` is not overridden, the parent is locked in
+share mode before the row (for writing on such a rerun).
+
+When a column the server assigns changes while the request waits for the row,
+the write is run again, so the change is not blamed on the hook.
+
+A plain `def` hook that runs inside a transaction does not use the
+`execution.sync_workers` threads. It runs on a second set, one for each database
+connection, opened on first use: the transaction may hold row locks that every
+handler thread is waiting for.
+
+### A deadlocked write is run again
+
+When the database rolls back a generated create, update, delete or restore to
+break a deadlock, Hinoki runs the whole action again in a new transaction, up
+to five times in all. From the second time, MySQL and MariaDB also lock for
+writing the related rows the scope reads, which makes most writers of one parent
+queue; scopes over several relations can still collide.
+The last `Deadlock` is answered as a server error. Handwritten actions are
+never repeated, nor is a write inside a transaction your code opened.
+
+A hook can therefore run more than once for one request. Each attempt gets its
+own copy of the input values, but the same `caller`. What it writes to the
+database is rolled back with the attempt, and so are events and `after_commit`
+callbacks; anything else, such as a call to another service, is not, and belongs
+in `after_commit`.
+
+```python
+async def change(self, item, scoped, values, caller):
+    await scoped.aupdate(values)
+    current_database().after_commit(partial(notify, item.id))  # once
+    return await Card.aget(id=item.id)
+```
+
+A resource without hooks that runs on the native lane is not repeated.
+
+A hook that cannot take the arguments in the table above is a `RegistrationError` when the class is created; the check reads the signature of the function actually called, so a decorator may adapt the arguments. A method with a hook's name is checked only when a generated action calls it, except `get_queryset`, which `scoped_rows` calls too.
 
 With `owner=` and generated reads, Hinoki issues a `UserWarning` when neither `scope=` nor a `get_queryset` override bounds the reads. The warning is attributed to the resource declaration. Set `scope=`, override `get_queryset`, or omit the read actions. For intentionally public reads, a standard-library warning filter matching `<Model>: owner=<column> constrains writes only` preserves native-lane eligibility.
 
@@ -286,7 +380,7 @@ mechanisms across resources, and you can write your own. See
 only those fields. The allowlist is the public `read` schema (the detail schema for
 the detail); `fields=("id", "title")` narrows it. A name outside the allowlist, a
 repeated `fields` or more than 64 names is a `422`, so a request can never show a
-field the schema leaves out. Without `?fields=` the answer is unchanged.
+field the schema leaves out. Without `?fields=` the answer is unchanged. A `FilterSet` used on its own takes the same parameter by declaring `select = Select("id", "title")` (`from hinoki.filters import Select`).
 
 <!-- doctest: skip reason="fragment: Doc, DocOut and access are defined outside this block" -->
 ```python
@@ -396,7 +490,7 @@ A route with `scope=` or an ids field runs on the [native lane](kiso.md#generate
 
 ## Security and validation
 
-Set `owner="author_id"` to assign that column from the authenticated caller on create and constrain update and delete. `identity_key` extracts the owner value from `Caller.user`; its default reads `.id`. `assign` maps additional server-owned columns to functions of the caller's user object. Use `from_user("publication_id")` (from `hinoki`) to declare an attribute (or dotted attribute path such as `from_user("org.id")`) read from `Caller.user`; any callable such as `operator.attrgetter` also works:
+Set `owner="author_id"` to assign that column from the authenticated caller on create and constrain update and delete. `identity_key` extracts the owner value from `Caller.user`; its default reads `.id`. `assign` maps additional server-owned columns to functions of the caller's user object. Use `from_user("publication_id")` (from `hinoki.resources`) to declare an attribute (or dotted attribute path such as `from_user("org.id")`) read from `Caller.user`; any callable such as `operator.attrgetter` also works:
 
 <!-- doctest: skip reason="fragment: Post is defined outside this block" -->
 ```python

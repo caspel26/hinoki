@@ -92,7 +92,7 @@ with an error status is still a successful handler return. If the handler
 raises, pending changes and cookie changes are discarded.
 
 `rotate()` issues a fresh token and revokes the old one on successful response;
-use it on login and privilege changes to prevent fixation. `invalidate()`
+use it on login and privilege changes to prevent fixation. `await invalidate()`
 revokes the current token and sends a clearing cookie. Revocations are retained
 until the session's absolute expiry, so an already-running request cannot
 restore a revoked token with a stale write. `MemorySessionStore` drops a revoked

@@ -215,6 +215,14 @@ plan when the cache is full. After a plan error (`0A000` or `26000`), Hinoki
 evicts the entry. Outside a transaction it retries once. Inside a transaction
 the error reaches the caller so the transaction or savepoint can roll back.
 
+MariaDB 11.6 and later enable `innodb_snapshot_isolation` by default, which
+turns a locking read or a write of a row changed after the transaction's first
+read into an error. Hinoki locks a row and then reads what is committed, so its
+connections set `innodb_snapshot_isolation=OFF` for their own session. The
+server's setting and other clients are not changed. Hinoki sends this to MariaDB
+11.6 and later only: if an administrator turned the option on in an earlier
+version, turn it off for the Hinoki user.
+
 On MySQL and MariaDB, text columns with a binary collation such as
 `utf8mb4_bin` still return strings. The binary character set identifies binary
 data, including Hinoki's `BINARY(16)` UUID columns. Low-level reads of

@@ -33,6 +33,18 @@ app = Hinoki(
 )
 ```
 
+## Records on the same pool
+
+`RedisModule` provides `Redis` only: it does not make `redis.cache` the
+application's cache, so a record called without one raises `CacheUnavailable`.
+Pass it to the call, or give `CacheModule` a cache of its own
+([cache records](cache-records.md#using-records)):
+
+<!-- doctest: skip reason="fragment: Otp and the Redis resource come from the application" -->
+```python
+code = await Otp.aget(key, cache=redis.cache)
+```
+
 ## The contract
 
 - Declaring `RedisModule` opens nothing and does no I/O; it refuses a bad URL or
