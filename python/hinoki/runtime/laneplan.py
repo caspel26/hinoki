@@ -263,6 +263,11 @@ LANE_HINTS: dict[str, tuple[str, str | None]] = {
         "from a fixed template",
         None,
     ),
+    "model_rule_handler": (
+        "an `app.error_handler` for a Model rule may answer an unknown or excess "
+        "linked id, which Rust renders from a fixed template",
+        None,
+    ),
     "input_errors": (
         "`input_errors=` answers invalid input with its own class, which only "
         "Python builds",

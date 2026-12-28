@@ -8,7 +8,7 @@ import functools
 import inspect
 import math
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, cast
@@ -22,6 +22,7 @@ from hinoki.db import Database, DatabaseModule
 from hinoki.errors import (
     ErrorDetail,
     ErrorRegistry,
+    ModelValidationError,
     WireFormatter,
     formatter_statuses,
 )
@@ -380,6 +381,10 @@ def select_crud_plan(
             "python_on_delete",
         ),
         (not maps_validation(resource, action), "crud_validation_errors"),
+        (
+            not handles_link_rules(resource, action, pipeline.app.errors.handlers),
+            "model_rule_handler",
+        ),
         (binding.route.input_errors is None, "input_errors"),
         (not binding.route.forbidden_query, "forbidden_query"),
         (not any(p.lax for p in binding.params), "lax_query_parameter"),
@@ -409,6 +414,18 @@ def select_crud_plan(
     if reason:
         return None, reason
     return finish_selection(binding, pipeline, candidate)
+
+
+def handles_link_rules(
+    resource: _CrudConfig, action: str, handlers: Mapping[type[Exception], object]
+) -> bool:
+    """Whether an application handler may answer this write's link rules (an
+    unknown or excess id). Rust renders those 422s from a fixed template."""
+    return (
+        bool(resource.links or resource.link_scopes)  # a RowScope is in the latter
+        and action in {"create", "update"}
+        and any(issubclass(kind, ModelValidationError) for kind in handlers)
+    )
 
 
 def maps_validation(resource: _CrudConfig, action: str) -> bool:
