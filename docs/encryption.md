@@ -138,7 +138,8 @@ What else to know:
   Removing it hands you the sealed text as the value, and a plan that then narrows
   the column (a `max_length`) would cut it: decrypt the rows first.
 * Saving a row does not move unchanged values to a newer key. Keep old keys in
-  the ring while rows sealed with them remain.
+  the ring while rows sealed with them remain, or
+  [move the rows](#move-rows-to-a-new-key).
 * Only the column is sealed. What your application copies elsewhere is stored as
   it is: [idempotent](idempotency.md) responses, [cached values](cache.md),
   [job](jobs.md) arguments and the development request journal.
@@ -146,6 +147,98 @@ What else to know:
 * The text is plaintext in your process: schemas, admin pages, logs you write and
   [events](events.md) see it. List it in the admin's `masked` or leave it out of
   public schemas as you would any sensitive value.
+
+## Look up an exact value
+
+`field(hash_of="email")` adds a column that follows an encrypted one with a keyed
+hash (HMAC-SHA256, 64 hex characters), so that an exact value can be found. It
+needs its own keys, `database.hash_keys` or `hash_keyring=`, in the same
+`<key id>:<32 bytes>` form as the encryption keys. Do not reuse them.
+
+```python
+import asyncio
+import secrets
+import tempfile
+
+from hinoki.crypto import KeyRing
+from hinoki.db import Database
+from hinoki.fields import Field
+from hinoki.orm import Model, field, use_database
+from hinoki.settings import Secret
+
+
+class Account(Model, table="accounts"):
+    id: int = field(primary_key=True)
+    email: str = field(encrypted=True, constraints=Field(strip=True, lower=True))
+    email_hash: str | None = field(hash_of="email", index=True)
+
+
+def ring(kid: str) -> KeyRing:
+    return KeyRing.parse(Secret(f"{kid}:{secrets.token_urlsafe(32)}"))
+
+
+async def main() -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        database = await Database.connect(
+            f"sqlite://{folder}/db", keyring=ring("k1"), hash_keyring=ring("h1")
+        )
+        try:
+            await database.aexecute(
+                "CREATE TABLE accounts (id INTEGER PRIMARY KEY, "
+                "email TEXT NOT NULL, email_hash TEXT)"
+            )
+            with use_database(database):
+                await Account.acreate(id=1, email="Ann@Example.test")
+                wanted = Account.hashes("email_hash", "ann@example.test")
+                found = await Account.filter(email_hash__in=wanted).aget()
+                assert found.email == "ann@example.test"
+        finally:
+            database.close()
+
+
+asyncio.run(main())
+```
+
+`hashes(column, value)` returns one hash per hash key, after the source column's
+own `strip`, `lower` or `upper`, so use it with `__in`. Matching is exact: if
+case or spacing must not matter, declare it on the source column.
+
+* The source is an encrypted column of the same model. The hash column is
+  `str | None`; it is `None` when the source is.
+* The ORM fills it on every write of the source, replacing any value you give.
+  Updating it alone raises `FieldError`. Generated CRUD refuses a write schema
+  that accepts it and the admin shows it read-only. Raw SQL does not fill it.
+* `assign=`, `owner=` and row scopes cannot name it.
+* It can be `unique` or indexed, and be a conflict target. While two hash keys are
+  in use a row written under the old one has a different hash, so uniqueness,
+  upserts on the hash and get-or-create by it can miss it until you move the rows.
+* Equal values have equal hashes: someone who reads the table learns which rows
+  hold the same value. Hash only what you must look up.
+* `context=` works as for encrypted columns; the default is `<table>.<column>` of
+  the hash column.
+
+## Move rows to a new key
+
+`await Model.areencrypt()` (`reencrypt()` in sync handlers) rewrites every row,
+soft-deleted ones included, that is not on the first encryption or hash key, and
+fills missing hashes, for example after adding `hash_of` to a table with data. It
+returns how many rows changed. `updated_at`, status tracks, hooks and events are
+left alone.
+
+1. Deploy the new key **last** in the list everywhere, so that every process can
+   read what it will write.
+2. Move it first and deploy again.
+3. Run `areencrypt()` for each model with encrypted columns (in `hinoki shell`, or
+   a job of yours) until it returns `0`.
+4. Remove the old key.
+
+It reads `batch_size` keys at a time (500) and locks one row in its own
+transaction while it rewrites it, so a concurrent write is not replaced by older
+text. Called inside a transaction, the locks last until that transaction ends. It
+stops with `KeyRingError`, naming the row, at a stored value that does not open,
+and with `ModelError` at a row whose value another row already holds in a `unique`
+hash column (written while two hash keys were in use, or found while filling
+hashes): change or delete one of the two and run it again.
 
 ## Sign a message with HMAC
 

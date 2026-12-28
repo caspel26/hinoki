@@ -85,6 +85,7 @@ one makes every create pass the value. Opt in to
 `constraints` and `validators`. The annotation gives the type and nullability.
 
 `field(encrypted=True)` keeps a text column sealed in the database; see [encrypted model columns](encryption.md#encrypt-a-model-column).
+`field(hash_of="email")` adds a [keyed-hash lookup column](encryption.md#look-up-an-exact-value) beside one.
 
 * **One primary key.** `pk()` declares it; pass `default` or
   `default_factory` when the constructor may omit it. A nullable key
