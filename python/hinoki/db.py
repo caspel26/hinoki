@@ -49,7 +49,7 @@ from hinoki.errors import APIError
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.routing import NoTransaction
 from hinoki.runtime.endings import isolated_error
-from hinoki.runtime.hookthreads import HookThreads
+from hinoki.runtime.hookthreads import HookThreads, framework_depth
 
 if TYPE_CHECKING:
     from hinoki.core import (
@@ -243,6 +243,7 @@ class Database(Resource):
     """A connection pool for one configured database backend."""
 
     _hook_threads: HookThreads | None = None
+    _framework_threads: HookThreads | None = None
 
     def __init__(self, engine: core.Database, max_size: int = 10) -> None:
         self.engine = engine
@@ -254,6 +255,18 @@ class Database(Resource):
         if self._hook_threads is None:
             self._hook_threads = HookThreads(self.max_size)
         return self._hook_threads
+
+    @property
+    def framework_threads(self) -> HookThreads:
+        """Where plain ``def`` framework hooks called inside a transaction run."""
+        if self._framework_threads is None:
+            self._framework_threads = HookThreads(self.max_size, framework_depth)
+        return self._framework_threads
+
+    async def drain_hooks(self, timeout: float) -> None:
+        """Wait, bounded, for the hooks still running on either set of threads."""
+        pools = (self._hook_threads, self._framework_threads)
+        await asyncio.gather(*(p.drain(timeout) for p in pools if p is not None))
 
     @classmethod
     async def connect(
@@ -492,8 +505,9 @@ class Database(Resource):
         return AtomicScope(self, migration=True)
 
     def close(self) -> None:
-        if self._hook_threads is not None:
-            self._hook_threads.close()
+        for threads in (self._hook_threads, self._framework_threads):
+            if threads is not None:
+                threads.close()
         self.engine.close()
 
     def status(self) -> tuple[int, int]:

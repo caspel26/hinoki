@@ -22,10 +22,10 @@ from operator import attrgetter
 from typing import Any, ClassVar, Literal, NoReturn, cast
 from uuid import UUID
 
-from hinoki import context
 from hinoki.access import Access
 from hinoki.api import API
 from hinoki.auth import BaseAuth, Caller, Public
+from hinoki.blocking import hook_runner
 from hinoki.db import StaleRow, locking_exclusively, may_run_again
 from hinoki.errors import (
     APIError,
@@ -2678,7 +2678,7 @@ class CrudBase(API):
         hook = getattr(self, name)
         if inspect.iscoroutinefunction(hook):
             return await hook(*arguments)
-        runner = context.sync_runner.get()
+        runner = hook_runner()
         if runner is None:
             raise RuntimeError("a sync CRUD hook needs a running Hinoki request")
         result = await runner(hook, *arguments)
