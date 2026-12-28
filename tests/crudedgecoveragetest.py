@@ -22,6 +22,23 @@ from hinoki.schema import derive
 from tests.crudtest import Memo, MemoIn, MemoOut, MemoPatch, Memos
 
 
+class Unlocked:
+    """The part of a ``QuerySet`` the write stubs below leave alone."""
+
+    async def lock_for_write(self, _key: Any, **_options: Any) -> Any:
+        return self
+
+    def locks_row(self, **_options: Any) -> bool:
+        return False
+
+
+class Hookless:
+    """A stubbed API class that replaces no hook."""
+
+    def overrides(self, _name: str) -> bool:
+        return False
+
+
 class _WireSelection:
     plan = object()
 
@@ -176,7 +193,7 @@ async def test_list_rows_selects_python_fallback_or_row_wire(
 
     query = Query()
 
-    class APIStub:
+    class APIStub(Hookless):
         resource = Memos.resource
 
         async def call_hook(self, _name: str, _principal: Any) -> Query:
@@ -227,7 +244,7 @@ async def test_list_rows_selects_python_fallback_or_row_wire(
 
 @pytest.mark.asyncio
 async def test_schema_items_gathers_async_hooks() -> None:
-    class AsyncSchemaHook:
+    class AsyncSchemaHook(Hookless):
         async def to_schema(self, row: Any) -> str:
             await asyncio.sleep(0)
             return str(row)
@@ -246,7 +263,7 @@ async def test_generated_create_and_update_reject_hooks_that_change_owned_values
     principal = Caller(id="ann", user="ann")
     key = uuid4()
 
-    class BadCreate:
+    class BadCreate(Hookless):
         resource = Memos.resource
 
         async def call_hook(
@@ -269,14 +286,14 @@ async def test_generated_create_and_update_reject_hooks_that_change_owned_values
 
     visible = Memo(id=key, owner="ann", title="visible", body="")
 
-    class Query:
+    class Query(Unlocked):
         def filter(self, **_conditions: Any) -> Query:
             return self
 
         async def aget(self) -> Memo:
             return visible
 
-    class BadUpdate:
+    class BadUpdate(Hookless):
         resource = Memos.resource
 
         async def call_hook(self, name: str, *_args: Any) -> Any:
@@ -303,14 +320,14 @@ async def test_generated_update_rejects_hook_returning_different_primary_key() -
     key = uuid4()
     visible = Memo(id=key, owner="ann", title="visible", body="")
 
-    class Query:
+    class Query(Unlocked):
         def filter(self, **_conditions: Any) -> Query:
             return self
 
         async def aget(self) -> Memo:
             return visible
 
-    class BadUpdate:
+    class BadUpdate(Hookless):
         resource = Memos.resource
 
         async def call_hook(self, name: str, *_args: Any) -> Any:
@@ -338,14 +355,14 @@ async def test_generated_update_rejects_hook_returning_different_primary_key() -
 async def test_generated_delete_race_rechecks_row_and_owner() -> None:
     visible = SimpleNamespace(id=uuid4(), owner="ann")
 
-    class Query:
+    class Query(Unlocked):
         def filter(self, **_conditions: Any) -> Query:
             return self
 
         async def aget(self) -> Any:
             return visible
 
-    class DeleteRace:
+    class DeleteRace(Hookless):
         resource = Memos.resource
 
         async def call_hook(self, name: str, *_args: Any) -> Any:
@@ -395,14 +412,14 @@ async def test_refused_update_and_owner_race_messages() -> None:
         has_save_effects=lambda: False,
     )
 
-    class Query:
+    class Query(Unlocked):
         def filter(self, **_conditions: Any) -> Query:
             return self
 
         async def aget(self) -> Any:
             return item
 
-    class APIWithQuery:
+    class APIWithQuery(Hookless):
         resource = Memos.resource
 
         async def call_hook(self, _name: str, *_args: Any) -> Query:
@@ -466,14 +483,14 @@ async def test_a_reload_that_shows_a_changed_owner_is_refused() -> None:
     visible = Memo(id=key, owner="ann", title="visible", body="")
     reread = Memo(id=key, owner="bob", title="visible", body="")
 
-    class Query:
+    class Query(Unlocked):
         def filter(self, **_conditions: Any) -> Query:
             return self
 
         async def aget(self) -> Memo:
             return visible
 
-    class Reloading:
+    class Reloading(Hookless):
         resource = Memos.resource
 
         async def call_hook(self, name: str, *_args: Any) -> Any:
@@ -482,7 +499,9 @@ async def test_a_reload_that_shows_a_changed_owner_is_refused() -> None:
         def check_written(self, item: Any) -> None:
             pass
 
-        async def reload_written(self, _key: Any, _principal: Any) -> Memo:
+        async def reload_written(
+            self, _key: Any, _principal: Any, **_options: Any
+        ) -> Memo:
             return reread
 
     stub = cast(CrudBase, Reloading())

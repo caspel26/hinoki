@@ -41,7 +41,7 @@ from hinoki.admin import (
 from hinoki.admin.csrf import CONFIRM_FIELD as CONFIRMED_FIELD
 from hinoki.admin.users import migrations_path
 from hinoki.auth import BaseAuth
-from hinoki.db import Database, DatabaseModule, UniqueViolation
+from hinoki.db import Database, DatabaseModule, Deadlock, UniqueViolation
 from hinoki.errors import NotFound, RegistrationError
 from hinoki.fields import Secret
 from hinoki.http.clients import HTTPClient
@@ -1750,3 +1750,21 @@ async def test_kiso_serves_nested_page_audited_action_and_download(
         assert await TeamMember.filter(team_id=t1.id, account_id=a1.id).acount() == 0
         assert await AdminAuditLog.filter(target_id=str(t1.id)).acount() == 1
     database.close()
+
+
+async def test_a_deadlock_in_an_action_is_not_shown_as_a_refusal(
+    world: tuple[ASGIClient, Database, Admin], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def lose(*_args: Any) -> Any:
+        raise Deadlock("deadlock")
+
+    client, _db, site = world
+    team = await Team.acreate(name="Locked")
+    headers = await login_with_grants(
+        client, site, "renamer", [("teams", "view"), ("teams", "change")]
+    )
+    monkeypatch.setattr("hinoki.admin.actions._run_action_once", lose)
+
+    reply = await rename(client, headers, team.id)
+
+    assert reply.status == 500, reply.status
