@@ -6,6 +6,9 @@ What each Hinoki release contains, newest first.
 
 ### ✨ New Features
 
+- **Encrypted model fields**: `field(encrypted=True)` seals a text column with the database's key ring (`database.encryption_keys`) and hands the model the plaintext.
+> `docs/encryption.md`
+
 - **Encrypt values, sign with HMAC and check TOTP codes**: `hinoki.crypto` exports `KeyRing` (AES-256-GCM with key rotation), `hmac_sign`, `hmac_verify`, `totp_secret`, `totp_code` and `totp_verify`.
 > `docs/encryption.md`
 

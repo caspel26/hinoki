@@ -65,6 +65,88 @@ if rotated.key_id_of(before) != rotated.active:
 assert rotated.key_id_of(before) == "k2"
 ```
 
+## Encrypt a model column
+
+`field(encrypted=True)` on a `str` or `str | None` column keeps the text in the
+model and the sealed value in the database. The key ring belongs to the database:
+set `database.encryption_keys` (one `Secret`, or a tuple with the sealing key
+first), or pass `keyring=` to `Database.connect` or `DatabaseModule`.
+
+```python
+import asyncio
+import secrets
+import tempfile
+
+from hinoki.crypto import KeyRing
+from hinoki.db import Database
+from hinoki.orm import Model, field, use_database
+from hinoki.settings import Secret
+
+
+class Patient(Model, table="patients"):
+    id: int = field(primary_key=True)
+    ssn: str = field(encrypted=True, max_length=16)
+
+
+async def main() -> None:
+    ring = KeyRing.parse(Secret("k1:" + secrets.token_urlsafe(32)))
+    with tempfile.TemporaryDirectory() as folder:
+        database = await Database.connect(f"sqlite://{folder}/db", keyring=ring)
+        try:
+            await database.aexecute(
+                "CREATE TABLE patients (id INTEGER PRIMARY KEY, ssn TEXT NOT NULL)"
+            )
+            with use_database(database):
+                await Patient.acreate(id=1, ssn="RSSMRA80A01H501U")
+                assert (await Patient.aget(id=1)).ssn == "RSSMRA80A01H501U"
+            (row,) = await database.afetch("SELECT ssn FROM patients")
+            assert row["ssn"].startswith("v1.k1.")
+        finally:
+            database.close()
+
+
+asyncio.run(main())
+```
+
+Every ORM write seals (`create`, `save`, bulk writes, `upsert`, queryset
+`update`, generated CRUD) and every row read as a model opens. `max_length` and
+your validators see the text; one value holds at most 65536 bytes. Migrations
+make the column an unbounded text type, because the sealed value is longer than
+the text.
+
+The database cannot compare sealed text, so these are refused:
+
+* a primary key, `unique`, `index`, `@db.unique`, `@db.indexed`, `@db.ordered_by`;
+* every filter except `__isnull`, ordering, grouping and aggregates, also through
+  a relation;
+* a `FilterSet`, a `RowScope`, `crud(owner=...)`, `own_rows(...)`, or an admin
+  `search`, `filters`, `ordering`, `sort_fields` or tab that names the column.
+
+Each value is sealed for `<table>.<column>`, so text copied into another column
+does not open. It is **not** bound to its row: someone who can write to the
+database can copy a value from one row to another in the same column. Renaming
+the table or the column makes old values unreadable unless you keep the old name
+with `field(encrypted=True, context="patients.ssn")`.
+
+What else to know:
+
+* Without a key ring, reading or writing the column raises `RuntimeError`; a
+  value that does not open raises `KeyRingError`.
+* Raw SQL (`afetch`, `aexecute`) sees and writes the stored text as it is.
+* Migrations do not record `encrypted`. Adding it to a column that already holds
+  plain text does not encrypt it: those rows fail to open until you rewrite them.
+  Removing it hands you the sealed text as the value, and a plan that then narrows
+  the column (a `max_length`) would cut it: decrypt the rows first.
+* Saving a row does not move unchanged values to a newer key. Keep old keys in
+  the ring while rows sealed with them remain.
+* Only the column is sealed. What your application copies elsewhere is stored as
+  it is: [idempotent](idempotency.md) responses, [cached values](cache.md),
+  [job](jobs.md) arguments and the development request journal.
+* `repr()` of a model leaves encrypted columns out.
+* The text is plaintext in your process: schemas, admin pages, logs you write and
+  [events](events.md) see it. List it in the admin's `masked` or leave it out of
+  public schemas as you would any sensitive value.
+
 ## Sign a message with HMAC
 
 `hmac_sign` returns the HMAC-SHA256 in hex; `hmac_verify` compares in constant

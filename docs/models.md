@@ -84,6 +84,8 @@ one makes every create pass the value. Opt in to
 `field()` takes `unique`, `index`, `max_length`, `primary_key`, `long_text`, `default`, `default_factory`,
 `constraints` and `validators`. The annotation gives the type and nullability.
 
+`field(encrypted=True)` keeps a text column sealed in the database; see [encrypted model columns](encryption.md#encrypt-a-model-column).
+
 * **One primary key.** `pk()` declares it; pass `default` or
   `default_factory` when the constructor may omit it. A nullable key
   (`int | None`) raises `RegistrationError` when the class is defined. Because
