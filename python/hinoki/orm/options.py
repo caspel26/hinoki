@@ -45,6 +45,11 @@ def known(model: type[Model], columns: tuple[str, ...], option: str) -> None:
             f"{model.__name__}: @{option}{columns} needs distinct columns of the "
             f"model (unknown: {unknown})"
         )
+    sealed = [c for c in columns if c in model.__encrypted_columns__]
+    if sealed:
+        raise RegistrationError(
+            f"{model.__name__}: @{option} cannot use the encrypted columns {sealed}"
+        )
 
 
 def unique[M: type[Model]](*columns: str, name: str | None = None) -> Callable[[M], M]:

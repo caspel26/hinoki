@@ -12,7 +12,7 @@ from hinoki.admin.forms import (
     label_of,
 )
 from hinoki.admin.listfilters import FilterError, apply_filters, filter_form
-from hinoki.admin.modeladmin import ModelAdmin, relation_column
+from hinoki.admin.modeladmin import ModelAdmin, is_encrypted_path, relation_column
 from hinoki.admin.relatedcolumns import load_related, related_keys
 from hinoki.admin.site import MAX_PAGE, ListState, Site  # noqa: F401
 from hinoki.admin.templates import Raw, escape
@@ -79,6 +79,8 @@ def sort_target(entry: ModelAdmin[Any], name: str) -> str:
     elif target in own:
         kind = column_kind(entry.model, target)
     else:
+        return ""
+    if is_encrypted_path(entry.model, target):
         return ""
     if kind == "jsonvalue" or (
         kind == "decimal" and current_database().dialect == "sqlite"

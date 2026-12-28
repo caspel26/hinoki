@@ -46,6 +46,7 @@ from hinoki.core import (
     UniqueViolation,
 )
 from hinoki.errors import APIError
+from hinoki.keyring import KeyRing
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.routing import NoTransaction
 from hinoki.runtime.endings import isolated_error
@@ -245,8 +246,15 @@ class Database(Resource):
     _hook_threads: HookThreads | None = None
     _framework_threads: HookThreads | None = None
 
-    def __init__(self, engine: core.Database, max_size: int = 10) -> None:
+    def __init__(
+        self,
+        engine: core.Database,
+        max_size: int = 10,
+        keyring: KeyRing | None = None,
+    ) -> None:
         self.engine = engine
+        # Seals and opens the ``field(encrypted=True)`` columns.
+        self.keyring = keyring
         self.max_size = max_size
 
     @property
@@ -270,12 +278,17 @@ class Database(Resource):
 
     @classmethod
     async def connect(
-        cls, url: str, *, max_size: int = 10, wait: float = 5.0
+        cls,
+        url: str,
+        *,
+        max_size: int = 10,
+        wait: float = 5.0,
+        keyring: KeyRing | None = None,
     ) -> Database:
         """Open the pool and check the server; PostgreSQL URLs may configure TLS."""
         warn_unverified_tls(url)
         engine = await core.Database.connect(url, max_size, int(wait * 1000))
-        return cls(engine, max_size)
+        return cls(engine, max_size, keyring)
 
     def active(self) -> ActiveTransaction | None:
         found = current.get()
@@ -832,7 +845,15 @@ class DatabaseModule(Module):
 
     name = "database"
 
-    def __init__(self, url: str, *, max_size: int = 10, wait: float = 5.0) -> None:
+    def __init__(
+        self,
+        url: str,
+        *,
+        max_size: int = 10,
+        wait: float = 5.0,
+        keyring: KeyRing | None = None,
+    ) -> None:
+        self.keyring = keyring
         self.url = url
         self.max_size = max_size
         self.wait = wait
@@ -847,12 +868,17 @@ class DatabaseModule(Module):
                 "DatabaseModule needs a `database: DatabaseSettings` field in the "
                 "application's settings"
             )
-        return cls(group.url.reveal(), max_size=group.max_size)
+        keys = group.encryption_keys
+        return cls(
+            group.url.reveal(),
+            max_size=group.max_size,
+            keyring=None if keys is None else KeyRing.parse(keys),
+        )
 
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         database = await Database.connect(
-            self.url, max_size=self.max_size, wait=self.wait
+            self.url, max_size=self.max_size, wait=self.wait, keyring=self.keyring
         )
         ctx.provide(Database, database)
         try:

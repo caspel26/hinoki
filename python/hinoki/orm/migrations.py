@@ -135,7 +135,8 @@ def column_state(model: type[Model], name: str, hint: Any, meta: FieldMeta) -> S
     max_length = meta.max_length or model.__field_types__[name].info.max_length
     if kind is str and max_length:
         sql = f"varchar({max_length})"
-    if meta.long_text:
+    # A sealed value is longer than its text, whatever max_length allows.
+    if meta.long_text or meta.encrypted:
         if kind is not str:
             raise MigrationError(f"{model.__name__}.{name}: long_text needs a str")
         sql = "longtext"

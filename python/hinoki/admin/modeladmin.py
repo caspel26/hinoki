@@ -16,6 +16,7 @@ from hinoki.admin.parts import Badge, Extra, Fieldset, Filter, Refusal, Stat, Ta
 from hinoki.auth import Caller
 from hinoki.errors import Forbidden, RegistrationError
 from hinoki.orm import Model, QuerySet
+from hinoki.orm.queryset import OPERATORS, SEPARATOR
 from hinoki.orm.relations import Relation
 from hinoki.resources import RowScope
 
@@ -420,7 +421,10 @@ class ModelAdmin[M: Model]:
         return tuple(
             name
             for name in self.shown_columns()
-            if name in kinds and kinds[name].kind == "str" and name not in self.masked
+            if name in kinds
+            and kinds[name].kind == "str"
+            and name not in self.masked
+            and name not in self.model.__encrypted_columns__
         )[:3]
 
     def skipped(self) -> frozenset[str]:
@@ -510,6 +514,7 @@ class ModelAdmin[M: Model]:
         self._validate_autocomplete_fields(slug)
         self._validate_sort_fields(slug)
         self._validate_masked(slug)
+        self._validate_encrypted(slug)
         self._validate_inlines(slug)
         self._validate_tab_filters()
         # listfilters imports this module
@@ -609,6 +614,32 @@ class ModelAdmin[M: Model]:
                     f"unknown column {target!r}"
                 )
 
+    def _tab_columns(self) -> list[str]:
+        """The columns the tab filters compare with a value."""
+        compared = []
+        for tab in self.tab_list:
+            for key in tab.filters:
+                name, _, op = key.rpartition(SEPARATOR)
+                if not name or op not in OPERATORS:
+                    name, op = key, "eq"
+                if op != "isnull":
+                    compared.append(name)
+        return compared
+
+    def _validate_encrypted(self, slug: str) -> None:
+        """An encrypted column has nothing the database can search or order by."""
+        for label, used in (
+            ("search", self.search),
+            ("ordering", [o.lstrip("-") for o in self.ordering]),
+            ("sort_fields", self.sort_fields.values()),
+            ("tabs", self._tab_columns()),
+        ):
+            sealed = sorted(n for n in used if is_encrypted_path(self.model, n))
+            if sealed:
+                raise RegistrationError(
+                    f"admin {slug!r}: {label} names encrypted columns {sealed}"
+                )
+
     def _validate_masked(self, slug: str) -> None:
         """A ``masked`` column must not be reachable by its real value."""
         unknown = sorted(set(self.masked) - set(self.model.__columns__))
@@ -671,6 +702,13 @@ def relation_column(model: type[Model], name: str) -> tuple[Relation, str] | Non
     if column not in relation.model.__columns__:
         return None
     return relation, column
+
+
+def is_encrypted_path(model: type[Model], name: str) -> bool:
+    """Whether ``column`` or ``relation__column`` is encrypted."""
+    found = relation_column(model, name)
+    model, column = (model, name) if found is None else (found[0].model, found[1])
+    return column in model.__encrypted_columns__
 
 
 def refuse_missing(model: type[Model], values: Mapping[str, Any]) -> None:

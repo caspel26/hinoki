@@ -36,6 +36,7 @@ from hinoki import core, jsontext
 from hinoki.context import request_id
 from hinoki.fields import Secret as Secret  # noqa: PLC0414 - re-exported
 from hinoki.fields import secret_keys
+from hinoki.keyring import KeyRing as DataKeyRing
 from hinoki.mfakeys import KeyRing
 from hinoki.renderers import JSONRenderer, is_default_json_renderer
 from hinoki.runtime.config import MAX_REQUEST_INPUT_BYTES, RuntimeConfig
@@ -1188,8 +1189,12 @@ class DatabaseSettings(Settings):
     port: int | None = None
     options: tuple[str, ...] = ()
     max_size: int = 10
+    # The key ring of ``field(encrypted=True)`` columns, the sealing key first.
+    encryption_keys: Secret | tuple[Secret, ...] | None = None
 
     def validate(self) -> None:
+        if self.encryption_keys is not None:
+            DataKeyRing.parse(self.encryption_keys)
         if self.max_size < 1:
             raise ValueError("max_size must be >= 1")
         fields = [name for name in DATABASE_FIELDS if self.field_is_set(name)]

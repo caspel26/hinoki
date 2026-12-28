@@ -60,6 +60,7 @@ from hinoki.jsonvalue import (
     DecodedText,
     json_value_column,
 )
+from hinoki.orm import encryption
 from hinoki.orm.columntypes import unstorable
 from hinoki.orm.context import current_database
 from hinoki.orm.expressions import Q, refuse_expressions
@@ -613,6 +614,29 @@ class FieldMeta:
     validators: tuple[Callable[..., None], ...] = ()
     index: bool = False
     long_text: bool = False
+    encrypted: bool = False
+    context: str = ""
+
+
+def check_encrypted(encrypted: bool, context: str | None, *, keyed: bool) -> None:
+    """The ``field`` options that do not go with ``encrypted``."""
+    if type(encrypted) is not bool:
+        raise RegistrationError("field(encrypted=...) must be True or False")
+    if context is not None and (not encrypted or not context):
+        raise RegistrationError("field(context=...) is a text for encrypted=True")
+    if encrypted and keyed:
+        raise RegistrationError(
+            "field(encrypted=True) cannot be a primary key, unique or indexed: "
+            "the database cannot compare sealed text"
+        )
+
+
+def check_long_text(long_text: bool, *, keyed: bool, declared: FieldInfo) -> None:
+    if long_text and (keyed or declared.max_length):
+        raise RegistrationError(
+            "field(long_text=True) cannot be a key, unique, indexed or have "
+            "a max_length"
+        )
 
 
 def field(  # noqa: PLR0913 - each keyword is an independent public field option
@@ -622,6 +646,8 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
     index: bool = False,
     max_length: int | None = None,
     long_text: bool = False,
+    encrypted: bool = False,
+    context: str | None = None,
     constraints: FieldInfo | None = None,
     validators: Sequence[Callable[..., None]] = (),
     default: Any = dataclasses.MISSING,
@@ -639,6 +665,11 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
     ``body: str = field(long_text=True)`` stores a ``str`` in a column that holds
     more than 64 KiB: ``LONGTEXT`` on MySQL and MariaDB, ``TEXT`` elsewhere. It
     cannot be a key, unique, indexed or have a ``max_length``.
+
+    ``ssn: str = field(encrypted=True)`` keeps the column sealed with the database's
+    key ring; the model holds the text. It cannot be a key, unique, indexed,
+    filtered (except ``__isnull``) or ordered by. ``context`` replaces
+    ``<table>.<column>`` as what each value is sealed for.
 
     Constraints run before ORM writes. Custom validators are synchronous and
     raise ``ValueError`` to refuse a value; they must not perform I/O.
@@ -661,11 +692,8 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
                 "field max_length conflicts with constraints.max_length"
             )
         declared = dataclasses.replace(declared, max_length=max_length)
-    if long_text and (primary_key or unique or index or declared.max_length):
-        raise RegistrationError(
-            "field(long_text=True) cannot be a key, unique, indexed or have "
-            "a max_length"
-        )
+    check_long_text(long_text, keyed=primary_key or unique or index, declared=declared)
+    check_encrypted(encrypted, context, keyed=primary_key or unique or index)
     meta = FieldMeta(
         primary_key,
         unique,
@@ -674,9 +702,14 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
         validators=tuple(validators),
         index=index,
         long_text=long_text,
+        encrypted=encrypted,
+        context=context or "",
     )
     return dataclasses.field(
-        default=default, default_factory=default_factory, metadata={MARK: meta}
+        default=default,
+        default_factory=default_factory,
+        repr=not encrypted,  # the text must not reach a log through repr()
+        metadata={MARK: meta},
     )
 
 
@@ -998,6 +1031,9 @@ class Model:
     __table_problem__: ClassVar[str] = ""
     __columns__: ClassVar[tuple[str, ...]] = ()
     __json_columns__: ClassVar[tuple[str, ...]] = ()
+    # The ``field(encrypted=True)`` columns and the context each one names, or
+    # ``""`` for ``<table>.<column>``.
+    __encrypted_columns__: ClassVar[dict[str, str]] = {}
     # The ``str`` columns, which an adopted table may declare as JSON.
     __text_columns__: ClassVar[tuple[str, ...]] = ()
     __timestamp_columns__: ClassVar[tuple[str, ...]] = ()
@@ -1099,6 +1135,7 @@ class Model:
             for name, field_type in cls.__field_types__.items()
             if (reader := column_reader(field_type)) is not None
         }
+        cls.read_encrypted_columns(fields)
         # A column with a reader (a ``StrEnum``) builds its own value.
         cls.__text_columns__ = tuple(
             name
@@ -1231,14 +1268,22 @@ class Model:
                 return value
         if isinstance(value, str):
             value = normalize_text(value, field_type.info)
-        _validate_field_value(
-            name,
-            value,
-            field_type,
-            cls.__field_annotations__[name],
-            cls.__field_validators__[name],
-            problems,
+        reason = (
+            encryption.plaintext_problem(value)
+            if name in cls.__encrypted_columns__
+            else None
         )
+        if reason:
+            problems.append(ErrorDetail(name, "type", reason))
+        else:
+            _validate_field_value(
+                name,
+                value,
+                field_type,
+                cls.__field_annotations__[name],
+                cls.__field_validators__[name],
+                problems,
+            )
         return value
 
     @classmethod
@@ -1321,7 +1366,25 @@ class Model:
         if unique:
             cls.__unique__ = cls.check_unique(unique)
             inherited["unique"] = False
+        cls.refuse_encrypted_options()
         cls.__inherited_options__ = frozenset(k for k, v in inherited.items() if v)
+
+    @classmethod
+    def refuse_encrypted_options(cls) -> None:
+        """Keys, indexes and orders, declared in the class header or inherited,
+        cannot use sealed text."""
+        named = {
+            "unique": [c for group in cls.__unique__ for c in group],
+            "indexed": [c for group in cls.__indexes__ for c in group],
+            "ordered_by": [name.removeprefix("-") for name in cls.__ordering__],
+        }
+        for option, columns in named.items():
+            sealed = sorted(set(columns) & set(cls.__encrypted_columns__))
+            if sealed:
+                raise RegistrationError(
+                    f"{cls.__name__}: {option} cannot use the encrypted columns "
+                    f"{sealed}"
+                )
 
     @classmethod
     def check_cascade_bound(cls) -> None:
@@ -1433,6 +1496,24 @@ class Model:
                 )
             checked.append(columns)
         return tuple(checked)
+
+    @classmethod
+    def read_encrypted_columns(cls, fields: Sequence[dataclasses.Field[Any]]) -> None:
+        """Set ``__encrypted_columns__`` and the readers that open them."""
+        cls.__encrypted_columns__ = {}
+        for item in fields:
+            meta = item.metadata.get(MARK, FieldMeta())
+            if not meta.encrypted:
+                continue
+            column = f"{cls.__name__}.{item.name}"
+            found = cls.__field_types__[item.name]
+            if found.kind != "str" or found.enum_class is not None:
+                raise RegistrationError(
+                    f"{column}: only a str or str | None column can be encrypted"
+                )
+            cls.__encrypted_columns__[item.name] = meta.context
+            opener = encryption.reader(cls, item.name)
+            cls.__column_readers__[item.name] = ("encrypted value", opener)
 
     @classmethod
     def check_names(cls, columns: tuple[str, ...]) -> None:
@@ -2662,6 +2743,7 @@ def _upsert_targets(
         raise FieldError(f"{model.__name__}: conflict_target must not be empty")
     for col in targets:
         model.check_field(col)
+        encryption.refuse_encrypted(model, col, "a conflict target")
     return targets
 
 
@@ -2693,6 +2775,8 @@ def _upsert_row_values(
     refuse_expressions(values.values())
     validated = model.validate_values(values)
     assignments = list(validated.items())
+    if model.__encrypted_columns__:
+        assignments = encryption.seal_assignments(model, assignments)
     if model.__json_columns__:
         assignments = json_assignments(model, assignments)
     return [c for c, _ in assignments], [v for _, v in assignments]

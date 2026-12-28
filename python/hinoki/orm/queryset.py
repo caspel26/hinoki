@@ -34,6 +34,7 @@ from hinoki.db import (
     stored_rows,
 )
 from hinoki.errors import FieldError, ModelError, MultipleObjectsReturned
+from hinoki.orm import encryption
 from hinoki.orm.context import current_database
 from hinoki.orm.expressions import (
     Aggregate,
@@ -1894,7 +1895,12 @@ def refuse_unsupported_columns(
     dialect: str,
 ) -> None:
     """Refuse a comparison or ordering the column and database cannot answer."""
+    filters = list(filters)
+    for column, op, _ in leaf_conditions(filters):
+        if op not in ("isnull", "notnull"):
+            encryption.refuse_encrypted(model, column, "compared with a value")
     for column, _ in order:
+        encryption.refuse_encrypted(model, column, "ordered by")
         if column_kind(model, column) == "jsonvalue":
             raise FieldError(f"{column} is a JsonValue column: it cannot be ordered by")
     if dialect == "sqlite":
@@ -2033,6 +2039,7 @@ def _group_key(model: type[Model], key: str | TruncDay | TruncHour) -> _GroupKey
             raise FieldError(f"cannot group across the reverse relation {head!r}")
         target, column, relation_name = relation.model, rest, head
     target.check_field(column)
+    encryption.refuse_encrypted(target, column, "grouped by")
     if trunc is not None and target.__field_types__[column].kind != "datetime":
         raise FieldError(f"{label}({name!r}) requires a datetime column")
     alias = f"{name}{SEPARATOR}{trunc}" if trunc is not None else name
@@ -2067,6 +2074,7 @@ def _validate_one_aggregate(model: type[Model], spec: Aggregate, dialect: str) -
             raise FieldError(f"{spec.func} requires a column name")
         return
     model.check_field(spec.column)
+    encryption.refuse_encrypted(model, spec.column, "aggregated")
     ft = model.__field_types__[spec.column]
     if spec.distinct and dialect == "sqlite" and ft.kind == "decimal":
         raise FieldError(
@@ -2113,6 +2121,7 @@ def _validate_aggregate_specs(
     for name, _ in order:
         if name not in allowed_order:
             model.check_field(name)
+            encryption.refuse_encrypted(model, name, "ordered by")
 
 
 def _coerce_column_value(model: type[Model], column: str, value: Any) -> Any:
@@ -2292,6 +2301,7 @@ def condition(model: type[Model], key: str, value: Any) -> tuple[str, str, list[
     model.check_field(name)
     if suffix == "isnull":
         return name, "isnull" if value else "notnull", []
+    encryption.refuse_encrypted(model, name, "compared with a value")
     if model.__field_types__[name].kind == "jsonvalue":
         return json_condition(model, key, name, suffix, value)
     if value is None:
@@ -2384,6 +2394,8 @@ def write_statement(  # noqa: PLR0913 - one keyword per write compilation slot
             if written and track.changed_at not in assigned:
                 assigned[track.changed_at] = _read_utc(track.clock or model.__clock__)
         assignments = list(assigned.items())
+    if model.__encrypted_columns__:
+        assignments = encryption.seal_assignments(model, assignments)
     if model.__json_columns__:
         assignments = json_assignments(model, assignments)
     refuse_unsupported_columns(model, filters, (), dialect)

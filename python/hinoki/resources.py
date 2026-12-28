@@ -452,6 +452,11 @@ class RowScope[M: Model, U]:
                 f"RowScope({self.model.__name__}, {self.column!r}) requires a "
                 f"text, integer, uuid, or boolean column, got {field_type.kind}"
             )
+        if target_column in target_model.__encrypted_columns__:
+            raise RegistrationError(
+                f"RowScope({self.model.__name__}, {self.column!r}) names an "
+                "encrypted column, which cannot be compared with a caller"
+            )
         if self._source == "caller" and field_type.kind != "str":
             raise RegistrationError(
                 f"RowScope.by_caller({self.model.__name__}, {self.column!r}) "
@@ -1283,6 +1288,11 @@ class _CrudConfig:
         for column in self.assigned():
             if column not in columns:
                 raise RegistrationError(f"{name} has no column {column!r} to assign")
+        if self.owner in self.model.__encrypted_columns__:
+            raise RegistrationError(
+                f"{name}: owner= column {self.owner!r} is encrypted and cannot be "
+                "compared with a caller"
+            )
         self.check_row_scope(columns)
         self.check_schemas(
             columns, custom_output=custom_output, custom_fields=custom_fields
@@ -1391,6 +1401,10 @@ class _CrudConfig:
     def _check_owned_link_scope(self, side: LinkEnd, scope: OwnedRows[Any]) -> None:
         name = self.model.__name__
         kind = side.target.__field_types__.get(scope.column)
+        if scope.column in side.target.__encrypted_columns__:
+            raise RegistrationError(
+                f"crud({name}): own_rows names the encrypted column {scope.column!r}"
+            )
         if scope.model is not side.target or kind is None or kind.kind != "str":
             raise RegistrationError(
                 f"crud({name}): own_rows({scope.model.__name__}, {scope.column!r}) "

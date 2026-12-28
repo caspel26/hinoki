@@ -968,7 +968,7 @@ def token_bytes(factory: object) -> int | None:
 
 
 def plain_model_methods(model: type[Model], hooked: bool) -> bool:
-    if type(model) is not type or model.__json_columns__:
+    if type(model) is not type or model.__json_columns__ or model.__encrypted_columns__:
         return False
     return (
         is_plain_model(model)

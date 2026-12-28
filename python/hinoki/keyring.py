@@ -27,8 +27,9 @@ KEY_BYTES = 32
 KEY_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 VERSION = "v1"
 _PARTS = 3
-# Base64 characters of the longest sealed value: 65536 bytes, nonce and tag.
-_MAX_BODY = (65536 + 28) * 4 // 3 + 1
+MAX_PLAINTEXT = 65536  # bytes one value may hold; the core refuses more
+# Base64 characters of the longest sealed value: plaintext, nonce and tag.
+_MAX_BODY = (MAX_PLAINTEXT + 28) * 4 // 3 + 1
 _MAX_TIME = 1e12  # far past any clock; a step still fits the core's integer
 
 TOTP_STEP_SECONDS = 30
