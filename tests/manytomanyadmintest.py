@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from hinoki import Access, Caller, Hinoki
-from hinoki.admin import THEMES, Admin, ModelAdmin
+from hinoki.admin import THEMES, Admin, ModelAdmin, linkfields
 from hinoki.db import Database, DatabaseModule
 from hinoki.errors import ModelValidationError
 from hinoki.orm import (
@@ -173,6 +173,14 @@ async def test_create_and_edit_replace_the_links_inside_the_scope_only(
     assert {t.id for t in await post.tags.alist()} == {red.id, secret.id}
     await send(client, f"/admin/posts/{post.id}", [("title", "new")])
     assert {t.id for t in await post.tags.alist()} == {secret.id}
+
+
+@pytest.mark.usefixtures("database")
+async def test_linked_keys_are_read_in_bounded_statements(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(linkfields, "KEYS_PER_QUERY", 1)
+    await test_create_and_edit_replace_the_links_inside_the_scope_only(client)
 
 
 @pytest.mark.usefixtures("database")

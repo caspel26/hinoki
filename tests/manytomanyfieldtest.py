@@ -191,7 +191,7 @@ def declare(**options: Any) -> type[Model]:
     [
         ({"on_delete": OnDelete.SET_NULL}, "CASCADE"),
         ({"max_items": 0}, "max_items"),
-        ({"max_items": 10_001}, "max_items"),
+        ({"max_items": 1_000_001}, "max_items"),
         ({"bridge": "B", "table": "t"}, "bridge="),
         ({"related_name": "label"}, "already has"),
         ({"table": "t" * 64}, "shorter"),
