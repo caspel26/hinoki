@@ -27,6 +27,7 @@ PACKAGES = (
     "hinoki.mail",
     "hinoki.cache",
     "hinoki.crypto",
+    "hinoki.qr",
     "hinoki.idempotency",
     "hinoki.jobs",
     "hinoki.sessions",
