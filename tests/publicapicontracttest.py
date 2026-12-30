@@ -29,6 +29,7 @@ PACKAGES = (
     "hinoki.crypto",
     "hinoki.qr",
     "hinoki.images",
+    "hinoki.phone",
     "hinoki.idempotency",
     "hinoki.jobs",
     "hinoki.sessions",
