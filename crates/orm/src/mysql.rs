@@ -572,7 +572,8 @@ fn error(error: &mysql_async::Error, fallback: ErrorKind) -> DbError {
             1062 => (ErrorKind::Unique, "unique constraint violated"),
             1451 | 1452 => (ErrorKind::ForeignKey, "foreign key constraint violated"),
             1048 => (ErrorKind::NotNull, "not-null constraint violated"),
-            3819 => (ErrorKind::Check, "check constraint violated"),
+            // MySQL answers 3819, MariaDB 4025.
+            3819 | 4025 => (ErrorKind::Check, "check constraint violated"),
             // NOWAIT, and a lock wait that ran past the server's timeout
             3572 | 1205 => (ErrorKind::LockNotAvailable, "row lock not available"),
             1213 => (
