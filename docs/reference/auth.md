@@ -44,6 +44,10 @@
 
 ::: hinoki.crypto.KeyRingError
 
+::: hinoki.qr.encode
+
+::: hinoki.qr.QrCode
+
 ::: hinoki.crypto.aead_encrypt
 
 ::: hinoki.crypto.aead_decrypt

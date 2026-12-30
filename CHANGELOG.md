@@ -24,6 +24,9 @@ What each Hinoki release contains, newest first.
 - **Check constraints**: `@db.check("low", "<=", "high", name=...)` declares a comparison of two columns that the database enforces on every write, on PostgreSQL, SQLite, MySQL and MariaDB.
 > `docs/model-options.md`
 
+- **QR codes**: `hinoki.qr.encode` turns text or bytes into a module matrix and a plain SVG.
+> `docs/qr-codes.md`
+
 - **Encrypt for another reader**: `hinoki.crypto.aead_encrypt` and `aead_decrypt` use AES-GCM with 16, 24 or 32 byte keys and the bare `nonce || ciphertext || tag` layout.
 > `docs/encryption.md`
 
