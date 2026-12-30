@@ -705,6 +705,7 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
     validators: Sequence[Callable[..., None]] = (),
     default: Any = dataclasses.MISSING,
     default_factory: Callable[[], Any] | Any = dataclasses.MISSING,
+    repr: bool = True,
 ) -> Any:
     """Declare a column and, optionally, write-time constraints and validators.
 
@@ -727,6 +728,9 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
     ``ssn_hash: str | None = field(hash_of="ssn", index=True)`` follows the
     encrypted column ``ssn`` with a keyed hash, under the database's hash keys:
     ``filter(ssn_hash__in=Model.hashes("ssn_hash", value))`` finds an exact value.
+
+    ``password_hash: str = field(repr=False)`` keeps a value out of ``repr()``;
+    encrypted columns are always left out.
 
     Constraints run before ORM writes. Custom validators are synchronous and
     raise ``ValueError`` to refuse a value; they must not perform I/O.
@@ -761,7 +765,8 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
     return dataclasses.field(
         default=default,
         default_factory=default_factory,
-        repr=not encrypted,  # the text must not reach a log through repr()
+        # A sealed column's text must never reach a log through repr().
+        repr=repr and not encrypted,
         metadata={MARK: meta},
     )
 
