@@ -24,6 +24,9 @@ What each Hinoki release contains, newest first.
 - **Check constraints**: `@db.check("low", "<=", "high", name=...)` declares a comparison of two columns that the database enforces on every write, on PostgreSQL, SQLite, MySQL and MariaDB.
 > `docs/model-options.md`
 
+- **Phone numbers**: `hinoki.phone.parse` and `is_valid` read and validate phone numbers with libphonenumber's rules.
+> `docs/phone-numbers.md`
+
 - **Images**: `hinoki.images.ImageProcessor` checks PNG, JPEG, GIF, WEBP and BMP uploads and writes them back as resized or squared PNG, off the event loop and with bounded memory.
 > `docs/images.md`
 

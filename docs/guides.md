@@ -69,6 +69,7 @@ One page per task. Start with data and endpoints, then add access, rules and run
 - [Encrypt values, sign messages and check one-time codes](encryption.md): `KeyRing`, `aead_encrypt`/`aead_decrypt`, `hmac_sign`/`hmac_verify` and TOTP.
 - [QR codes](qr-codes.md): the module matrix and a plain SVG.
 - [Images](images.md): check an upload and write it back as PNG.
+- [Phone numbers](phone-numbers.md): parse and validate them.
 - [Load your application's user](user-resolution.md): `Access(user=...)` and `lookup_user(...)` turn a verified `Caller` into your own user object once per request.
 - [Application sessions](sessions.md): server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.
 - [Cookies, redirects and HTML pages](cookies.md): set and delete cookies on a `Response`, read `request.cookies`, `Redirect` with open-redirect checks and `HTML`.

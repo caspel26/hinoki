@@ -48,6 +48,12 @@
 
 ::: hinoki.images.ImageInfo
 
+::: hinoki.phone.parse
+
+::: hinoki.phone.is_valid
+
+::: hinoki.phone.PhoneNumber
+
 ::: hinoki.qr.encode
 
 ::: hinoki.qr.QrCode
