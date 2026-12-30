@@ -45,6 +45,7 @@ mod pagetemplate;
 mod pem;
 mod policy;
 mod pytypes;
+mod qr;
 mod query;
 mod ratelimit;
 mod recent;
@@ -290,6 +291,8 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mfa::aead_open, m)?)?;
     m.add_function(wrap_pyfunction!(aead::gcm_encrypt, m)?)?;
     m.add_function(wrap_pyfunction!(aead::gcm_decrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(qr::qr_text, m)?)?;
+    m.add_function(wrap_pyfunction!(qr::qr_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(web::encode_header, m)?)?;
     m.add_function(wrap_pyfunction!(web::checked_headers, m)?)?;
     m.add_function(wrap_pyfunction!(web::set_cookie_header, m)?)?;
