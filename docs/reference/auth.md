@@ -44,6 +44,10 @@
 
 ::: hinoki.crypto.KeyRingError
 
+::: hinoki.images.ImageProcessor
+
+::: hinoki.images.ImageInfo
+
 ::: hinoki.qr.encode
 
 ::: hinoki.qr.QrCode
