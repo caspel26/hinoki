@@ -238,8 +238,10 @@ lists two sets in its manifest instead,
 
 The model rules match the model's *module* (`blog.*`) and report unverifiable
 when no model matches, even with `*`. In a project with `hinoki.toml`,
-`hinoki check` first imports the models of every `[[apps]]` entry, so they are
-found without importing them from the application module. `require_access` and
+`hinoki check` and the application's start-up first import the models of every
+`[[apps]]` entry (a module that cannot be imported stops the start, or is only
+logged with `enforce_rules=False`), so they are found without importing them from the application
+module. `require_access` and
 `require_atomic`
 report unverifiable when a pattern other than `*` matches no action. Neither
 passes silently.
