@@ -253,6 +253,20 @@ class ProjectManifest:
                     f"cannot import the components of app {name!r} ({module}): {error}"
                 ) from None
 
+    def import_models(self) -> None:
+        """Import every app's models, so that the model rules see the same
+        classes at start-up as in ``hinoki check``. An app without models is
+        skipped. Importing the modules is the only effect."""
+        add_project_root(self)
+        for app in self.persistent_apps():
+            try:
+                importlib.import_module(app.models)
+            except Exception as error:  # any failure of the module's own code
+                raise ProjectError(
+                    f"cannot import models for app {app.name!r} ({app.models}): "
+                    f"{type(error).__name__}: {error}"
+                ) from error
+
     def middleware_list(self) -> list[Middleware]:
         """The project's ``middleware`` targets in listed order, flattened: the
         first listed runs outermost. A target is one Middleware or a list or

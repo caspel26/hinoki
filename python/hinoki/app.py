@@ -1203,6 +1203,18 @@ class Hinoki:
         except (ProjectError, TemplateError) as exc:
             raise RegistrationError(str(exc)) from exc
 
+    def _import_project_models(self) -> None:
+        """Import the models of the project that declares this application: a
+        model no route uses yet is still a model the rules must see."""
+        try:
+            manifest = manifest_declaring(*self._origin)
+            if manifest is not None:
+                manifest.import_models()
+        except ProjectError as exc:
+            if self.enforce_rules:
+                raise RegistrationError(str(exc)) from exc
+            log.warning("%s", exc)
+
     def enforce(self) -> None:
         """Fail with every startup-rule violation when rules are enforced. With
         ``enforce_rules=False`` the diagnostics are only logged. The owner's
@@ -1214,6 +1226,7 @@ class Hinoki:
             waivers = read_waivers(self.waiver_file)
         except WaiverError as exc:
             raise RegistrationError(f"invalid waivers: {exc}") from exc
+        self._import_project_models()
         diagnostics = apply_waivers(
             self.rules.run(Project(self), Phase.STARTUP), waivers, utc_today()
         )
