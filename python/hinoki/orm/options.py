@@ -36,6 +36,7 @@ from hinoki.utils import Clock, utc_now
 MIN_UNIQUE = 2
 MAX_CONSTRAINT_NAME = 63  # PostgreSQL truncates longer identifiers
 CONSTRAINT_NAME = re.compile(rf"[A-Za-z_][A-Za-z0-9_]{{0,{MAX_CONSTRAINT_NAME - 1}}}")
+CHECK_OPERATORS = ("<", "<=", ">", ">=", "=", "!=")
 
 
 def known(model: type[Model], columns: tuple[str, ...], option: str) -> None:
@@ -79,6 +80,40 @@ def unique[M: type[Model]](*columns: str, name: str | None = None) -> Callable[[
             names[columns] = checked_name(model, names, name)
         model.__unique__ = (columns, *current)  # top-to-bottom order
         model.__unique_names__ = names
+        return model
+
+    return apply
+
+
+def check[M: type[Model]](
+    left: str, operator: str, right: str, *, name: str
+) -> Callable[[M], M]:
+    """A ``CHECK`` constraint comparing two columns, enforced by the database on
+    every write, queryset updates included: ``@db.check("low", "<=", "high",
+    name="ck_limits")``. A row with NULL in either column passes, as in SQL."""
+
+    if operator not in CHECK_OPERATORS:
+        raise RegistrationError(
+            f"@check: {operator!r} is not one of {', '.join(CHECK_OPERATORS)}"
+        )
+    if not is_constraint_name(name):
+        raise RegistrationError(
+            f"@check: constraint name {name!r} must be an identifier of at most "
+            f"{MAX_CONSTRAINT_NAME} letters, digits or underscores"
+        )
+
+    def apply(model: M) -> M:
+        if model.__abstract__:
+            raise RegistrationError(
+                f"{model.__name__}: an abstract model cannot declare @check "
+                f"({name!r}); declare it on each table model"
+            )
+        known(model, (left, right), "check")
+        taken = [*model.__unique_names__.values(), *(c[0] for c in model.__checks__)]
+        if name.casefold() in {other.casefold() for other in taken}:
+            raise RegistrationError(f"{model.__name__}: constraint name {name!r} twice")
+        # Decorators apply bottom-up; keep the declaration order.
+        model.__checks__ = ((name, left, operator, right), *model.__checks__)
         return model
 
     return apply

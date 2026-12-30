@@ -24,6 +24,7 @@ from hinoki.cli.migrations import (
     plan_project,
 )
 from hinoki.errors import MigrationError
+from hinoki.orm import Model
 from hinoki.orm.drift import ADOPT_REMEDY, differences, unusable_columns, unused_columns
 from hinoki.project import ProjectError, ProjectManifest
 from hinoki.rules import Diagnostic, MatchLiveSchema, Status, where
@@ -114,11 +115,19 @@ def run_adopt(args: argparse.Namespace) -> int:
     report(args, manifest, sorted(result.state["tables"]), result.path)
     for finding in waived:
         print(f"waived: {finding.message}: {finding.waiver}", file=sys.stderr)
+    for name in unchecked_constraints(models):
+        print(f"note: check constraint {name} is not compared", file=sys.stderr)
     for extra in unused_columns(models, live):
         print(f"note: live column {extra} is not used by the models", file=sys.stderr)
     for extra in unusable_columns(models, live):
         print(f"note: live column {extra}; it is left to the database", file=sys.stderr)
     return 0
+
+
+def unchecked_constraints(models: list[type[Model]]) -> list[str]:
+    """``table.name`` of every ``@db.check``: the live schema read holds no
+    check constraints, so the baseline records them unverified."""
+    return [f"{m.__table__}.{rule[0]}" for m in models for rule in m.__checks__]
 
 
 def report(

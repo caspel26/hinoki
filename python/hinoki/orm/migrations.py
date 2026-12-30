@@ -179,6 +179,8 @@ def table_state(model: type[Model], dialect: str = "postgres") -> State:  # noqa
         state["unique_names"] = {
             name: list(group) for group, name in model.__unique_names__.items()
         }
+    if model.__checks__:
+        state["checks"] = {name: list(rule) for name, *rule in model.__checks__}
     return state
 
 

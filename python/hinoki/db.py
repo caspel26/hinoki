@@ -13,7 +13,8 @@ or ``use_database`` made active): ``async with db.atomic():`` for a block, or
 The namespace also carries the model declaration decorators, so a models
 module reads ``from hinoki import db`` and then ``@db.table("posts")``,
 ``@db.unique("author_id", "slug")``, ``@db.indexed("created_at")``,
-``@db.ordered_by("-created_at")`` and ``@db.timestamps()``. They are the
+``@db.ordered_by("-created_at")``, ``@db.check("low", "<=", "high",
+name="ck_range")`` and ``@db.timestamps()``. They are the
 decorators of ``hinoki.orm.options`` (the same objects), loaded on first
 access.
 """
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
         _RowPlan,
     )
     from hinoki.orm.options import (
+        check,
         indexed,
         ordered_by,
         soft_delete,
@@ -85,6 +87,7 @@ __all__ = [
     "NotNullViolation",
     "UniqueViolation",
     "atomic",
+    "check",
     "indexed",
     "ordered_by",
     "soft_delete",
@@ -102,6 +105,7 @@ log = logging.getLogger("hinoki.db")
 # here would be circular, and importing hinoki.db should not load the ORM.
 MODEL_DECORATORS = frozenset(
     {
+        "check",
         "indexed",
         "ordered_by",
         "soft_delete",
