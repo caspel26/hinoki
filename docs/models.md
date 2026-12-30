@@ -82,7 +82,13 @@ one makes every create pass the value. Opt in to
 --live` list these columns.
 
 `field()` takes `unique`, `index`, `max_length`, `primary_key`, `long_text`, `default`, `default_factory`,
-`constraints` and `validators`. The annotation gives the type and nullability.
+`constraints` and `validators`, plus `repr`. The annotation gives the type and nullability.
+
+`field(repr=False)` leaves a column out of `repr(model)`, so a value that is
+not encrypted, such as a password hash or a token, does not reach a log through
+`%r`: `password_hash: str = field(max_length=255, repr=False)`. Encrypted
+columns are always left out. It changes nothing else: queries, `Schema`
+responses and the admin still read the column.
 
 `field(encrypted=True)` keeps a text column sealed in the database; see [encrypted model columns](encryption.md#encrypt-a-model-column).
 `field(hash_of="email")` adds a [keyed-hash lookup column](encryption.md#look-up-an-exact-value) beside one.
