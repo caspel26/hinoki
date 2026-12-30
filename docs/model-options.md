@@ -87,6 +87,42 @@ class Quote(Model):
   rebuilds the table; a rename alone is not destructive, while changed columns
   are reported as destructive because existing rows may violate them.
 
+## Check constraints
+
+`@db.check(left, operator, right, name=...)` compares two columns of the table in
+the database, so it holds for every write, queryset updates included (which run
+no [model hook](model-hooks.md#limits)). The operator is one of `<`, `<=`, `>`,
+`>=`, `=` and `!=`.
+
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
+```python
+@db.check("starts_on", "<=", "ends_on", name="ck_bookings_dates")
+class Booking(Model):
+    id: UUID = pk(default_factory=uuid4)
+    starts_on: date
+    ends_on: date | None = None
+```
+
+* A row with `NULL` in either column passes, as in SQL.
+* A refused write raises `hinoki.db.CheckViolation`. It is not translated to
+  `409` by default; validate in the request `Schema` or a hook for a message,
+  and keep the constraint as the guarantee.
+* `name=` is required and unique among the constraint names. Abstract models
+  cannot declare one, and checks are not inherited. Encrypted columns are
+  refused.
+* Both columns have the same stored type (text columns of any length count as
+  one). Planning refuses JSON columns, `Decimal` columns on SQLite (stored as
+  text) and, on MySQL and MariaDB, a foreign key with `OnDelete.SET_NULL`.
+* A new table renders `CONSTRAINT ... CHECK (...)`, and SQLite table rebuilds
+  keep it. Adding, changing or removing a check of an existing table is not
+  planned on PostgreSQL, MySQL or MariaDB: write that migration by hand. SQLite
+  plans it as a destructive rebuild.
+* `hinoki check --live` and `hinoki migrations adopt` do not compare check
+  constraints: `adopt` names them in a note, and you make sure the database has
+  them.
+* Conditions other than a comparison of two columns are written by hand in a
+  migration.
+
 ## Indexes
 
 Use `field(index=True)` for one ordinary column and `@db.indexed(...)` for a
