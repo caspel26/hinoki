@@ -1246,8 +1246,12 @@ fn coerce_one(kind: &hinoki_orm::links::KeyKind, key: &Bound<'_, PyAny>) -> PyRe
 
 /// Keys already coerced by `coerce_link_keys`, checked again against `kind`.
 fn coerce_all(kind: &hinoki_orm::links::KeyKind, keys: &Bound<'_, PyList>) -> PyResult<Vec<Canon>> {
-    hinoki_orm::links::coerce_keys(*kind, &raw_keys(keys)?, hinoki_orm::links::MAX_LINK_ITEMS)
-        .map_err(|_| PyValueError::new_err("invalid link keys"))
+    hinoki_orm::links::coerce_keys(
+        *kind,
+        &raw_keys(keys)?,
+        hinoki_orm::links::MAX_DECLARED_ITEMS,
+    )
+    .map_err(|_| PyValueError::new_err("invalid link keys"))
 }
 
 /// A transaction owning one connection. One statement at a time: concurrent

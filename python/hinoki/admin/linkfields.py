@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterable, Mapping, Sequence
+from itertools import batched
 from typing import Any, cast
 
 from hinoki import core
@@ -24,6 +25,7 @@ from hinoki.orm.links import LinkSide
 SEARCH_PARAM = "link_q_"
 SEARCH_LENGTH = 100
 KEY_DIGITS = 19  # of the longest signed 64-bit integer
+KEYS_PER_QUERY = 10_000  # below every driver's parameter limit
 
 
 def side_of(entry: ModelAdmin[Any], name: str) -> LinkSide:
@@ -168,6 +170,22 @@ def narrow_note(param: str, more: bool) -> str:
     )
 
 
+async def viewable_keys(
+    site: Site,
+    related: ModelAdmin[Any],
+    scope: Any,
+    name: str,
+    keys: Sequence[Any],
+) -> list[Any]:
+    """The rows of ``keys`` the caller may view, asked in bounded statements: a
+    large relation holds more keys than a driver takes parameters."""
+    rows: list[Any] = []
+    for part in batched(keys, KEYS_PER_QUERY):
+        query = scope.filter(**{f"{name}__in": list(part)})
+        rows += await viewable(site, related, query, len(part))
+    return rows
+
+
 async def bounded_choices(
     site: Site,
     related: ModelAdmin[Any],
@@ -182,18 +200,13 @@ async def bounded_choices(
     ``search`` when given); the flag says there were more."""
     scope = related.queryset(site.principal)
     key = target.__primary_key__
-    if chosen_keys:
-        chosen_query = scope.filter(**{f"{key}__in": chosen_keys})
-        rows = await viewable(
-            site, related, chosen_query, max_chosen or len(chosen_keys)
-        )
-    else:
-        rows = []
+    rows = await viewable_keys(site, related, scope, key, chosen_keys)
+    rows = rows[: max_chosen or len(rows)]
     query = scope
     if search and related.search:
         query = await find(related, scope, search, site.principal)
     elif search:
-        query = scope.filter(**{f"{key}__in": fallback_keys})
+        query = scope.filter(**{f"{key}__in": fallback_keys[:KEYS_PER_QUERY]})
     ordered = query.order_by(*(related.ordering or (key,)))
     more = await viewable(site, related, ordered, OPTION_LIMIT + 1)
     shown = {getattr(item, key): item for item in [*rows, *more[:OPTION_LIMIT]]}
@@ -280,9 +293,7 @@ async def link_keys(
         return sorted(keys)
     name = side.target.__primary_key__
     scope = related.queryset(site.principal)
-    chosen = await viewable(
-        site, related, scope.filter(**{f"{name}__in": keys}), len(keys)
-    )
+    chosen = await viewable_keys(site, related, scope, name, list(keys))
     if len(chosen) != len(keys):
         raise Refusal(LINK_REFUSAL)
     linked = await getattr(row, side.declared).query(within=scope).limit(side.max_items)

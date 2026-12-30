@@ -14,8 +14,11 @@ use crate::query::{
 };
 use crate::{Row, Transaction, Value};
 
-/// Most keys one call may name, and most links one owner may hold.
+/// Most links of a reverse relation, and keys one reverse write may name.
 pub const MAX_LINK_ITEMS: usize = 10_000;
+
+/// The largest `max_items` a relation may declare.
+pub const MAX_DECLARED_ITEMS: usize = 1_000_000;
 
 /// Keys per `IN` list or multi-row `INSERT`.
 const CHUNK: usize = 1000;
@@ -157,7 +160,7 @@ impl LinkTable {
         for name in names.into_iter().chain(live) {
             quote_with(name, Dialect::Postgres)?;
         }
-        if self.max_items == 0 || self.max_items > MAX_LINK_ITEMS {
+        if self.max_items == 0 || self.max_items > MAX_DECLARED_ITEMS {
             return Err(QueryError::BadFilter("max_items out of range".into()));
         }
         Ok(())
