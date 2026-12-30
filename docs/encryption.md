@@ -240,6 +240,36 @@ and with `ModelError` at a row whose value another row already holds in a `uniqu
 hash column (written while two hash keys were in use, or found while filling
 hashes): change or delete one of the two and run it again.
 
+## Encrypt for another reader
+
+`KeyRing` writes Hinoki's own text format. When the readers of a payload already
+fix AES-GCM as `nonce || ciphertext || tag`, such as an existing mobile app, use
+`aead_encrypt` and `aead_decrypt`:
+
+```python
+from base64 import b64encode
+from os import urandom
+
+from hinoki.crypto import aead_decrypt, aead_encrypt
+
+key = urandom(32)
+sealed = aead_encrypt(key, b"code,https://example.org")
+assert aead_decrypt(key, sealed) == b"code,https://example.org"
+payload = b64encode(sealed)
+```
+
+* The key is raw bytes of length 16, 24 or 32, which picks AES-128, 192 or 256.
+  A key stored as hex text is `bytes.fromhex(...)` of it, never `.encode()`:
+  32 hex characters would pass as a weak AES-256 key.
+* The 12 byte nonce is generated for every call and cannot be passed in. One key
+  should not encrypt more than about 2^32 payloads.
+* `aad=` is authenticated and not part of the output; both sides give the same.
+* A plaintext and its `aad` are each at most 1 MiB, in both directions; a longer
+  one raises a `ValueError` that says so. A wrong key or `aad` and an altered
+  payload raise the same `ValueError`.
+* There is no key id and no context, so there is no rotation and a payload opens
+  wherever its key is used. Prefer `KeyRing` when only your application reads it.
+
 ## Sign a message with HMAC
 
 `hmac_sign` returns the HMAC-SHA256 in hex; `hmac_verify` compares in constant

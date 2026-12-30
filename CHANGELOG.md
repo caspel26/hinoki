@@ -24,6 +24,9 @@ What each Hinoki release contains, newest first.
 - **Check constraints**: `@db.check("low", "<=", "high", name=...)` declares a comparison of two columns that the database enforces on every write, on PostgreSQL, SQLite, MySQL and MariaDB.
 > `docs/model-options.md`
 
+- **Encrypt for another reader**: `hinoki.crypto.aead_encrypt` and `aead_decrypt` use AES-GCM with 16, 24 or 32 byte keys and the bare `nonce || ciphertext || tag` layout.
+> `docs/encryption.md`
+
 - **Encrypt values, sign with HMAC and check TOTP codes**: `hinoki.crypto` exports `KeyRing` (AES-256-GCM with key rotation), `hmac_sign`, `hmac_verify`, `totp_secret`, `totp_code` and `totp_verify`, with 6 to 8 digits, a chosen period and SHA-1, SHA-256 or SHA-512.
 > `docs/encryption.md`
 

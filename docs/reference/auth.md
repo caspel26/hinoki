@@ -44,6 +44,10 @@
 
 ::: hinoki.crypto.KeyRingError
 
+::: hinoki.crypto.aead_encrypt
+
+::: hinoki.crypto.aead_decrypt
+
 ::: hinoki.crypto.hmac_sign
 
 ::: hinoki.crypto.hmac_verify
