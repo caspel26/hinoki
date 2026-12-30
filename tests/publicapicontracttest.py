@@ -123,6 +123,7 @@ FROZEN_EXPORTS = {
         "NotNullViolation",
         "UniqueViolation",
         "atomic",
+        "check",
         "indexed",
         "ordered_by",
         "soft_delete",
