@@ -49,6 +49,7 @@ mimalloc = { version = "0.1.52", default-features = false }
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 qrcodegen = "1.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+rlibphonenumber = "2.2"
 
 # The eventfd wake (Linux) and O_NOFOLLOW for static files (Unix).
 [target.'cfg(unix)'.dependencies]
