@@ -18,6 +18,9 @@ What each Hinoki release contains, newest first.
 - **Model rules see every app at start-up**: in a project with `hinoki.toml`, the application imports the models of all its apps before the rules run, as `hinoki check` does.
 > `docs/rules.md`
 
+- **Larger many-to-many relations**: `many_to_many(..., max_items=)` accepts up to 1,000,000 links per owner; the default stays 1,000.
+> `docs/relations.md`
+
 - **Encrypt values, sign with HMAC and check TOTP codes**: `hinoki.crypto` exports `KeyRing` (AES-256-GCM with key rotation), `hmac_sign`, `hmac_verify`, `totp_secret`, `totp_code` and `totp_verify`, with 6 to 8 digits, a chosen period and SHA-1, SHA-256 or SHA-512.
 > `docs/encryption.md`
 

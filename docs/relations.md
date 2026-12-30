@@ -202,7 +202,15 @@ see (the `within=` scope applies, so a row outside it is neither locked nor
 revealed), in key order, and
 refuses (`LinkLimitExceeded`) a write that would leave one of them past its own
 `max_items`, so the limit cannot be raced past from either side; the reverse
-relation itself holds the library-wide cap. Both ends lock in one order, the
+relation itself holds the library-wide cap of 10,000 links, and one reverse
+write names at most 10,000 rows.
+
+`max_items` defaults to 1,000 and may be declared from 1 to 1,000,000. Raise it
+only as far as the data needs: one call may name that many keys, and `alist()`,
+`prefetch_related` and generated CRUD hold that many links of one owner in
+memory. A row with more than 10,000 links on the reverse side cannot be
+loaded with `prefetch_related` (`StoredLinksOverLimit`); filter from the
+declaring model instead. Both ends lock in one order, the
 declaring rows first and then the owner row, so two writers on opposite ends
 never wait for each other. A refused write (`LinkLimitExceeded`,
 `UnknownLinkTarget`) undoes its own statements in a savepoint, so a handler
