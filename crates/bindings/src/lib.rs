@@ -10,6 +10,7 @@
 compile_error!("Hinoki supports Linux and macOS. On Windows, install and run it inside WSL2.");
 
 mod admintemplate;
+mod aead;
 mod cache;
 mod completion;
 mod compression;
@@ -287,6 +288,8 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mfa::totp_match, m)?)?;
     m.add_function(wrap_pyfunction!(mfa::aead_seal, m)?)?;
     m.add_function(wrap_pyfunction!(mfa::aead_open, m)?)?;
+    m.add_function(wrap_pyfunction!(aead::gcm_encrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(aead::gcm_decrypt, m)?)?;
     m.add_function(wrap_pyfunction!(web::encode_header, m)?)?;
     m.add_function(wrap_pyfunction!(web::checked_headers, m)?)?;
     m.add_function(wrap_pyfunction!(web::set_cookie_header, m)?)?;

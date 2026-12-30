@@ -1,9 +1,11 @@
 """Encryption with rotating keys, HMAC and one-time codes, all computed in Rust.
 
-``KeyRing`` seals values with AES-256-GCM; ``hmac_sign`` and ``hmac_verify`` are
-HMAC-SHA256; the ``totp_`` functions are RFC 6238 as authenticator apps implement
-it (HMAC-SHA1, 6 digits, 30 seconds). Nothing here reads settings or keeps state:
-you pass the keys, and you store whatever must be remembered.
+``KeyRing`` seals values with AES-256-GCM; ``aead_encrypt`` writes the bare
+``nonce || ciphertext || tag`` other readers expect; ``hmac_sign`` and
+``hmac_verify`` are HMAC-SHA256; the ``totp_`` functions are RFC 6238 as
+authenticator apps implement it (HMAC-SHA1, 6 digits, 30 seconds). Nothing here
+reads settings or keeps state: you pass the keys, and you store whatever must be
+remembered.
 
 A sealed value is ``v1.<key id>.<base64url(nonce || ciphertext || tag)>``,
 authenticated together with the context it was sealed for, so a value copied
@@ -187,6 +189,20 @@ def _hmac_key(key: Secret | str | bytes) -> bytes:
 
 def _message(message: str | bytes) -> bytes:
     return message.encode() if isinstance(message, str) else message
+
+
+def aead_encrypt(key: bytes, plaintext: bytes, *, aad: bytes = b"") -> bytes:
+    """``nonce (12) || ciphertext || tag (16)``: AES-GCM with a new random nonce,
+    for a payload whose readers already fix this layout. The key's length (16,
+    24 or 32 bytes) picks the AES size. ``aad`` is authenticated, not stored.
+    For values only your application reads, use ``KeyRing``: it rotates keys."""
+    return core.gcm_encrypt(key, plaintext, aad)
+
+
+def aead_decrypt(key: bytes, sealed: bytes, *, aad: bytes = b"") -> bytes:
+    """The plaintext of ``aead_encrypt``'s layout; a wrong key or ``aad`` and an
+    altered or short payload are the same ``ValueError``."""
+    return core.gcm_decrypt(key, sealed, aad)
 
 
 def hmac_sign(key: Secret | str | bytes, message: str | bytes) -> str:

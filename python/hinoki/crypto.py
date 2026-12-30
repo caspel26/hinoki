@@ -46,6 +46,8 @@ from hinoki.http.clients import HTTPClient, Retry, Timeouts
 from hinoki.keyring import (
     KeyRing,
     KeyRingError,
+    aead_decrypt,
+    aead_encrypt,
     hmac_sign,
     hmac_verify,
     totp_code,
@@ -66,6 +68,8 @@ __all__ = [
     "KeysUnavailable",
     "PasswordHasher",
     "UnverifiedToken",
+    "aead_decrypt",
+    "aead_encrypt",
     "hmac_sign",
     "hmac_verify",
     "random_token",
