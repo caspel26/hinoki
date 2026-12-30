@@ -23,6 +23,7 @@ mod driver;
 mod filelocate;
 mod filters;
 mod handoff;
+mod images;
 mod jsonvalue;
 mod jwk;
 mod jwt;
@@ -291,6 +292,8 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mfa::aead_open, m)?)?;
     m.add_function(wrap_pyfunction!(aead::gcm_encrypt, m)?)?;
     m.add_function(wrap_pyfunction!(aead::gcm_decrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(images::image_info, m)?)?;
+    m.add_function(wrap_pyfunction!(images::image_png, m)?)?;
     m.add_function(wrap_pyfunction!(qr::qr_text, m)?)?;
     m.add_function(wrap_pyfunction!(qr::qr_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(web::encode_header, m)?)?;
