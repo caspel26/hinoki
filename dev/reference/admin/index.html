@@ -7085,10 +7085,12 @@ after it is touched. Safe to run again and from several hosts.</p>
 </code></pre></div>
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="hinoki.crypto.KeyRing (hinoki.keyring.KeyRing)" href="../auth/#hinoki.crypto.KeyRing">KeyRing</a></code></p>
 
 
 
-        <p>The first key encrypts, all of them decrypt.</p>
+        <p><code>hinoki.keyring.KeyRing</code> with the admin's messages.</p>
 
 
 
@@ -7108,132 +7110,8 @@ after it is touched. Safe to run again and from several hosts.</p>
 
 
 
-<div class="doc doc-object doc-attribute">
 
 
-
-<h3 id="hinoki.mfakeys.KeyRing.keys" class="doc doc-heading">
-            <span class="doc doc-object-name doc-attribute-name">keys</span>
-
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
-  </span>
-
-<a href="#hinoki.mfakeys.KeyRing.keys" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">keys</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">keys</span><span class="p">)</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-attribute">
-
-
-
-<h3 id="hinoki.mfakeys.KeyRing.active" class="doc doc-heading">
-            <span class="doc doc-object-name doc-attribute-name">active</span>
-
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
-  </span>
-
-<a href="#hinoki.mfakeys.KeyRing.active" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">active</span> <span class="o">=</span> <span class="n">ids</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-    </div>
-
-</div>
-
-
-
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="hinoki.mfakeys.KeyRing.parse" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">parse</span>
-
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
-  </span>
-
-<a href="#hinoki.mfakeys.KeyRing.parse" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">parse</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Secret</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Secret</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">KeyRing</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="hinoki.mfakeys.KeyRing.seal" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">seal</span>
-
-
-<a href="#hinoki.mfakeys.KeyRing.seal" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">seal</span><span class="p">(</span><span class="n">plaintext</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="hinoki.mfakeys.KeyRing.key_id_of" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">key_id_of</span>
-
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
-  </span>
-
-<a href="#hinoki.mfakeys.KeyRing.key_id_of" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">key_id_of</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="hinoki.mfakeys.KeyRing.open" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">open</span>
-
-
-<a href="#hinoki.mfakeys.KeyRing.open" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">open</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-
-    </div>
-
-</div>
 
 
 
@@ -7277,9 +7155,7 @@ after it is touched. Safe to run again and from several hosts.</p>
             <ul><li><a href="#hinoki.admin.users.limits.LoginWindow.limit">limit</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.window">window</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.clock">clock</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.windows">windows</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.check">check</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.make_room">make_room</a></li><li><a href="#hinoki.admin.users.limits.LoginWindow.expire">expire</a></li></ul>
           </li><li><a href="#hinoki.admin.users.limits.DatabaseLoginWindow">DatabaseLoginWindow</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService">AdminMfaService</a>
             <ul><li><a href="#hinoki.admin.users.mfa.AdminMfaService.accounts">accounts</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.limits">limits</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.cached">cached</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.ring">ring</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.now">now</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.current_step">current_step</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.context">context</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.digest">digest</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.enabled">enabled</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.remaining">remaining</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.check_password">check_password</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.matching_step">matching_step</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.claim_step">claim_step</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.spend">spend</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.erase">erase</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.begin_enrollment">begin_enrollment</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.confirm">confirm</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.activate">activate</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.after_password">after_password</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.promote">promote</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.complete_totp">complete_totp</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.complete_recovery">complete_recovery</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.disable">disable</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.reset">reset</a></li><li><a href="#hinoki.admin.users.mfa.AdminMfaService.reencrypt">reencrypt</a></li></ul>
-          </li><li><a href="#hinoki.mfakeys.KeyRing">KeyRing</a>
-            <ul><li><a href="#hinoki.mfakeys.KeyRing.keys">keys</a></li><li><a href="#hinoki.mfakeys.KeyRing.active">active</a></li><li><a href="#hinoki.mfakeys.KeyRing.parse">parse</a></li><li><a href="#hinoki.mfakeys.KeyRing.seal">seal</a></li><li><a href="#hinoki.mfakeys.KeyRing.key_id_of">key_id_of</a></li><li><a href="#hinoki.mfakeys.KeyRing.open">open</a></li></ul>
-          </li></ul>
+          </li><li><a href="#hinoki.mfakeys.KeyRing">KeyRing</a></li></ul>
           
         </nav>
         

@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="deploy-with-docker">Deploy with Docker<a class="headerlink" href="#deploy-with-docker" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 27, 2026 14:46:36 UTC">December 27, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -790,6 +806,25 @@ characters that are special in a URL, or percent-encode it in
   get <code>lifecycle.shutdown_timeout</code> (10 seconds by default) to finish.
   <code>stop_grace_period</code> must be longer than that timeout.</li>
 </ul>
+<h3 id="post-quantum-key-exchange">Post-quantum key exchange<a class="headerlink" href="#post-quantum-key-exchange" title="Permanent link">&para;</a></h3>
+<p>Every TLS connection Hinoki accepts or opens (the Kiso server, PostgreSQL,
+MySQL, MariaDB, Redis, outbound HTTP and mail) supports the hybrid key exchange
+<code>X25519MLKEM768</code>, which keeps traffic recorded today from being decrypted later
+by a quantum computer. There is nothing to configure.</p>
+<ul>
+<li>Outgoing connections ask for it first. A server without it negotiates a
+  classic group.</li>
+<li>The Kiso server follows the client's order of preference: a client that lists
+  the hybrid group after a classic one gets the classic one. Current browsers
+  and OpenSSL 3.5 list it first.</li>
+<li>An outgoing connection to a TLS 1.3 server that accepts only <code>secp384r1</code>
+  (without the hybrid group) now takes one more round trip to open.</li>
+</ul>
+<p>This covers the key exchange only: certificates and signatures, including JWTs,
+use the same algorithms as before. A proxy that terminates TLS in front of
+Hinoki decides for its own connections, and <code>--server granian</code> uses Granian's
+TLS. The first TLS message is about 1.2 KB larger, which a very old middlebox
+may mishandle.</p>
 <h3 id="tls-and-the-reverse-proxy">TLS and the reverse proxy<a class="headerlink" href="#tls-and-the-reverse-proxy" title="Permanent link">&para;</a></h3>
 <p>The port is published on <code>127.0.0.1</code> only. Put a proxy that terminates TLS in
 front of it, and list the address the application sees it connect from in
@@ -844,14 +879,14 @@ see the <a href="../serving/#optional-startup-probe">startup probe</a>.</p>
           
           
             <ul><li><a href="#before-you-start">Before you start</a></li><li><a href="#dockerfile">Dockerfile</a></li><li><a href="#development">Development</a></li><li><a href="#production">Production</a>
-            <ul><li><a href="#tls-and-the-reverse-proxy">TLS and the reverse proxy</a></li><li><a href="#database">Database</a></li><li><a href="#workers-and-replicas">Workers and replicas</a></li><li><a href="#health-check">Health check</a></li></ul>
+            <ul><li><a href="#post-quantum-key-exchange">Post-quantum key exchange</a></li><li><a href="#tls-and-the-reverse-proxy">TLS and the reverse proxy</a></li><li><a href="#database">Database</a></li><li><a href="#workers-and-replicas">Workers and replicas</a></li><li><a href="#health-check">Health check</a></li></ul>
           </li><li><a href="#errors-and-edge-cases">Errors and edge cases</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 27, 2026 14:46:36 UTC">December 27, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/deployment.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

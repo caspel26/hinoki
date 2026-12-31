@@ -309,8 +309,8 @@
           <h1 id="auth-and-crypto">Auth and crypto<a class="headerlink" href="#auth-and-crypto" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>18 min read</span>
           </p>
           
         </header>
@@ -1015,7 +1015,8 @@ or plain <code>def</code>.</p>
 <p>HMAC secrets must be at least as long as the hash (32/48/64 bytes). For
 <code>EdDSA</code> the key is the 32-byte private seed, or with <code>public=True</code> the
 32-byte public key of a verify-only deployment. <code>RS256</code> and <code>ES256</code> keys
-are public keys that only verify: build them with <code>from_jwk</code>. <code>key</code> is
+come from <code>from_pem</code> (private, signing, or public) or <code>from_jwk</code>
+(public). <code>key</code> is
 bytes, text or a <code>Secret</code> (such as a <code>Settings</code> field). <code>kid</code> is
 required when several keys are configured. The key is excluded from
 <code>repr</code>.</p>
@@ -1040,6 +1041,38 @@ required when several keys are configured. The key is excluded from
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.JWTKey.from_pem" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">from_pem</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.crypto.JWTKey.from_pem" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">from_pem</span><span class="p">(</span>
+    <span class="n">kid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">pem</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Secret</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">algorithm</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JWTKey</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>A key from one PEM block: a <code>PRIVATE KEY</code> (PKCS#8) or <code>RSA PRIVATE
+KEY</code> signs and verifies, a <code>PUBLIC KEY</code> only verifies. The key says
+its algorithm, <code>RS256</code>, <code>ES256</code> or <code>EdDSA</code>; <code>algorithm</code> asserts
+it. <code>ValueError</code> says why a block is refused, never echoing it.</p>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -2008,6 +2041,798 @@ closed stops its pool when it is garbage-collected.</p>
     </div>
 
 </div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.crypto.KeyRing" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.crypto.KeyRing</span>
+
+
+<a href="#hinoki.crypto.KeyRing" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">KeyRing</span><span class="p">(</span><span class="n">keys</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]])</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Keys that seal and open values: the first seals, all of them open.</p>
+<p>Each entry is a <code>Secret</code> shaped <code>&lt;key id&gt;:&lt;32 random bytes, URL-safe
+base64&gt;</code>, for example <code>k1:</code> followed by <code>secrets.token_urlsafe(32)</code>. To
+rotate, put the new key first and keep the old one until nothing sealed with
+it remains.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.KeyRing.seal" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">seal</span>
+
+
+<a href="#hinoki.crypto.KeyRing.seal" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">seal</span><span class="p">(</span><span class="n">plaintext</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Encrypt at most 65536 bytes for <code>context</code>, which opening must repeat.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.KeyRing.keyed_hashes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">keyed_hashes</span>
+
+
+<a href="#hinoki.crypto.KeyRing.keyed_hashes" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">keyed_hashes</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The hex HMAC-SHA256 of <code>value</code> bound to <code>context</code> under every key,
+the first key's first: what a lookup of an exact value compares with.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.KeyRing.key_id_of" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">key_id_of</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+  </span>
+
+<a href="#hinoki.crypto.KeyRing.key_id_of" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">key_id_of</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The id of the key that sealed <code>token</code>, or <code>""</code> for another format.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.KeyRing.open" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">open</span>
+
+
+<a href="#hinoki.crypto.KeyRing.open" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">open</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The bytes <code>seal</code> was given, or <code>KeyRingError</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.crypto.KeyRing.open_text" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">open_text</span>
+
+
+<a href="#hinoki.crypto.KeyRing.open_text" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">open_text</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p><code>open</code> for a value that was sealed from a <code>str</code>.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.crypto.KeyRingError" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.crypto.KeyRingError</span>
+
+
+<a href="#hinoki.crypto.KeyRingError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="Exception">Exception</span></code></p>
+
+
+
+        <p>A sealed value cannot be opened: unknown format, key id not in the ring, or
+the key, the context or the data changed. The message never holds a key.</p>
+
+
+
+
+
+
+
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.images.ImageProcessor" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.images.ImageProcessor</span>
+
+
+<a href="#hinoki.images.ImageProcessor" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ImageProcessor</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">threads</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
+    <span class="n">max_pending</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">16</span><span class="p">,</span>
+    <span class="n">max_side</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">MAX_SIDE</span><span class="p">,</span>
+    <span class="n">max_pixels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">MAX_PIXELS</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Decoding and resizing off the event loop, bounded.</p>
+<p><code>threads</code> pictures are worked on at once and <code>max_pending</code> may wait or
+run; beyond that <code>aread</code>/<code>ato_png</code> raise <code>ImagesBusy</code> (503). A task
+cancelled while its picture is decoded frees its slot but the thread
+finishes. <code>read</code>/<code>to_png</code> block and are not bounded. The pool starts
+with the first async call and stops with <code>close()</code> (or a <code>with</code> block).</p>
+<p><code>max_side</code> bounds each side of an accepted picture. <code>max_pixels</code> bounds
+the picture, the canvas of <code>square=True</code> and the result of
+<code>longest_side</code>; one call takes up to about 20 bytes per pixel.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.images.ImageProcessor.read" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">read</span>
+
+
+<a href="#hinoki.images.ImageProcessor.read" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">read</span><span class="p">(</span><span class="n">content</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">orient</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ImageInfo</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Format and size of a picture that decodes.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.images.ImageProcessor.to_png" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">to_png</span>
+
+
+<a href="#hinoki.images.ImageProcessor.to_png" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">to_png</span><span class="p">(</span>
+    <span class="n">content</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">longest_side</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">square</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">orient</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The picture as an 8 bit RGB or RGBA PNG.</p>
+<p><code>square</code> first centres it on a transparent square. <code>longest_side</code>
+scales it, up or down, so that its longest side has that length.
+<code>orient</code> applies the EXIF orientation. Animations give one frame.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.images.ImageProcessor.close" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">close</span>
+
+
+<a href="#hinoki.images.ImageProcessor.close" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">close</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Stop the threads once the queued pictures are done. Idempotent; a
+later async call starts a new pool.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.images.ImageInfo" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.images.ImageInfo</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.images.ImageInfo" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">ImageInfo</span><span class="p">(</span><span class="nb">format</span><span class="p">:</span> <span class="n">Format</span><span class="p">,</span> <span class="n">width</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">height</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Format and size as displayed (after the EXIF orientation).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.phone.parse" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.phone.parse</span>
+
+
+<a href="#hinoki.phone.parse" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">parse</span><span class="p">(</span>
+    <span class="n">number</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">region</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">PhoneNumber</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The parts of <code>number</code>; <code>ValueError</code> when it is not a phone number.</p>
+<p>Without <code>region</code> the number must start with <code>+</code> and the country code.
+With one (<code>"IT"</code>), a number as dialled there is read too. Parsing is not
+validation: check <code>valid</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.phone.is_valid" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.phone.is_valid</span>
+
+
+<a href="#hinoki.phone.is_valid" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">is_valid</span><span class="p">(</span><span class="n">number</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">region</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Whether <code>number</code> parses and lies in a range in use.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.phone.PhoneNumber" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.phone.PhoneNumber</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.phone.PhoneNumber" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">PhoneNumber</span><span class="p">(</span>
+    <span class="n">country_code</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">national_number</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">valid</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p><code>national_number</code> keeps the leading zeros that belong to the number.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.phone.PhoneNumber.e164" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">e164</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.phone.PhoneNumber.e164" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">e164</span><span class="p">:</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p><code>+</code> country code and national number, without spaces.</p>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.qr.encode" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.qr.encode</span>
+
+
+<a href="#hinoki.qr.encode" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">encode</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">level</span><span class="p">:</span> <span class="n">Level</span> <span class="o">=</span> <span class="s1">'M'</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QrCode</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The QR code of <code>data</code>; <code>ValueError</code> when it does not fit. <code>level</code>
+(<code>L</code> &lt; <code>M</code> &lt; <code>Q</code> &lt; <code>H</code>) is the least error correction wanted.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="hinoki.qr.QrCode" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">hinoki.qr.QrCode</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#hinoki.qr.QrCode" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">QrCode</span><span class="p">(</span>
+    <span class="n">size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">level</span><span class="p">:</span> <span class="n">Level</span><span class="p">,</span>
+    <span class="n">rows</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="o">...</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>A square of dark and light modules. <code>level</code> is the one actually used.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.qr.QrCode.module" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">module</span>
+
+
+<a href="#hinoki.qr.QrCode.module" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">module</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">y</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether the module at column <code>x</code>, row <code>y</code> is dark; outside the
+square it is light.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.qr.QrCode.svg" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">svg</span>
+
+
+<a href="#hinoki.qr.QrCode.svg" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">svg</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">border</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4</span><span class="p">,</span>
+    <span class="n">dark</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"#000000"</span><span class="p">,</span>
+    <span class="n">light</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"#FFFFFF"</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>An SVG document, one unit per module, <code>border</code> light modules around
+(scanners expect 4). Colours are <code>#RGB</code>, <code>#RRGGBB</code> or <code>#RRGGBBAA</code>:
+they are written into the document, so anything else is refused.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.crypto.aead_encrypt" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.crypto.aead_encrypt</span>
+
+
+<a href="#hinoki.crypto.aead_encrypt" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aead_encrypt</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">plaintext</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">aad</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">""</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p><code>nonce (12) || ciphertext || tag (16)</code>: AES-GCM with a new random nonce,
+for a payload whose readers already fix this layout. The key's length (16,
+24 or 32 bytes) picks the AES size. <code>aad</code> is authenticated, not stored.
+For values only your application reads, use <code>KeyRing</code>: it rotates keys.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.crypto.aead_decrypt" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.crypto.aead_decrypt</span>
+
+
+<a href="#hinoki.crypto.aead_decrypt" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aead_decrypt</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">sealed</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">aad</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">""</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The plaintext of <code>aead_encrypt</code>'s layout; a wrong key or <code>aad</code> and an
+altered or short payload are the same <code>ValueError</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.crypto.hmac_sign" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.crypto.hmac_sign</span>
+
+
+<a href="#hinoki.crypto.hmac_sign" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">hmac_sign</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="n">Secret</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The HMAC-SHA256 of <code>message</code>, in lowercase hex.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.crypto.hmac_verify" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.crypto.hmac_verify</span>
+
+
+<a href="#hinoki.crypto.hmac_verify" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">hmac_verify</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="n">Secret</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="n">message</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="n">mac</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Whether <code>mac</code> is <code>hmac_sign(key, message)</code>, compared in constant time.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.crypto.totp_secret" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.crypto.totp_secret</span>
+
+
+<a href="#hinoki.crypto.totp_secret" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">totp_secret</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bytes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>A new random secret to share with one authenticator app.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.crypto.totp_code" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.crypto.totp_code</span>
+
+
+<a href="#hinoki.crypto.totp_code" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">totp_code</span><span class="p">(</span>
+    <span class="n">secret</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">at</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">digits</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">6</span><span class="p">,</span>
+    <span class="n">period</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">TOTP_STEP_SECONDS</span><span class="p">,</span>
+    <span class="n">algorithm</span><span class="p">:</span> <span class="n">TotpAlgorithm</span> <span class="o">=</span> <span class="s2">"SHA1"</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The code of <code>secret</code> at <code>at</code> (Unix seconds; default now).</p>
+<p><code>digits</code> (6 to 8), <code>period</code> (10 to 300 seconds) and <code>algorithm</code> must be
+what the authenticator was enrolled with; the defaults are what most apps
+assume.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="hinoki.crypto.totp_verify" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hinoki.crypto.totp_verify</span>
+
+
+<a href="#hinoki.crypto.totp_verify" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">totp_verify</span><span class="p">(</span>
+    <span class="n">secret</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">at</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">window</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+    <span class="n">after</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">digits</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">6</span><span class="p">,</span>
+    <span class="n">period</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">TOTP_STEP_SECONDS</span><span class="p">,</span>
+    <span class="n">algorithm</span><span class="p">:</span> <span class="n">TotpAlgorithm</span> <span class="o">=</span> <span class="s2">"SHA1"</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>The time step <code>code</code> belongs to, within <code>window</code> steps of <code>at</code>, or
+<code>None</code>. A code stays valid while its step is in the window: store the step
+returned and pass it as <code>after</code> next time, so a code is accepted once.</p>
+
+
+    </div>
+
+</div>
         
       </article>
 
@@ -2034,7 +2859,7 @@ closed stops its pool when it is garbage-collected.</p>
           </li><li><a href="#hinoki.auth.BearerAuth">BearerAuth</a>
             <ul><li><a href="#hinoki.auth.BearerAuth.resolve_token">resolve_token</a></li></ul>
           </li><li><a href="#hinoki.auth.APIKeyAuth">APIKeyAuth</a></li><li><a href="#hinoki.crypto.JWTKey">JWTKey</a>
-            <ul><li><a href="#hinoki.crypto.JWTKey.verify_only">verify_only</a></li><li><a href="#hinoki.crypto.JWTKey.from_jwk">from_jwk</a></li><li><a href="#hinoki.crypto.JWTKey.public_jwk">public_jwk</a></li></ul>
+            <ul><li><a href="#hinoki.crypto.JWTKey.from_pem">from_pem</a></li><li><a href="#hinoki.crypto.JWTKey.verify_only">verify_only</a></li><li><a href="#hinoki.crypto.JWTKey.from_jwk">from_jwk</a></li><li><a href="#hinoki.crypto.JWTKey.public_jwk">public_jwk</a></li></ul>
           </li><li><a href="#hinoki.crypto.JWTAuth">JWTAuth</a>
             <ul><li><a href="#hinoki.crypto.JWTAuth.keys_for">keys_for</a></li><li><a href="#hinoki.crypto.JWTAuth.now">now</a></li><li><a href="#hinoki.crypto.JWTAuth.resolve_claims">resolve_claims</a></li><li><a href="#hinoki.crypto.JWTAuth.issue">issue</a></li></ul>
           </li><li><a href="#hinoki.crypto.ClaimsJWTAuth">ClaimsJWTAuth</a></li><li><a href="#hinoki.crypto.KeySet">KeySet</a>
@@ -2047,13 +2872,21 @@ closed stops its pool when it is garbage-collected.</p>
             <ul><li><a href="#hinoki.crypto.UnverifiedToken.issuer">issuer</a></li></ul>
           </li><li><a href="#hinoki.crypto.KeysUnavailable">KeysUnavailable</a></li><li><a href="#hinoki.crypto.PasswordHasher">PasswordHasher</a>
             <ul><li><a href="#hinoki.crypto.PasswordHasher.pool">pool</a></li><li><a href="#hinoki.crypto.PasswordHasher.hash">hash</a></li><li><a href="#hinoki.crypto.PasswordHasher.verify">verify</a></li><li><a href="#hinoki.crypto.PasswordHasher.needs_rehash">needs_rehash</a></li><li><a href="#hinoki.crypto.PasswordHasher.close">close</a></li></ul>
-          </li><li><a href="#hinoki.crypto.random_token">random_token</a></li></ul>
+          </li><li><a href="#hinoki.crypto.random_token">random_token</a></li><li><a href="#hinoki.crypto.KeyRing">KeyRing</a>
+            <ul><li><a href="#hinoki.crypto.KeyRing.seal">seal</a></li><li><a href="#hinoki.crypto.KeyRing.keyed_hashes">keyed_hashes</a></li><li><a href="#hinoki.crypto.KeyRing.key_id_of">key_id_of</a></li><li><a href="#hinoki.crypto.KeyRing.open">open</a></li><li><a href="#hinoki.crypto.KeyRing.open_text">open_text</a></li></ul>
+          </li><li><a href="#hinoki.crypto.KeyRingError">KeyRingError</a></li><li><a href="#hinoki.images.ImageProcessor">ImageProcessor</a>
+            <ul><li><a href="#hinoki.images.ImageProcessor.read">read</a></li><li><a href="#hinoki.images.ImageProcessor.to_png">to_png</a></li><li><a href="#hinoki.images.ImageProcessor.close">close</a></li></ul>
+          </li><li><a href="#hinoki.images.ImageInfo">ImageInfo</a></li><li><a href="#hinoki.phone.parse">parse</a></li><li><a href="#hinoki.phone.is_valid">is_valid</a></li><li><a href="#hinoki.phone.PhoneNumber">PhoneNumber</a>
+            <ul><li><a href="#hinoki.phone.PhoneNumber.e164">e164</a></li></ul>
+          </li><li><a href="#hinoki.qr.encode">encode</a></li><li><a href="#hinoki.qr.QrCode">QrCode</a>
+            <ul><li><a href="#hinoki.qr.QrCode.module">module</a></li><li><a href="#hinoki.qr.QrCode.svg">svg</a></li></ul>
+          </li><li><a href="#hinoki.crypto.aead_encrypt">aead_encrypt</a></li><li><a href="#hinoki.crypto.aead_decrypt">aead_decrypt</a></li><li><a href="#hinoki.crypto.hmac_sign">hmac_sign</a></li><li><a href="#hinoki.crypto.hmac_verify">hmac_verify</a></li><li><a href="#hinoki.crypto.totp_secret">totp_secret</a></li><li><a href="#hinoki.crypto.totp_code">totp_code</a></li><li><a href="#hinoki.crypto.totp_verify">totp_verify</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/reference/auth.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

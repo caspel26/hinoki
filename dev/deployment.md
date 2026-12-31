@@ -194,6 +194,27 @@ What the file does:
   get `lifecycle.shutdown_timeout` (10 seconds by default) to finish.
   `stop_grace_period` must be longer than that timeout.
 
+### Post-quantum key exchange
+
+Every TLS connection Hinoki accepts or opens (the Kiso server, PostgreSQL,
+MySQL, MariaDB, Redis, outbound HTTP and mail) supports the hybrid key exchange
+`X25519MLKEM768`, which keeps traffic recorded today from being decrypted later
+by a quantum computer. There is nothing to configure.
+
+* Outgoing connections ask for it first. A server without it negotiates a
+  classic group.
+* The Kiso server follows the client's order of preference: a client that lists
+  the hybrid group after a classic one gets the classic one. Current browsers
+  and OpenSSL 3.5 list it first.
+* An outgoing connection to a TLS 1.3 server that accepts only `secp384r1`
+  (without the hybrid group) now takes one more round trip to open.
+
+This covers the key exchange only: certificates and signatures, including JWTs,
+use the same algorithms as before. A proxy that terminates TLS in front of
+Hinoki decides for its own connections, and `--server granian` uses Granian's
+TLS. The first TLS message is about 1.2 KB larger, which a very old middlebox
+may mishandle.
+
 ### TLS and the reverse proxy
 
 The port is published on `127.0.0.1` only. Put a proxy that terminates TLS in

@@ -310,7 +310,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 24, 2026 02:26:33 UTC">November 24, 2026</span></span>
-            <span>6 min read</span>
+            <span>7 min read</span>
           </p>
           
         </header>
@@ -479,6 +479,11 @@
     <span class="n">idle_timeout</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">=</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
     <span class="n">touch_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">60</span><span class="p">,</span>
     <span class="n">csrf_secret</span><span class="p">:</span> <span class="n">SecretInput</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">""</span><span class="p">,</span>
+    <span class="n">cookie_domain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookie_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"/"</span><span class="p">,</span>
+    <span class="n">cookie_samesite</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span>
+        <span class="s2">"Strict"</span><span class="p">,</span> <span class="s2">"Lax"</span><span class="p">,</span> <span class="s2">"None"</span>
+    <span class="p">]</span> <span class="o">=</span> <span class="s2">"Lax"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
 
@@ -661,6 +666,75 @@
 <div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">csrf_secret</span><span class="p">:</span> <span class="n">SecretInput</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span>
     <span class="n">default</span><span class="o">=</span><span class="sa">b</span><span class="s2">""</span><span class="p">,</span> <span class="nb">repr</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">compare</span><span class="o">=</span><span class="kc">False</span>
 <span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.sessions.SessionSettings.cookie_domain" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cookie_domain</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.sessions.SessionSettings.cookie_domain" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">cookie_domain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.sessions.SessionSettings.cookie_path" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cookie_path</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.sessions.SessionSettings.cookie_path" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">cookie_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'/'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.sessions.SessionSettings.cookie_samesite" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cookie_samesite</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#hinoki.sessions.SessionSettings.cookie_samesite" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">cookie_samesite</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'Strict'</span><span class="p">,</span> <span class="s1">'Lax'</span><span class="p">,</span> <span class="s1">'None'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'Lax'</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -1306,6 +1380,29 @@
 </code></pre></div>
 
     <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.sessions.Session.expire_after" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">expire_after</span>
+
+
+<a href="#hinoki.sessions.Session.expire_after" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">expire_after</span><span class="p">(</span><span class="n">lifetime</span><span class="p">:</span> <span class="n">timedelta</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>End this session <code>lifetime</code> from now, instead of at the
+<code>absolute_timeout</code> of the settings. The idle timeout still applies.
+To shorten an existing session for certain, <code>rotate()</code> it too: another
+request that is changing it would otherwise store the old lifetime.</p>
 
 
     </div>
@@ -2245,9 +2342,9 @@ cannot save it back.</p>
             <ul><li><a href="#hinoki.sessions.SessionModule">SessionModule</a>
             <ul><li><a href="#hinoki.sessions.SessionModule.name">name</a></li><li><a href="#hinoki.sessions.SessionModule.store">store</a></li><li><a href="#hinoki.sessions.SessionModule.settings">settings</a></li><li><a href="#hinoki.sessions.SessionModule.lifespan">lifespan</a></li></ul>
           </li><li><a href="#hinoki.sessions.SessionSettings">SessionSettings</a>
-            <ul><li><a href="#hinoki.sessions.SessionSettings.cookie_name">cookie_name</a></li><li><a href="#hinoki.sessions.SessionSettings.cookie_secure">cookie_secure</a></li><li><a href="#hinoki.sessions.SessionSettings.max_bytes">max_bytes</a></li><li><a href="#hinoki.sessions.SessionSettings.absolute_timeout">absolute_timeout</a></li><li><a href="#hinoki.sessions.SessionSettings.idle_timeout">idle_timeout</a></li><li><a href="#hinoki.sessions.SessionSettings.touch_seconds">touch_seconds</a></li><li><a href="#hinoki.sessions.SessionSettings.csrf_secret">csrf_secret</a></li><li><a href="#hinoki.sessions.SessionSettings.csrf_keys">csrf_keys</a></li><li><a href="#hinoki.sessions.SessionSettings.csrf_key">csrf_key</a></li></ul>
+            <ul><li><a href="#hinoki.sessions.SessionSettings.cookie_name">cookie_name</a></li><li><a href="#hinoki.sessions.SessionSettings.cookie_secure">cookie_secure</a></li><li><a href="#hinoki.sessions.SessionSettings.max_bytes">max_bytes</a></li><li><a href="#hinoki.sessions.SessionSettings.absolute_timeout">absolute_timeout</a></li><li><a href="#hinoki.sessions.SessionSettings.idle_timeout">idle_timeout</a></li><li><a href="#hinoki.sessions.SessionSettings.touch_seconds">touch_seconds</a></li><li><a href="#hinoki.sessions.SessionSettings.csrf_secret">csrf_secret</a></li><li><a href="#hinoki.sessions.SessionSettings.cookie_domain">cookie_domain</a></li><li><a href="#hinoki.sessions.SessionSettings.cookie_path">cookie_path</a></li><li><a href="#hinoki.sessions.SessionSettings.cookie_samesite">cookie_samesite</a></li><li><a href="#hinoki.sessions.SessionSettings.csrf_keys">csrf_keys</a></li><li><a href="#hinoki.sessions.SessionSettings.csrf_key">csrf_key</a></li></ul>
           </li><li><a href="#hinoki.sessions.Session">Session</a>
-            <ul><li><a href="#hinoki.sessions.Session.store">store</a></li><li><a href="#hinoki.sessions.Session.token">token</a></li><li><a href="#hinoki.sessions.Session.record">record</a></li><li><a href="#hinoki.sessions.Session.created_at">created_at</a></li><li><a href="#hinoki.sessions.Session.expires_at">expires_at</a></li><li><a href="#hinoki.sessions.Session.idle_timeout">idle_timeout</a></li><li><a href="#hinoki.sessions.Session.idle_expires_at">idle_expires_at</a></li><li><a href="#hinoki.sessions.Session.last_seen_at">last_seen_at</a></li><li><a href="#hinoki.sessions.Session.max_bytes">max_bytes</a></li><li><a href="#hinoki.sessions.Session.cookie_name">cookie_name</a></li><li><a href="#hinoki.sessions.Session.cookie_secure">cookie_secure</a></li><li><a href="#hinoki.sessions.Session.csrf_keys">csrf_keys</a></li><li><a href="#hinoki.sessions.Session.csrf_secret">csrf_secret</a></li><li><a href="#hinoki.sessions.Session.modified">modified</a></li><li><a href="#hinoki.sessions.Session.invalidated">invalidated</a></li><li><a href="#hinoki.sessions.Session.rotated">rotated</a></li><li><a href="#hinoki.sessions.Session.touch_seconds">touch_seconds</a></li><li><a href="#hinoki.sessions.Session.touched">touched</a></li><li><a href="#hinoki.sessions.Session.is_new">is_new</a></li><li><a href="#hinoki.sessions.Session.subject">subject</a></li><li><a href="#hinoki.sessions.Session.data">data</a></li><li><a href="#hinoki.sessions.Session.from_cookie">from_cookie</a></li><li><a href="#hinoki.sessions.Session.get">get</a></li><li><a href="#hinoki.sessions.Session.clear">clear</a></li><li><a href="#hinoki.sessions.Session.rotate">rotate</a></li><li><a href="#hinoki.sessions.Session.invalidate">invalidate</a></li><li><a href="#hinoki.sessions.Session.csrf_token">csrf_token</a></li><li><a href="#hinoki.sessions.Session.verify_csrf">verify_csrf</a></li><li><a href="#hinoki.sessions.Session.commit">commit</a></li></ul>
+            <ul><li><a href="#hinoki.sessions.Session.store">store</a></li><li><a href="#hinoki.sessions.Session.token">token</a></li><li><a href="#hinoki.sessions.Session.record">record</a></li><li><a href="#hinoki.sessions.Session.created_at">created_at</a></li><li><a href="#hinoki.sessions.Session.expires_at">expires_at</a></li><li><a href="#hinoki.sessions.Session.idle_timeout">idle_timeout</a></li><li><a href="#hinoki.sessions.Session.idle_expires_at">idle_expires_at</a></li><li><a href="#hinoki.sessions.Session.last_seen_at">last_seen_at</a></li><li><a href="#hinoki.sessions.Session.max_bytes">max_bytes</a></li><li><a href="#hinoki.sessions.Session.cookie_name">cookie_name</a></li><li><a href="#hinoki.sessions.Session.cookie_secure">cookie_secure</a></li><li><a href="#hinoki.sessions.Session.csrf_keys">csrf_keys</a></li><li><a href="#hinoki.sessions.Session.csrf_secret">csrf_secret</a></li><li><a href="#hinoki.sessions.Session.modified">modified</a></li><li><a href="#hinoki.sessions.Session.invalidated">invalidated</a></li><li><a href="#hinoki.sessions.Session.rotated">rotated</a></li><li><a href="#hinoki.sessions.Session.touch_seconds">touch_seconds</a></li><li><a href="#hinoki.sessions.Session.touched">touched</a></li><li><a href="#hinoki.sessions.Session.is_new">is_new</a></li><li><a href="#hinoki.sessions.Session.subject">subject</a></li><li><a href="#hinoki.sessions.Session.data">data</a></li><li><a href="#hinoki.sessions.Session.from_cookie">from_cookie</a></li><li><a href="#hinoki.sessions.Session.get">get</a></li><li><a href="#hinoki.sessions.Session.clear">clear</a></li><li><a href="#hinoki.sessions.Session.expire_after">expire_after</a></li><li><a href="#hinoki.sessions.Session.rotate">rotate</a></li><li><a href="#hinoki.sessions.Session.invalidate">invalidate</a></li><li><a href="#hinoki.sessions.Session.csrf_token">csrf_token</a></li><li><a href="#hinoki.sessions.Session.verify_csrf">verify_csrf</a></li><li><a href="#hinoki.sessions.Session.commit">commit</a></li></ul>
           </li><li><a href="#hinoki.sessions.SessionAuth">SessionAuth</a>
             <ul><li><a href="#hinoki.sessions.SessionAuth.challenge">challenge</a></li><li><a href="#hinoki.sessions.SessionAuth.uses_session">uses_session</a></li><li><a href="#hinoki.sessions.SessionAuth.resolve">resolve</a></li><li><a href="#hinoki.sessions.SessionAuth.cookie_name">cookie_name</a></li><li><a href="#hinoki.sessions.SessionAuth.openapi_scheme">openapi_scheme</a></li><li><a href="#hinoki.sessions.SessionAuth.authenticate">authenticate</a></li></ul>
           </li><li><a href="#hinoki.sessions.SessionStore">SessionStore</a>

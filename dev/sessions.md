@@ -88,7 +88,7 @@ with an error status is still a successful handler return. If the handler
 raises, pending changes and cookie changes are discarded.
 
 `rotate()` issues a fresh token and revokes the old one on successful response;
-use it on login and privilege changes to prevent fixation. `invalidate()`
+use it on login and privilege changes to prevent fixation. `await invalidate()`
 revokes the current token and sends a clearing cookie. Revocations are retained
 until the session's absolute expiry, so an already-running request cannot
 restore a revoked token with a stale write. `MemorySessionStore` drops a revoked
@@ -111,8 +111,8 @@ session or `SessionAuth` require a valid `X-CSRF-Token` when the request carries
 an existing session cookie. The token is an HMAC-SHA256 value bound to that
 session; `session.csrf_token()` returns it for a frontend to place in the
 header. When `Origin` is present it must match the request origin, and an
-explicit `Sec-Fetch-Site: cross-site` or `same-site` is rejected. `GET`, `HEAD` and
-`OPTIONS` are safe methods.
+explicit `Sec-Fetch-Site: cross-site` or `same-site` is rejected, unless the
+origin is [trusted](https://hinoki.caspel.dev/dev/sessions.md#trusted-origins). `GET`, `HEAD` and `OPTIONS` are safe methods.
 
 For example, a page or JSON bootstrap action can return `session.csrf_token()`;
 the browser then sends that value in `X-CSRF-Token` for writes. A missing or
@@ -139,6 +139,73 @@ sequence of secrets to `SessionSettings(csrf_secret=(new_secret, old_secret))`:
 the first key signs new tokens and every key verifies existing ones until the
 retired key is removed.
 
+### Trusted origins
+
+A frontend on another origin, such as a sibling subdomain, is refused with `403`
+`csrf_rejected` until its origin is listed:
+
+```python
+from hinoki.settings import AppSettings, CorsSettings, SecuritySettings
+
+FRONTEND = "https://app.example.com"
+settings = AppSettings(
+    security=SecuritySettings(trusted_origins=(FRONTEND,)),
+    cors=CorsSettings(
+        origins=(FRONTEND,),
+        credentials=True,
+        headers=("content-type", "x-csrf-token"),
+    ),
+)
+```
+
+An entry is `scheme://host[:port]` with `http` or `https`; `*`, a path or a query
+stop startup. An unsafe request whose `Origin` is a listed entry (letter case and
+the scheme's default port aside) passes the origin check of session routes and of
+providers with [`uses_cookie`](https://hinoki.caspel.dev/dev/authentication.md#custom-multi-credential-providers).
+Nothing else changes: a session still needs its `X-CSRF-Token`, and a request with
+no `Origin` is judged as before. `cors` is separate: it lets the frontend's script
+send the headers and read the answer. The admin, WebSocket routes and the
+[application MCP endpoint](https://hinoki.caspel.dev/dev/app-mcp.md) do not use this list.
+
+A listed origin can write with your users' cookies, so list only origins you control.
+
+## Cookie options
+
+```python
+from datetime import timedelta
+
+from hinoki.sessions import Session, SessionSettings
+
+policy = SessionSettings(
+    csrf_secret=b"x" * 32,
+    cookie_domain="example.com",  # shared with every subdomain of example.com
+    cookie_path="/",
+    cookie_samesite="Lax",
+)
+
+
+async def sign_in(session: Session, remember: bool) -> None:
+    await session.rotate()
+    # rotate() keeps the lifetime, so set it on every sign-in
+    session.expire_after(timedelta(days=30 if remember else 14))
+```
+
+The defaults are a host-only cookie, path `/` and `SameSite=Lax`.
+`cookie_samesite="None"` sends the cookie on requests from other sites; it does not
+relax the origin check above. Options a browser would drop raise `ValueError` when
+`SessionSettings` is built: `SameSite=None` or a `__Secure-` or `__Host-` name
+without `cookie_secure`, a `__Host-` name with a domain or another path, and a
+`cookie_domain` that is not a host name of two or more labels (public suffixes such as
+`co.uk` are not detected). The cookie that ends a session carries the same domain and path.
+
+`session.expire_after(lifetime)` ends this session that long from now instead of
+`absolute_timeout`, shorter or longer, and every store keeps it. `idle_timeout`
+still applies to all sessions, so raise it too for a session that should survive a
+long pause. Another request that is changing the session at the same time stores the
+lifetime it loaded: to shorten a session for certain, `rotate()` it as well. A
+revoked session stays revoked for an hour past its expiry, so shortening one before
+ending it does not let an older request bring it back.
+
 ## Stores, migrations and limits
 
 | Store | Visibility and ownership | Capacity and cleanup |
@@ -154,8 +221,8 @@ On MySQL and MariaDB use `0002-subject-collation.mysql.sql` for the second
 migration, including for existing stores. Subject matching is case-sensitive,
 so `await store.delete_by_subject("aB")` leaves sessions for `"ab"` active. Importing the
 module and starting the worker do not create or alter tables.
-`purge_expired()` deletes rows past their absolute expiry, including revoked
-token tombstones; revoked rows remain until that expiry.
+`purge_expired()` deletes rows past their absolute expiry. A revoked token's row is
+a tombstone and is kept for one more hour.
 
 The database store keeps JSON session data as plain text, so do not put secrets
 in session values unless the application encrypts them before storage or the

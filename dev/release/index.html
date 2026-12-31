@@ -253,7 +253,7 @@
           <h1 id="release-checklist">Release checklist<a class="headerlink" href="#release-checklist" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 03:11:24 UTC">December 17, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -302,9 +302,9 @@ default one. Measure a build before relying on its duration.</p>
    samples with a retained baseline (see <a href="../benchmarks/">Benchmarks</a>).</li>
 <li>Set the version, which must be the same in <code>pyproject.toml</code>
    (<code>project.version</code>) and in the workspace <code>Cargo.toml</code>
-   (<code>workspace.package.version</code>). All seven workspace crates
+   (<code>workspace.package.version</code>). All eight workspace crates
    (<code>crates/bindings</code>, <code>crates/orm</code>, <code>crates/kiso</code>, <code>crates/mail</code>,
-   <code>crates/template</code>, <code>crates/ratelimit</code>, <code>crates/outbound</code>) inherit <code>version.workspace = true</code>.
+   <code>crates/template</code>, <code>crates/ratelimit</code>, <code>crates/outbound</code>, <code>crates/tls</code>) inherit <code>version.workspace = true</code>.
    Update lockfiles and docsite metadata (<code>uv lock</code>, <code>cargo update --workspace</code>,
    <code>mkdocs.yml</code>, <code>theme/main.html</code>); <code>docsite/hooks.py</code> reads <code>project.version</code>
    from <code>pyproject.toml</code> for the footer version variable.</li>
@@ -329,7 +329,7 @@ benchmark/capture snapshots such as <code>docs/rust-crud-orientation.md</code>,
 <li><code>Cargo.toml</code>: set <code>[workspace.package] version = "0.1.0"</code> (inherited by
   <code>crates/bindings/Cargo.toml</code>, <code>crates/orm/Cargo.toml</code>, <code>crates/kiso/Cargo.toml</code>,
   <code>crates/mail/Cargo.toml</code>, <code>crates/template/Cargo.toml</code>,
-  <code>crates/ratelimit/Cargo.toml</code>, and <code>crates/outbound/Cargo.toml</code>).</li>
+  <code>crates/ratelimit/Cargo.toml</code>, <code>crates/outbound/Cargo.toml</code> and <code>crates/tls/Cargo.toml</code>).</li>
 <li><code>uv.lock</code>, <code>Cargo.lock</code>, and <code>fuzz/Cargo.lock</code>: refresh with the commands below.</li>
 <li><code>mkdocs.yml</code> (<code>copyright</code>), <code>docs/status.md</code>, and
   <code>CHANGELOG.md</code> (<code>[Unreleased]</code> -&gt; <code>[0.1.0] - YYYY-MM-DD</code>).</li>
@@ -500,7 +500,7 @@ later is still produced elsewhere.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 03:11:24 UTC">December 17, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/release.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

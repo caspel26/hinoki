@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="write-rows">Write rows<a class="headerlink" href="#write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>9 min read</span>
           </p>
           
@@ -670,6 +686,11 @@ aborts the whole transaction after that error, so take the lock in a nested
 </code></pre></div>
 <p><code>LockNotAvailable</code> is a <code>DatabaseError</code>; unhandled, it answers <code>500</code> like any
 other. It also reports a lock wait that ran past a server's lock timeout.</p>
+<p>When PostgreSQL, MySQL or MariaDB break a deadlock, the transaction they roll
+back raises <code>hinoki.db.Deadlock</code>, also a <code>DatabaseError</code>. Running the whole
+transaction again is safe for the database (inside a savepoint on PostgreSQL only the savepoint is rolled back); whether it is safe for the
+application depends on what else the code did, so Hinoki repeats only its own
+<a href="../crud/#a-deadlocked-write-is-run-again">generated CRUD writes</a>.</p>
 <table>
 <thead>
 <tr>
@@ -932,7 +953,7 @@ or unchanged row.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries-writes.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

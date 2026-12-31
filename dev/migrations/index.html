@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="migrations">Migrations<a class="headerlink" href="#migrations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>13 min read</span>
           </p>
           
@@ -822,7 +838,8 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>apply<span class
 difference without an applicable waiver stops adoption before it writes a
 baseline. An SQLite <code>TEXT</code> column can back a <code>JsonValue</code> model field when its
 stored values are valid JSON. Columns kept for other systems are listed on
-standard error. Adoption supports PostgreSQL and SQLite apps with no existing
+standard error. <a href="../model-options/#check-constraints">Check constraints</a> are not
+compared: each one is named in a note and recorded unverified. Adoption supports PostgreSQL and SQLite apps with no existing
 migrations.</p>
 <p>Adoption reads live schema waivers from the project's <code>hinoki-rules.toml</code>, or
 the file selected with <code>--waivers FILE</code>. Use the same <code>HNK-DB-003</code> subject as
@@ -1008,7 +1025,7 @@ app keeps its ledger keys, so existing history is not replayed.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/migrations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

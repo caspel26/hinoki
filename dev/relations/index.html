@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="relations">Relations<a class="headerlink" href="#relations" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>11 min read</span>
           </p>
           
@@ -820,7 +836,14 @@ see (the <code>within=</code> scope applies, so a row outside it is neither lock
 revealed), in key order, and
 refuses (<code>LinkLimitExceeded</code>) a write that would leave one of them past its own
 <code>max_items</code>, so the limit cannot be raced past from either side; the reverse
-relation itself holds the library-wide cap. Both ends lock in one order, the
+relation itself holds the library-wide cap of 10,000 links, and one reverse
+write names at most 10,000 rows.</p>
+<p><code>max_items</code> defaults to 1,000 and may be declared from 1 to 1,000,000. Raise it
+only as far as the data needs: one call may name that many keys, and <code>alist()</code>,
+<code>prefetch_related</code> and generated CRUD hold that many links of one owner in
+memory. A row with more than 10,000 links on the reverse side cannot be
+loaded with <code>prefetch_related</code> (<code>StoredLinksOverLimit</code>); filter from the
+declaring model instead. Both ends lock in one order, the
 declaring rows first and then the owner row, so two writers on opposite ends
 never wait for each other. A refused write (<code>LinkLimitExceeded</code>,
 <code>UnknownLinkTarget</code>) undoes its own statements in a savepoint, so a handler
@@ -948,7 +971,7 @@ abstract model. <code>{model}</code> is the only placeholder.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/relations.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

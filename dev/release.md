@@ -32,9 +32,9 @@ default one. Measure a build before relying on its duration.
    samples with a retained baseline (see [Benchmarks](https://hinoki.caspel.dev/dev/benchmarks.md)).
 3. Set the version, which must be the same in `pyproject.toml`
    (`project.version`) and in the workspace `Cargo.toml`
-   (`workspace.package.version`). All seven workspace crates
+   (`workspace.package.version`). All eight workspace crates
    (`crates/bindings`, `crates/orm`, `crates/kiso`, `crates/mail`,
-   `crates/template`, `crates/ratelimit`, `crates/outbound`) inherit `version.workspace = true`.
+   `crates/template`, `crates/ratelimit`, `crates/outbound`, `crates/tls`) inherit `version.workspace = true`.
    Update lockfiles and docsite metadata (`uv lock`, `cargo update --workspace`,
    `mkdocs.yml`, `theme/main.html`); `docsite/hooks.py` reads `project.version`
    from `pyproject.toml` for the footer version variable.
@@ -60,7 +60,7 @@ benchmark/capture snapshots such as `docs/rust-crud-orientation.md`,
 - `Cargo.toml`: set `[workspace.package] version = "0.1.0"` (inherited by
   `crates/bindings/Cargo.toml`, `crates/orm/Cargo.toml`, `crates/kiso/Cargo.toml`,
   `crates/mail/Cargo.toml`, `crates/template/Cargo.toml`,
-  `crates/ratelimit/Cargo.toml`, and `crates/outbound/Cargo.toml`).
+  `crates/ratelimit/Cargo.toml`, `crates/outbound/Cargo.toml` and `crates/tls/Cargo.toml`).
 - `uv.lock`, `Cargo.lock`, and `fuzz/Cargo.lock`: refresh with the commands below.
 - `mkdocs.yml` (`copyright`), `docs/status.md`, and
   `CHANGELOG.md` (`[Unreleased]` -> `[0.1.0] - YYYY-MM-DD`).

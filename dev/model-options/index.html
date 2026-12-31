@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,8 +629,8 @@
           <h1 id="model-options">Model options<a class="headerlink" href="#model-options" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>4 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>6 min read</span>
           </p>
           
         </header>
@@ -739,6 +755,39 @@ distinct columns. A single column uses <code>field(unique=True)</code>.</p>
   rebuilds the table; a rename alone is not destructive, while changed columns
   are reported as destructive because existing rows may violate them.</li>
 </ul>
+<h2 id="check-constraints">Check constraints<a class="headerlink" href="#check-constraints" title="Permanent link">&para;</a></h2>
+<p><code>@db.check(left, operator, right, name=...)</code> compares two columns of the table in
+the database, so it holds for every write, queryset updates included (which run
+no <a href="../model-hooks/#limits">model hook</a>). The operator is one of <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>,
+<code>&gt;=</code>, <code>=</code> and <code>!=</code>.</p>
+<!-- doctest: skip reason="fragment: db is defined outside this block" -->
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@db</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="s2">"starts_on"</span><span class="p">,</span> <span class="s2">"&lt;="</span><span class="p">,</span> <span class="s2">"ends_on"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ck_bookings_dates"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Booking</span><span class="p">(</span><span class="n">Model</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span> <span class="o">=</span> <span class="n">pk</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">uuid4</span><span class="p">)</span>
+    <span class="n">starts_on</span><span class="p">:</span> <span class="n">date</span>
+    <span class="n">ends_on</span><span class="p">:</span> <span class="n">date</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+<ul>
+<li>A row with <code>NULL</code> in either column passes, as in SQL.</li>
+<li>A refused write raises <code>hinoki.db.CheckViolation</code>. It is not translated to
+  <code>409</code> by default; validate in the request <code>Schema</code> or a hook for a message,
+  and keep the constraint as the guarantee.</li>
+<li><code>name=</code> is required and unique among the constraint names. Abstract models
+  cannot declare one, and checks are not inherited. Encrypted columns are
+  refused.</li>
+<li>Both columns have the same stored type (text columns of any length count as
+  one). Planning refuses JSON columns, <code>Decimal</code> columns on SQLite (stored as
+  text) and, on MySQL and MariaDB, a foreign key with <code>OnDelete.SET_NULL</code>.</li>
+<li>A new table renders <code>CONSTRAINT ... CHECK (...)</code>, and SQLite table rebuilds
+  keep it. Adding, changing or removing a check of an existing table is not
+  planned on PostgreSQL, MySQL or MariaDB: write that migration by hand. SQLite
+  plans it as a destructive rebuild.</li>
+<li><code>hinoki check --live</code> and <code>hinoki migrations adopt</code> do not compare check
+  constraints: <code>adopt</code> names them in a note, and you make sure the database has
+  them.</li>
+<li>Conditions other than a comparison of two columns are written by hand in a
+  migration.</li>
+</ul>
 <h2 id="indexes">Indexes<a class="headerlink" href="#indexes" title="Permanent link">&para;</a></h2>
 <p>Use <code>field(index=True)</code> for one ordinary column and <code>@db.indexed(...)</code> for a
 composite index. A <code>foreign_key</code> has no <code>index=</code> option: index it with
@@ -812,13 +861,13 @@ See <a href="../models/#table-and-display-names">table and display names</a>.</p
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#composite-uniqueness">Composite uniqueness</a></li><li><a href="#indexes">Indexes</a></li><li><a href="#default-order">Default order</a></li><li><a href="#update-timestamps">Update timestamps</a></li><li><a href="#names">Names</a></li><li><a href="#rules-for-all-options">Rules for all options</a></li><li><a href="#see-also">See also</a></li></ul>
+            <ul><li><a href="#composite-uniqueness">Composite uniqueness</a></li><li><a href="#check-constraints">Check constraints</a></li><li><a href="#indexes">Indexes</a></li><li><a href="#default-order">Default order</a></li><li><a href="#update-timestamps">Update timestamps</a></li><li><a href="#names">Names</a></li><li><a href="#rules-for-all-options">Rules for all options</a></li><li><a href="#see-also">See also</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/model-options.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

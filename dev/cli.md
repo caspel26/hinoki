@@ -36,6 +36,7 @@ uv run hinoki migrations apply
 | Data | `hinoki migrations plan\|status\|apply\|sql` | Plan and apply migrations for every registered app. | [below](https://hinoki.caspel.dev/dev/cli.md#migrations) |
 | | `hinoki migrations adopt` | Record an existing database as an app's baseline migration; read-only on the database. | [below](https://hinoki.caspel.dev/dev/cli.md#migrations) |
 | | `hinoki db introspect` | Print models for the tables of an existing database; read-only. | [below](https://hinoki.caspel.dev/dev/cli.md#db) |
+| | `hinoki db reencrypt` | Move encrypted columns and lookup hashes to the first keys. | [below](https://hinoki.caspel.dev/dev/cli.md#db) |
 | | `hinoki admin create-superuser\|set-password\|mfa-reencrypt\|mfa-reset` | Manage admin users and their second factor from the terminal. | [below](https://hinoki.caspel.dev/dev/cli.md#admin) |
 | Integrate | `hinoki import openapi SPEC` | Generate a route package from an OpenAPI JSON document; handlers raise `NotImplementedError`. | [Import an OpenAPI document](https://hinoki.caspel.dev/dev/import-openapi.md) |
 | | `hinoki parity run\|init` | Send one request catalogue to two servers and compare status, headers and body; write a starter catalogue from OpenAPI. | [Compare two servers](https://hinoki.caspel.dev/dev/parity.md) |
@@ -219,7 +220,22 @@ On an animated terminal, `plan` and `apply` show a spinner while they work and f
 ```sh
 hinoki db introspect --database postgresql://reader@db.internal/legacy --output legacy/models.py
 hinoki db introspect --tables orgs,members
+hinoki db reencrypt
 ```
+
+`reencrypt [module:app]` runs [`areencrypt()`](https://hinoki.caspel.dev/dev/encryption.md#move-rows-to-a-new-key)
+for every model of the project that has encrypted columns, against the
+application's database and key rings, and prints how many rows each one moved.
+It starts the application's modules but not its `on_startup` and `on_shutdown`
+hooks. A model that fails is reported and the others still run.
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--models MODULE` | model modules to move; repeat; required outside a project | every registered app's models |
+| `--batch-size N` | rows read at a time | `500` |
+
+It exits with 0 when every model was moved, 1 when a model failed and 2 when the
+command could not start or was interrupted (run it again).
 
 `introspect` reads the tables of a database the application did not create and
 prints Hinoki models for them: `@db.table("name")`, typed columns (`varchar(N)`

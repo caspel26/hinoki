@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:55:45 UTC">December 14, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>21 min read</span>
           </p>
           
@@ -767,6 +783,12 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
 <td></td>
 <td><code>hinoki db introspect</code></td>
 <td>Print models for the tables of an existing database; read-only.</td>
+<td><a href="#db">below</a></td>
+</tr>
+<tr>
+<td></td>
+<td><code>hinoki db reencrypt</code></td>
+<td>Move encrypted columns and lookup hashes to the first keys.</td>
 <td><a href="#db">below</a></td>
 </tr>
 <tr>
@@ -955,7 +977,36 @@ hinoki<span class="w"> </span>migrations<span class="w"> </span>--dir<span class
 <h2 id="db"><code>db</code><a class="headerlink" href="#db" title="Permanent link">&para;</a></h2>
 <div class="language-sh highlight"><pre><span></span><code>hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--database<span class="w"> </span>postgresql://reader@db.internal/legacy<span class="w"> </span>--output<span class="w"> </span>legacy/models.py
 hinoki<span class="w"> </span>db<span class="w"> </span>introspect<span class="w"> </span>--tables<span class="w"> </span>orgs,members
+hinoki<span class="w"> </span>db<span class="w"> </span>reencrypt
 </code></pre></div>
+<p><code>reencrypt [module:app]</code> runs <a href="../encryption/#move-rows-to-a-new-key"><code>areencrypt()</code></a>
+for every model of the project that has encrypted columns, against the
+application's database and key rings, and prints how many rows each one moved.
+It starts the application's modules but not its <code>on_startup</code> and <code>on_shutdown</code>
+hooks. A model that fails is reported and the others still run.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--models MODULE</code></td>
+<td>model modules to move; repeat; required outside a project</td>
+<td>every registered app's models</td>
+</tr>
+<tr>
+<td><code>--batch-size N</code></td>
+<td>rows read at a time</td>
+<td><code>500</code></td>
+</tr>
+</tbody>
+</table>
+<p>It exits with 0 when every model was moved, 1 when a model failed and 2 when the
+command could not start or was interrupted (run it again).</p>
 <p><code>introspect</code> reads the tables of a database the application did not create and
 prints Hinoki models for them: <code>@db.table("name")</code>, typed columns (<code>varchar(N)</code>
 as <code>max_length</code>, nullable as <code>| None</code>), <code>pk()</code>, <code>unique</code>, <code>@db.indexed</code>,
@@ -1232,7 +1283,7 @@ uv<span class="w"> </span>run<span class="w"> </span>hinoki<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:55:45 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cli.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

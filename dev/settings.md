@@ -42,7 +42,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 
 | Group | Field | Default | Constraint or effect |
 | --- | --- | --- | --- |
-| `execution` | `sync_workers` | `8` | `1` to `1024` worker threads; [`def` event handlers](https://hinoki.caspel.dev/dev/events.md#threads-of-def-handlers) get further threads of the same number |
+| `execution` | `sync_workers` | `8` | `1` to `1024` worker threads; [`def` event handlers](https://hinoki.caspel.dev/dev/events.md#threads-of-def-handlers) get further threads of the same number, and `def` [hooks inside a transaction](https://hinoki.caspel.dev/dev/crud.md#the-row-a-hook-is-handed) up to one thread per database connection |
 | `execution` | `sync_queue` | `64` | `0` or greater queued calls |
 | `execution` | `request_timeout` | `30.0` seconds | Must be positive; request expiry returns `504` |
 | `execution` | `max_body_bytes` | `1048576` (1 MiB) | `1` to `1073741824` bytes; larger request bodies return `413` |
@@ -138,6 +138,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 | `security` | `hsts_preload` | `false` | Add `preload`; requires subdomains and at least one year of HSTS |
 | `security` | `frame_options` | `sameorigin` | `settings.FrameOptions.DENY` or `.SAMEORIGIN`; `None` (empty in the environment or TOML) sends no header |
 | `security` | `referrer_policy` | `same-origin` | A supported `settings.ReferrerPolicy` enum value |
+| `security` | `trusted_origins` | `()` | Other origins (`https://host[:port]`) whose unsafe requests may use a session or cookie credential ([trusted origins](https://hinoki.caspel.dev/dev/sessions.md#trusted-origins)) |
 | `security` | `excluded_headers` | `()` | `settings.SecurityHeader` names (`x-frame-options`, `referrer-policy`, `x-content-type-options`, `strict-transport-security`) every answer leaves out unless a `Mount` or a status rule says otherwise ([exclusions](https://hinoki.caspel.dev/dev/web-security.md#security-header-exclusions)) |
 | `security` | `status_exclusions` | `()` | Statuses (`100` to `599`) whose answers leave out `status_excluded_headers` instead, before routing too (`400 disallowed_host`, unmatched `404`) |
 | `security` | `status_excluded_headers` | `()` | The `settings.SecurityHeader` names left out of the `status_exclusions` answers; needs `status_exclusions` |
@@ -148,7 +149,7 @@ generated `main.py` passes `openapi_url` and `docs_url` as `Hinoki(...)` argumen
 
 A porting [profile](https://hinoki.caspel.dev/dev/migrating-from-django-ninja.md#the-profile) is not a setting: `Hinoki(profile=...)` takes an object whose effects include functions and classes, which environment variables cannot carry. Precedence is an explicit `Hinoki(...)` argument, then the profile, then settings, then the default. A profile that sets `response` while `settings.response` differs from `ResponseSettings()` is a startup error naming both; `profile.without("response", "cookies")` lets the settings decide.
 
-`settings.DatabaseSettings` is an optional field you declare in your own settings class, not a `settings.AppSettings` group. Its `url` defaults to `sqlite://./.hinoki/local.sqlite3`; `max_size` defaults to `10` connections per worker and must be at least `1`.
+`settings.DatabaseSettings` is an optional field you declare in your own settings class, not a `settings.AppSettings` group. Its `url` defaults to `sqlite://./.hinoki/local.sqlite3`; `max_size` defaults to `10` connections per worker and must be at least `1`. `encryption_keys` (a `Secret` or a tuple, sealing key first; default none) is the key ring of [encrypted model fields](https://hinoki.caspel.dev/dev/encryption.md#encrypt-a-model-column), and `hash_keys`, in the same form, the keys of their [lookup hashes](https://hinoki.caspel.dev/dev/encryption.md#look-up-an-exact-value).
 
 `settings.EmailSettings` is optional in the same way: an `email: settings.EmailSettings` field installs the [email module](https://hinoki.caspel.dev/dev/email.md). Its `backend` (`smtp`, `console` or `memory`) is required and has no default; `password` is a `Secret` (`NOTES_EMAIL__PASSWORD` or `NOTES_EMAIL__PASSWORD_FILE`). Every field, its default and its range are in [send email](https://hinoki.caspel.dev/dev/email.md#settings).
 

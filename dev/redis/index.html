@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="redis">Redis<a class="headerlink" href="#redis" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>5 min read</span>
           </p>
           
@@ -644,6 +660,14 @@ budget shared by every worker and host). The same pool serves <code>Redis.cache<
         <span class="n">SessionModule</span><span class="p">(</span><span class="n">RedisSessionStore</span><span class="p">(),</span> <span class="n">SessionSettings</span><span class="p">(</span><span class="n">csrf_secret</span><span class="o">=</span><span class="sa">b</span><span class="s2">"x"</span> <span class="o">*</span> <span class="mi">32</span><span class="p">)),</span>
     <span class="p">],</span>
 <span class="p">)</span>
+</code></pre></div>
+<h2 id="records-on-the-same-pool">Records on the same pool<a class="headerlink" href="#records-on-the-same-pool" title="Permanent link">&para;</a></h2>
+<p><code>RedisModule</code> provides <code>Redis</code> only: it does not make <code>redis.cache</code> the
+application's cache, so a record called without one raises <code>CacheUnavailable</code>.
+Pass it to the call, or give <code>CacheModule</code> a cache of its own
+(<a href="../cache-records/#using-records">cache records</a>):</p>
+<!-- doctest: skip reason="fragment: Otp and the Redis resource come from the application" -->
+<div class="language-python highlight"><pre><span></span><code><span class="n">code</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Otp</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">cache</span><span class="o">=</span><span class="n">redis</span><span class="o">.</span><span class="n">cache</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="the-contract">The contract<a class="headerlink" href="#the-contract" title="Permanent link">&para;</a></h2>
 <ul>
@@ -817,13 +841,13 @@ shared one.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#the-contract">The contract</a></li><li><a href="#configure-redis-from-settings">Configure Redis from settings</a></li><li><a href="#when-redis-is-unavailable">When Redis is unavailable</a></li><li><a href="#sessions">Sessions</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#typed-commands">Typed commands</a></li><li><a href="#test-it">Test it</a></li></ul>
+            <ul><li><a href="#records-on-the-same-pool">Records on the same pool</a></li><li><a href="#the-contract">The contract</a></li><li><a href="#configure-redis-from-settings">Configure Redis from settings</a></li><li><a href="#when-redis-is-unavailable">When Redis is unavailable</a></li><li><a href="#sessions">Sessions</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#typed-commands">Typed commands</a></li><li><a href="#test-it">Test it</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/redis.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

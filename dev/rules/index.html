@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="check-architecture-with-rules">Check architecture with rules<a class="headerlink" href="#check-architecture-with-rules" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>21 min read</span>
           </p>
           
@@ -909,8 +925,10 @@ lists two sets in its manifest instead,
 <code>Hinoki(...)</code> call names no rules.</p>
 <p>The model rules match the model's <em>module</em> (<code>blog.*</code>) and report unverifiable
 when no model matches, even with <code>*</code>. In a project with <code>hinoki.toml</code>,
-<code>hinoki check</code> first imports the models of every <code>[[apps]]</code> entry, so they are
-found without importing them from the application module. <code>require_access</code> and
+<code>hinoki check</code> and the application's start-up first import the models of every
+<code>[[apps]]</code> entry (a module that cannot be imported stops the start, or is only
+logged with <code>enforce_rules=False</code>), so they are found without importing them from the application
+module. <code>require_access</code> and
 <code>require_atomic</code>
 report unverifiable when a pattern other than <code>*</code> matches no action. Neither
 passes silently.</p>
@@ -1232,7 +1250,7 @@ same ID twice.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/rules.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

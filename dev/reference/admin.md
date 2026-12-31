@@ -94,4 +94,4 @@
 
 - `hinoki.admin.users.mfa.AdminMfaService(accounts: 'AdminAccounts') -> 'None'`: Enrolment, confirmation, challenge, recovery and revocation of one admin. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.admin.users.mfa.AdminMfaService)
 
-- `hinoki.mfakeys.KeyRing(keys: 'Sequence[tuple[str, bytes]]') -> 'None'`: The first key encrypts, all of them decrypt. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.mfakeys.KeyRing)
+- `hinoki.mfakeys.KeyRing(keys: 'Sequence[tuple[str, bytes]]') -> 'None'`: ``hinoki.keyring.KeyRing`` with the admin's messages. [reference](https://hinoki.caspel.dev/dev/reference/admin/#hinoki.mfakeys.KeyRing)

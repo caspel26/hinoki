@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,8 +629,8 @@
           <h1 id="application-sessions">Application sessions<a class="headerlink" href="#application-sessions" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
-            <span>7 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>9 min read</span>
           </p>
           
         </header>
@@ -696,7 +712,7 @@ does not roll back an already-committed SQL transaction. A returned <code>Respon
 with an error status is still a successful handler return. If the handler
 raises, pending changes and cookie changes are discarded.</p>
 <p><code>rotate()</code> issues a fresh token and revokes the old one on successful response;
-use it on login and privilege changes to prevent fixation. <code>invalidate()</code>
+use it on login and privilege changes to prevent fixation. <code>await invalidate()</code>
 revokes the current token and sends a clearing cookie. Revocations are retained
 until the session's absolute expiry, so an already-running request cannot
 restore a revoked token with a stale write. <code>MemorySessionStore</code> drops a revoked
@@ -716,8 +732,8 @@ session or <code>SessionAuth</code> require a valid <code>X-CSRF-Token</code> wh
 an existing session cookie. The token is an HMAC-SHA256 value bound to that
 session; <code>session.csrf_token()</code> returns it for a frontend to place in the
 header. When <code>Origin</code> is present it must match the request origin, and an
-explicit <code>Sec-Fetch-Site: cross-site</code> or <code>same-site</code> is rejected. <code>GET</code>, <code>HEAD</code> and
-<code>OPTIONS</code> are safe methods.</p>
+explicit <code>Sec-Fetch-Site: cross-site</code> or <code>same-site</code> is rejected, unless the
+origin is <a href="#trusted-origins">trusted</a>. <code>GET</code>, <code>HEAD</code> and <code>OPTIONS</code> are safe methods.</p>
 <p>For example, a page or JSON bootstrap action can return <code>session.csrf_token()</code>;
 the browser then sends that value in <code>X-CSRF-Token</code> for writes. A missing or
 invalid token receives 403 <code>csrf_rejected</code>. Store failures fail closed with 503
@@ -737,6 +753,62 @@ unsafe requests can send the returned CSRF token with that cookie.</p>
 sequence of secrets to <code>SessionSettings(csrf_secret=(new_secret, old_secret))</code>:
 the first key signs new tokens and every key verifies existing ones until the
 retired key is removed.</p>
+<h3 id="trusted-origins">Trusted origins<a class="headerlink" href="#trusted-origins" title="Permanent link">&para;</a></h3>
+<p>A frontend on another origin, such as a sibling subdomain, is refused with <code>403</code>
+<code>csrf_rejected</code> until its origin is listed:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">AppSettings</span><span class="p">,</span> <span class="n">CorsSettings</span><span class="p">,</span> <span class="n">SecuritySettings</span>
+
+<span class="n">FRONTEND</span> <span class="o">=</span> <span class="s2">"https://app.example.com"</span>
+<span class="n">settings</span> <span class="o">=</span> <span class="n">AppSettings</span><span class="p">(</span>
+    <span class="n">security</span><span class="o">=</span><span class="n">SecuritySettings</span><span class="p">(</span><span class="n">trusted_origins</span><span class="o">=</span><span class="p">(</span><span class="n">FRONTEND</span><span class="p">,)),</span>
+    <span class="n">cors</span><span class="o">=</span><span class="n">CorsSettings</span><span class="p">(</span>
+        <span class="n">origins</span><span class="o">=</span><span class="p">(</span><span class="n">FRONTEND</span><span class="p">,),</span>
+        <span class="n">credentials</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">headers</span><span class="o">=</span><span class="p">(</span><span class="s2">"content-type"</span><span class="p">,</span> <span class="s2">"x-csrf-token"</span><span class="p">),</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>An entry is <code>scheme://host[:port]</code> with <code>http</code> or <code>https</code>; <code>*</code>, a path or a query
+stop startup. An unsafe request whose <code>Origin</code> is a listed entry (letter case and
+the scheme's default port aside) passes the origin check of session routes and of
+providers with <a href="../authentication/#custom-multi-credential-providers"><code>uses_cookie</code></a>.
+Nothing else changes: a session still needs its <code>X-CSRF-Token</code>, and a request with
+no <code>Origin</code> is judged as before. <code>cors</code> is separate: it lets the frontend's script
+send the headers and read the answer. The admin, WebSocket routes and the
+<a href="../app-mcp/">application MCP endpoint</a> do not use this list.</p>
+<p>A listed origin can write with your users' cookies, so list only origins you control.</p>
+<h2 id="cookie-options">Cookie options<a class="headerlink" href="#cookie-options" title="Permanent link">&para;</a></h2>
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.sessions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Session</span><span class="p">,</span> <span class="n">SessionSettings</span>
+
+<span class="n">policy</span> <span class="o">=</span> <span class="n">SessionSettings</span><span class="p">(</span>
+    <span class="n">csrf_secret</span><span class="o">=</span><span class="sa">b</span><span class="s2">"x"</span> <span class="o">*</span> <span class="mi">32</span><span class="p">,</span>
+    <span class="n">cookie_domain</span><span class="o">=</span><span class="s2">"example.com"</span><span class="p">,</span>  <span class="c1"># shared with every subdomain of example.com</span>
+    <span class="n">cookie_path</span><span class="o">=</span><span class="s2">"/"</span><span class="p">,</span>
+    <span class="n">cookie_samesite</span><span class="o">=</span><span class="s2">"Lax"</span><span class="p">,</span>
+<span class="p">)</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sign_in</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">Session</span><span class="p">,</span> <span class="n">remember</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rotate</span><span class="p">()</span>
+    <span class="c1"># rotate() keeps the lifetime, so set it on every sign-in</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">expire_after</span><span class="p">(</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">30</span> <span class="k">if</span> <span class="n">remember</span> <span class="k">else</span> <span class="mi">14</span><span class="p">))</span>
+</code></pre></div>
+<p>The defaults are a host-only cookie, path <code>/</code> and <code>SameSite=Lax</code>.
+<code>cookie_samesite="None"</code> sends the cookie on requests from other sites; it does not
+relax the origin check above. Options a browser would drop raise <code>ValueError</code> when
+<code>SessionSettings</code> is built: <code>SameSite=None</code> or a <code>__Secure-</code> or <code>__Host-</code> name
+without <code>cookie_secure</code>, a <code>__Host-</code> name with a domain or another path, and a
+<code>cookie_domain</code> that is not a host name of two or more labels (public suffixes such as
+<code>co.uk</code> are not detected). The cookie that ends a session carries the same domain and path.</p>
+<p><code>session.expire_after(lifetime)</code> ends this session that long from now instead of
+<code>absolute_timeout</code>, shorter or longer, and every store keeps it. <code>idle_timeout</code>
+still applies to all sessions, so raise it too for a session that should survive a
+long pause. Another request that is changing the session at the same time stores the
+lifetime it loaded: to shorten a session for certain, <code>rotate()</code> it as well. A
+revoked session stays revoked for an hour past its expiry, so shortening one before
+ending it does not let an older request bring it back.</p>
 <h2 id="stores-migrations-and-limits">Stores, migrations and limits<a class="headerlink" href="#stores-migrations-and-limits" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -771,8 +843,8 @@ On MySQL and MariaDB use <code>0002-subject-collation.mysql.sql</code> for the s
 migration, including for existing stores. Subject matching is case-sensitive,
 so <code>await store.delete_by_subject("aB")</code> leaves sessions for <code>"ab"</code> active. Importing the
 module and starting the worker do not create or alter tables.
-<code>purge_expired()</code> deletes rows past their absolute expiry, including revoked
-token tombstones; revoked rows remain until that expiry.</p>
+<code>purge_expired()</code> deletes rows past their absolute expiry. A revoked token's row is
+a tombstone and is kept for one more hour.</p>
 <p>The database store keeps JSON session data as plain text, so do not put secrets
 in session values unless the application encrypts them before storage or the
 database's at-rest protections meet its policy. Sessions identify a subject for
@@ -821,13 +893,15 @@ and cache migrations.</p>
           <span class="toc__marker" aria-hidden="true"></span>
           
           
-            <ul><li><a href="#state-and-response-lifecycle">State and response lifecycle</a></li><li><a href="#csrf">CSRF</a></li><li><a href="#stores-migrations-and-limits">Stores, migrations and limits</a></li></ul>
+            <ul><li><a href="#state-and-response-lifecycle">State and response lifecycle</a></li><li><a href="#csrf">CSRF</a>
+            <ul><li><a href="#trusted-origins">Trusted origins</a></li></ul>
+          </li><li><a href="#cookie-options">Cookie options</a></li><li><a href="#stores-migrations-and-limits">Stores, migrations and limits</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sessions.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

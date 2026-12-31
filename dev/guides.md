@@ -61,6 +61,10 @@ One page per task. Start with data and endpoints, then add access, rules and run
 
 - [Authentication and access](https://hinoki.caspel.dev/dev/authentication.md): providers resolve a `Caller`; `Access` policies check permissions.
 - [Verify JSON Web Tokens](https://hinoki.caspel.dev/dev/authentication-jwt.md): `JWTAuth` keys, JWKS endpoints, per-token key choice, claims-only tokens on the native lane and token tests.
+- [Encrypt values, sign messages and check one-time codes](https://hinoki.caspel.dev/dev/encryption.md): `KeyRing`, `aead_encrypt`/`aead_decrypt`, `hmac_sign`/`hmac_verify` and TOTP.
+- [QR codes](https://hinoki.caspel.dev/dev/qr-codes.md): the module matrix and a plain SVG.
+- [Images](https://hinoki.caspel.dev/dev/images.md): check an upload and write it back as PNG.
+- [Phone numbers](https://hinoki.caspel.dev/dev/phone-numbers.md): parse and validate them.
 - [Load your application's user](https://hinoki.caspel.dev/dev/user-resolution.md): `Access(user=...)` and `lookup_user(...)` turn a verified `Caller` into your own user object once per request.
 - [Application sessions](https://hinoki.caspel.dev/dev/sessions.md): server-side state, cookie lifecycle, CSRF checks, session authentication and explicit stores.
 - [Cookies, redirects and HTML pages](https://hinoki.caspel.dev/dev/cookies.md): set and delete cookies on a `Response`, read `request.cookies`, `Redirect` with open-redirect checks and `HTML`.

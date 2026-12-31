@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="define-models">Define models<a class="headerlink" href="#define-models" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>18 min read</span>
           </p>
           
@@ -712,7 +728,14 @@ one makes every create pass the value. Opt in to
 <a href="../rules/#an-opt-in-rule-live-defaults"><code>HNK-DB-004</code></a> to have <code>hinoki check
 --live</code> list these columns.</p>
 <p><code>field()</code> takes <code>unique</code>, <code>index</code>, <code>max_length</code>, <code>primary_key</code>, <code>long_text</code>, <code>default</code>, <code>default_factory</code>,
-<code>constraints</code> and <code>validators</code>. The annotation gives the type and nullability.</p>
+<code>constraints</code> and <code>validators</code>, plus <code>repr</code>. The annotation gives the type and nullability.</p>
+<p><code>field(repr=False)</code> leaves a column out of <code>repr(model)</code>, so a value that is
+not encrypted, such as a password hash or a token, does not reach a log through
+<code>%r</code>: <code>password_hash: str = field(max_length=255, repr=False)</code>. Encrypted
+columns are always left out. It changes nothing else: queries, <code>Schema</code>
+responses and the admin still read the column.</p>
+<p><code>field(encrypted=True)</code> keeps a text column sealed in the database; see <a href="../encryption/#encrypt-a-model-column">encrypted model columns</a>.
+<code>field(hash_of="email")</code> adds a <a href="../encryption/#look-up-an-exact-value">keyed-hash lookup column</a> beside one.</p>
 <ul>
 <li><strong>One primary key.</strong> <code>pk()</code> declares it; pass <code>default</code> or
   <code>default_factory</code> when the constructor may omit it. A nullable key
@@ -1088,7 +1111,8 @@ synchronous application rules:</p>
   run on it.</li>
 <li><strong>Failure.</strong> <code>ModelValidationError</code>, before any SQL, with <code>details</code> holding
   each field's <code>path</code>, <code>code</code> and <code>message</code>. In a request it becomes the
-  standard 422 response; the admin shows the messages.</li>
+  standard 422 response, unless an <a href="../errors/#exceptions-you-cannot-change"><code>app.error_handler</code></a>
+  for it is registered; the admin shows the messages.</li>
 <li><strong>Validators</strong> are synchronous, raise <code>ValueError</code> to refuse, perform no I/O
   and do not change the value. Rules about other rows, permissions or current
   state belong in an operation.</li>
@@ -1256,7 +1280,7 @@ partial unique index for live rows needs a custom SQL migration.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:06:01 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/models.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

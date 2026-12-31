@@ -310,7 +310,7 @@
           
           <p class="page-meta" data-search-exclude>
             <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 22:01:43 UTC">December 16, 2026</span></span>
-            <span>46 min read</span>
+            <span>49 min read</span>
           </p>
           
         </header>
@@ -722,6 +722,31 @@ without it, whether or not a decorator is applied.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.orm.Model.refuse_encrypted_options" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">refuse_encrypted_options</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.orm.Model.refuse_encrypted_options" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">refuse_encrypted_options</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Keys, indexes and orders, declared in the class header or inherited,
+cannot use sealed text.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.orm.Model.check_cascade_bound" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">check_cascade_bound</span>
 
@@ -941,6 +966,56 @@ inherited that kind: the caller then starts from nothing.</p>
 
         <p>Composite uniqueness, e.g. <code>unique=[("post_id", "tag_id")]</code> on a
 many-to-many join model. Single columns use <code>field(unique=True)</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.Model.read_encrypted_columns" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">read_encrypted_columns</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.orm.Model.read_encrypted_columns" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">read_encrypted_columns</span><span class="p">(</span>
+    <span class="n">fields</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Field</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Set <code>__encrypted_columns__</code> and the readers that open them.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.Model.read_hashed_columns" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">read_hashed_columns</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.orm.Model.read_hashed_columns" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">read_hashed_columns</span><span class="p">(</span><span class="n">fields</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Field</span><span class="p">[</span><span class="n">Any</span><span class="p">]])</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Set <code>__hashed_columns__</code>, each following an encrypted column.</p>
 
 
     </div>
@@ -1847,6 +1922,26 @@ it sent (every column is sent, defaults and factories applied).</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.orm.Model.load_hashes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">load_hashes</span>
+
+
+<a href="#hinoki.orm.Model.load_hashes" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">load_hashes</span><span class="p">(</span><span class="n">assignments</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]])</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Set the hashes an insert that reads nothing back has written.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.orm.Model.load_stored" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">load_stored</span>
 
@@ -1962,6 +2057,82 @@ it sent (every column is sent, defaults and factories applied).</p>
 </code></pre></div>
 
     <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.Model.hashes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">hashes</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.orm.Model.hashes" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">hashes</span><span class="p">(</span><span class="n">column</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The hashes <code>value</code> can be stored as in the <code>hash_of</code> column, one
+per hash key: <code>filter(email_hash__in=User.hashes("email_hash", value))</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.Model.areencrypt" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">areencrypt</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.orm.Model.areencrypt" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">areencrypt</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">500</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Move every row, deleted ones included, to the first encryption and hash
+keys, filling hashes that are missing; returns how many rows changed.
+<code>updated_at</code>, hooks and events are left alone.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.Model.reencrypt" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">reencrypt</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.orm.Model.reencrypt" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">reencrypt</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">500</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Sync <code>areencrypt</code> for sync handlers.</p>
 
 
     </div>
@@ -3107,11 +3278,15 @@ choose a row's identity (pass it as a keyword when the server does).</p>
     <span class="n">index</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">max_length</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">long_text</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">encrypted</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">context</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">hash_of</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">constraints</span><span class="p">:</span> <span class="n">FieldInfo</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">validators</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(),</span>
     <span class="n">default</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">MISSING</span><span class="p">,</span>
     <span class="n">default_factory</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Any</span><span class="p">]</span>
     <span class="o">|</span> <span class="n">Any</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">MISSING</span><span class="p">,</span>
+    <span class="nb">repr</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span>
 </code></pre></div>
 
@@ -3125,6 +3300,15 @@ single-column index, the same index as <code>@db.indexed("created_at")</code>.</
 <p><code>body: str = field(long_text=True)</code> stores a <code>str</code> in a column that holds
 more than 64 KiB: <code>LONGTEXT</code> on MySQL and MariaDB, <code>TEXT</code> elsewhere. It
 cannot be a key, unique, indexed or have a <code>max_length</code>.</p>
+<p><code>ssn: str = field(encrypted=True)</code> keeps the column sealed with the database's
+key ring; the model holds the text. It cannot be a key, unique, indexed,
+filtered (except <code>__isnull</code>) or ordered by. <code>context</code> replaces
+<code>&lt;table&gt;.&lt;column&gt;</code> as what each value is sealed for.</p>
+<p><code>ssn_hash: str | None = field(hash_of="ssn", index=True)</code> follows the
+encrypted column <code>ssn</code> with a keyed hash, under the database's hash keys:
+<code>filter(ssn_hash__in=Model.hashes("ssn_hash", value))</code> finds an exact value.</p>
+<p><code>password_hash: str = field(repr=False)</code> keeps a value out of <code>repr()</code>;
+encrypted columns are always left out.</p>
 <p>Constraints run before ORM writes. Custom validators are synchronous and
 raise <code>ValueError</code> to refuse a value; they must not perform I/O.</p>
 
@@ -4450,6 +4634,181 @@ model must go through <code>from_row</code>.</p>
 </code></pre></div>
 
     <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.QuerySet.crosses_relations" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">crosses_relations</span>
+
+
+<a href="#hinoki.orm.QuerySet.crosses_relations" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">crosses_relations</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether a condition of this query reads another table's rows.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.QuerySet.locks_row" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">locks_row</span>
+
+
+<a href="#hinoki.orm.QuerySet.locks_row" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">locks_row</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span> <span class="n">hold</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">defer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether <code>lock_for_write</code> locks the row it is asked about. <code>defer</code>
+leaves a relation-path scope unlocked: the caller checks it afterwards.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.QuerySet.lock_for_write" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">lock_for_write</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.orm.QuerySet.lock_for_write" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">lock_for_write</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">hold</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">defer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The query to write the one row <code>key</code> through; used by the writes
+Hinoki makes itself. A query that crosses no relation is returned as it
+is, with the row locked first when <code>hold</code> is set. Otherwise the row is
+locked until the open transaction ends, and the result writes it without
+a join: <code>NotFound</code> when the row has left this query. The lock comes
+first because a database need not recheck a subquery after waiting.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.QuerySet.aget_current" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">aget_current</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.orm.QuerySet.aget_current" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">aget_current</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">M</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p><code>aget</code> for a row the transaction has locked, as it is committed
+now: MySQL and MariaDB answer a plain <code>SELECT</code> from the snapshot.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.QuerySet.check_committed" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">check_committed</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.orm.QuerySet.check_committed" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">check_committed</span><span class="p">(</span><span class="n">dialect</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">lock</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>MySQL and MariaDB: raise <code>NotFound</code> unless a row matches this query
+as committed now. <code>lock</code> is <code>"share"</code> when the rows are only checked
+or already locked, <code>"current"</code> when the caller will write them: two
+writers holding a share lock on one row would deadlock.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.QuerySet.compile_current" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">compile_current</span>
+
+
+<a href="#hinoki.orm.QuerySet.compile_current" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">compile_current</span><span class="p">(</span>
+    <span class="n">dialect</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">lock</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"current"</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>MySQL and MariaDB: the rows of this query as committed now, locked
+for writing, or with <code>lock="share"</code> against writers. <code>compile</code> with
+<code>FOR UPDATE</code> appended would filter on
+the transaction's snapshot.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.orm.QuerySet.locked_for_write" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">locked_for_write</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.orm.QuerySet.locked_for_write" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">locked_for_write</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">QuerySet</span><span class="p">[</span><span class="n">M</span><span class="p">]]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p><code>lock_for_write</code> for a caller that may not be in a transaction.</p>
 
 
     </div>
@@ -8143,11 +8502,11 @@ IANA <code>ZoneInfo</code>). The result rows hold it as an aware <code>datetime<
           
           
             <ul><li><a href="#hinoki.orm.Model">Model</a>
-            <ul><li><a href="#hinoki.orm.Model.NotFound">NotFound</a></li><li><a href="#hinoki.orm.Model.is_new">is_new</a></li><li><a href="#hinoki.orm.Model.is_dirty">is_dirty</a></li><li><a href="#hinoki.orm.Model.changes">changes</a></li><li><a href="#hinoki.orm.Model.changed_fields">changed_fields</a></li><li><a href="#hinoki.orm.Model.is_deleted">is_deleted</a></li><li><a href="#hinoki.orm.Model.set_json_null_columns">set_json_null_columns</a></li><li><a href="#hinoki.orm.Model.check_field_conflicts">check_field_conflicts</a></li><li><a href="#hinoki.orm.Model.check_field_validations">check_field_validations</a></li><li><a href="#hinoki.orm.Model.validate_values">validate_values</a></li><li><a href="#hinoki.orm.Model.check_value">check_value</a></li><li><a href="#hinoki.orm.Model.adopt_mixin_fields">adopt_mixin_fields</a></li><li><a href="#hinoki.orm.Model.option_bases">option_bases</a></li><li><a href="#hinoki.orm.Model.inherit_options">inherit_options</a></li><li><a href="#hinoki.orm.Model.check_cascade_bound">check_cascade_bound</a></li><li><a href="#hinoki.orm.Model.validate_inherited_managed_columns">validate_inherited_managed_columns</a></li><li><a href="#hinoki.orm.Model.inherited_status_tracks">inherited_status_tracks</a></li><li><a href="#hinoki.orm.Model.add_inherited_track">add_inherited_track</a></li><li><a href="#hinoki.orm.Model.keeps_index">keeps_index</a></li><li><a href="#hinoki.orm.Model.check_table">check_table</a></li><li><a href="#hinoki.orm.Model.replace_inherited">replace_inherited</a></li><li><a href="#hinoki.orm.Model.concrete">concrete</a></li><li><a href="#hinoki.orm.Model.check_unique">check_unique</a></li><li><a href="#hinoki.orm.Model.check_names">check_names</a></li><li><a href="#hinoki.orm.Model.check_set_null">check_set_null</a></li><li><a href="#hinoki.orm.Model.check_python_enforced">check_python_enforced</a></li><li><a href="#hinoki.orm.Model.register_relations">register_relations</a></li><li><a href="#hinoki.orm.Model.register_referrers">register_referrers</a></li><li><a href="#hinoki.orm.Model.reverse_name">reverse_name</a></li><li><a href="#hinoki.orm.Model.check_attach">check_attach</a></li><li><a href="#hinoki.orm.Model.attach">attach</a></li><li><a href="#hinoki.orm.Model.row_plan">row_plan</a></li><li><a href="#hinoki.orm.Model.from_row">from_row</a></li><li><a href="#hinoki.orm.Model.json_differences">json_differences</a></li><li><a href="#hinoki.orm.Model.remember">remember</a></li><li><a href="#hinoki.orm.Model.previous">previous</a></li><li><a href="#hinoki.orm.Model.was_changed">was_changed</a></li><li><a href="#hinoki.orm.Model.after_commit">after_commit</a></li><li><a href="#hinoki.orm.Model.before_save">before_save</a></li><li><a href="#hinoki.orm.Model.before_create">before_create</a></li><li><a href="#hinoki.orm.Model.after_create">after_create</a></li><li><a href="#hinoki.orm.Model.after_save">after_save</a></li><li><a href="#hinoki.orm.Model.write_hooks">write_hooks</a></li><li><a href="#hinoki.orm.Model.has_save_effects">has_save_effects</a></li><li><a href="#hinoki.orm.Model.hook_transaction">hook_transaction</a></li><li><a href="#hinoki.orm.Model.run_hooks">run_hooks</a></li><li><a href="#hinoki.orm.Model.asave">asave</a></li><li><a href="#hinoki.orm.Model.save_with">save_with</a></li><li><a href="#hinoki.orm.Model.asoft_delete">asoft_delete</a></li><li><a href="#hinoki.orm.Model.arestore">arestore</a></li><li><a href="#hinoki.orm.Model.ahard_delete">ahard_delete</a></li><li><a href="#hinoki.orm.Model.soft_delete">soft_delete</a></li><li><a href="#hinoki.orm.Model.restore">restore</a></li><li><a href="#hinoki.orm.Model.hard_delete">hard_delete</a></li><li><a href="#hinoki.orm.Model.save_observed">save_observed</a></li><li><a href="#hinoki.orm.Model.event_transaction">event_transaction</a></li><li><a href="#hinoki.orm.Model.aupdate_within">aupdate_within</a></li><li><a href="#hinoki.orm.Model.write_update">write_update</a></li><li><a href="#hinoki.orm.Model.insert">insert</a></li><li><a href="#hinoki.orm.Model.insert_observed">insert_observed</a></li><li><a href="#hinoki.orm.Model.write_insert">write_insert</a></li><li><a href="#hinoki.orm.Model.load_stored">load_stored</a></li><li><a href="#hinoki.orm.Model.save">save</a></li><li><a href="#hinoki.orm.Model.related">related</a></li><li><a href="#hinoki.orm.Model.filter">filter</a></li><li><a href="#hinoki.orm.Model.exclude">exclude</a></li><li><a href="#hinoki.orm.Model.all">all</a></li><li><a href="#hinoki.orm.Model.with_deleted">with_deleted</a></li><li><a href="#hinoki.orm.Model.only_deleted">only_deleted</a></li><li><a href="#hinoki.orm.Model.from_schema">from_schema</a></li><li><a href="#hinoki.orm.Model.acreate">acreate</a></li><li><a href="#hinoki.orm.Model.assign">assign</a></li><li><a href="#hinoki.orm.Model.aupdate_from">aupdate_from</a></li><li><a href="#hinoki.orm.Model.aget">aget</a></li><li><a href="#hinoki.orm.Model.aget_or_none">aget_or_none</a></li><li><a href="#hinoki.orm.Model.aget_as">aget_as</a></li><li><a href="#hinoki.orm.Model.aget_or_none_as">aget_or_none_as</a></li><li><a href="#hinoki.orm.Model.aupdate">aupdate</a></li><li><a href="#hinoki.orm.Model.aupdate_where">aupdate_where</a></li><li><a href="#hinoki.orm.Model.adelete">adelete</a></li><li><a href="#hinoki.orm.Model.aupsert">aupsert</a></li><li><a href="#hinoki.orm.Model.upsert">upsert</a></li><li><a href="#hinoki.orm.Model.abulk_upsert">abulk_upsert</a></li><li><a href="#hinoki.orm.Model.bulk_upsert">bulk_upsert</a></li><li><a href="#hinoki.orm.Model.abulk_create">abulk_create</a></li><li><a href="#hinoki.orm.Model.bulk_instances">bulk_instances</a></li><li><a href="#hinoki.orm.Model.insert_all">insert_all</a></li><li><a href="#hinoki.orm.Model.abulk_update">abulk_update</a></li><li><a href="#hinoki.orm.Model.saved_rows">saved_rows</a></li><li><a href="#hinoki.orm.Model.save_all">save_all</a></li><li><a href="#hinoki.orm.Model.abulk_delete">abulk_delete</a></li><li><a href="#hinoki.orm.Model.delete_key">delete_key</a></li><li><a href="#hinoki.orm.Model.create">create</a></li><li><a href="#hinoki.orm.Model.update_from">update_from</a></li><li><a href="#hinoki.orm.Model.update_where">update_where</a></li><li><a href="#hinoki.orm.Model.get">get</a></li><li><a href="#hinoki.orm.Model.get_or_none">get_or_none</a></li><li><a href="#hinoki.orm.Model.get_as">get_as</a></li><li><a href="#hinoki.orm.Model.get_or_none_as">get_or_none_as</a></li><li><a href="#hinoki.orm.Model.update">update</a></li><li><a href="#hinoki.orm.Model.delete">delete</a></li><li><a href="#hinoki.orm.Model.bulk_create">bulk_create</a></li><li><a href="#hinoki.orm.Model.bulk_update">bulk_update</a></li><li><a href="#hinoki.orm.Model.bulk_delete">bulk_delete</a></li><li><a href="#hinoki.orm.Model.merged_values">merged_values</a></li><li><a href="#hinoki.orm.Model.check_field">check_field</a></li></ul>
+            <ul><li><a href="#hinoki.orm.Model.NotFound">NotFound</a></li><li><a href="#hinoki.orm.Model.is_new">is_new</a></li><li><a href="#hinoki.orm.Model.is_dirty">is_dirty</a></li><li><a href="#hinoki.orm.Model.changes">changes</a></li><li><a href="#hinoki.orm.Model.changed_fields">changed_fields</a></li><li><a href="#hinoki.orm.Model.is_deleted">is_deleted</a></li><li><a href="#hinoki.orm.Model.set_json_null_columns">set_json_null_columns</a></li><li><a href="#hinoki.orm.Model.check_field_conflicts">check_field_conflicts</a></li><li><a href="#hinoki.orm.Model.check_field_validations">check_field_validations</a></li><li><a href="#hinoki.orm.Model.validate_values">validate_values</a></li><li><a href="#hinoki.orm.Model.check_value">check_value</a></li><li><a href="#hinoki.orm.Model.adopt_mixin_fields">adopt_mixin_fields</a></li><li><a href="#hinoki.orm.Model.option_bases">option_bases</a></li><li><a href="#hinoki.orm.Model.inherit_options">inherit_options</a></li><li><a href="#hinoki.orm.Model.refuse_encrypted_options">refuse_encrypted_options</a></li><li><a href="#hinoki.orm.Model.check_cascade_bound">check_cascade_bound</a></li><li><a href="#hinoki.orm.Model.validate_inherited_managed_columns">validate_inherited_managed_columns</a></li><li><a href="#hinoki.orm.Model.inherited_status_tracks">inherited_status_tracks</a></li><li><a href="#hinoki.orm.Model.add_inherited_track">add_inherited_track</a></li><li><a href="#hinoki.orm.Model.keeps_index">keeps_index</a></li><li><a href="#hinoki.orm.Model.check_table">check_table</a></li><li><a href="#hinoki.orm.Model.replace_inherited">replace_inherited</a></li><li><a href="#hinoki.orm.Model.concrete">concrete</a></li><li><a href="#hinoki.orm.Model.check_unique">check_unique</a></li><li><a href="#hinoki.orm.Model.read_encrypted_columns">read_encrypted_columns</a></li><li><a href="#hinoki.orm.Model.read_hashed_columns">read_hashed_columns</a></li><li><a href="#hinoki.orm.Model.check_names">check_names</a></li><li><a href="#hinoki.orm.Model.check_set_null">check_set_null</a></li><li><a href="#hinoki.orm.Model.check_python_enforced">check_python_enforced</a></li><li><a href="#hinoki.orm.Model.register_relations">register_relations</a></li><li><a href="#hinoki.orm.Model.register_referrers">register_referrers</a></li><li><a href="#hinoki.orm.Model.reverse_name">reverse_name</a></li><li><a href="#hinoki.orm.Model.check_attach">check_attach</a></li><li><a href="#hinoki.orm.Model.attach">attach</a></li><li><a href="#hinoki.orm.Model.row_plan">row_plan</a></li><li><a href="#hinoki.orm.Model.from_row">from_row</a></li><li><a href="#hinoki.orm.Model.json_differences">json_differences</a></li><li><a href="#hinoki.orm.Model.remember">remember</a></li><li><a href="#hinoki.orm.Model.previous">previous</a></li><li><a href="#hinoki.orm.Model.was_changed">was_changed</a></li><li><a href="#hinoki.orm.Model.after_commit">after_commit</a></li><li><a href="#hinoki.orm.Model.before_save">before_save</a></li><li><a href="#hinoki.orm.Model.before_create">before_create</a></li><li><a href="#hinoki.orm.Model.after_create">after_create</a></li><li><a href="#hinoki.orm.Model.after_save">after_save</a></li><li><a href="#hinoki.orm.Model.write_hooks">write_hooks</a></li><li><a href="#hinoki.orm.Model.has_save_effects">has_save_effects</a></li><li><a href="#hinoki.orm.Model.hook_transaction">hook_transaction</a></li><li><a href="#hinoki.orm.Model.run_hooks">run_hooks</a></li><li><a href="#hinoki.orm.Model.asave">asave</a></li><li><a href="#hinoki.orm.Model.save_with">save_with</a></li><li><a href="#hinoki.orm.Model.asoft_delete">asoft_delete</a></li><li><a href="#hinoki.orm.Model.arestore">arestore</a></li><li><a href="#hinoki.orm.Model.ahard_delete">ahard_delete</a></li><li><a href="#hinoki.orm.Model.soft_delete">soft_delete</a></li><li><a href="#hinoki.orm.Model.restore">restore</a></li><li><a href="#hinoki.orm.Model.hard_delete">hard_delete</a></li><li><a href="#hinoki.orm.Model.save_observed">save_observed</a></li><li><a href="#hinoki.orm.Model.event_transaction">event_transaction</a></li><li><a href="#hinoki.orm.Model.aupdate_within">aupdate_within</a></li><li><a href="#hinoki.orm.Model.write_update">write_update</a></li><li><a href="#hinoki.orm.Model.insert">insert</a></li><li><a href="#hinoki.orm.Model.insert_observed">insert_observed</a></li><li><a href="#hinoki.orm.Model.write_insert">write_insert</a></li><li><a href="#hinoki.orm.Model.load_hashes">load_hashes</a></li><li><a href="#hinoki.orm.Model.load_stored">load_stored</a></li><li><a href="#hinoki.orm.Model.save">save</a></li><li><a href="#hinoki.orm.Model.related">related</a></li><li><a href="#hinoki.orm.Model.filter">filter</a></li><li><a href="#hinoki.orm.Model.exclude">exclude</a></li><li><a href="#hinoki.orm.Model.all">all</a></li><li><a href="#hinoki.orm.Model.hashes">hashes</a></li><li><a href="#hinoki.orm.Model.areencrypt">areencrypt</a></li><li><a href="#hinoki.orm.Model.reencrypt">reencrypt</a></li><li><a href="#hinoki.orm.Model.with_deleted">with_deleted</a></li><li><a href="#hinoki.orm.Model.only_deleted">only_deleted</a></li><li><a href="#hinoki.orm.Model.from_schema">from_schema</a></li><li><a href="#hinoki.orm.Model.acreate">acreate</a></li><li><a href="#hinoki.orm.Model.assign">assign</a></li><li><a href="#hinoki.orm.Model.aupdate_from">aupdate_from</a></li><li><a href="#hinoki.orm.Model.aget">aget</a></li><li><a href="#hinoki.orm.Model.aget_or_none">aget_or_none</a></li><li><a href="#hinoki.orm.Model.aget_as">aget_as</a></li><li><a href="#hinoki.orm.Model.aget_or_none_as">aget_or_none_as</a></li><li><a href="#hinoki.orm.Model.aupdate">aupdate</a></li><li><a href="#hinoki.orm.Model.aupdate_where">aupdate_where</a></li><li><a href="#hinoki.orm.Model.adelete">adelete</a></li><li><a href="#hinoki.orm.Model.aupsert">aupsert</a></li><li><a href="#hinoki.orm.Model.upsert">upsert</a></li><li><a href="#hinoki.orm.Model.abulk_upsert">abulk_upsert</a></li><li><a href="#hinoki.orm.Model.bulk_upsert">bulk_upsert</a></li><li><a href="#hinoki.orm.Model.abulk_create">abulk_create</a></li><li><a href="#hinoki.orm.Model.bulk_instances">bulk_instances</a></li><li><a href="#hinoki.orm.Model.insert_all">insert_all</a></li><li><a href="#hinoki.orm.Model.abulk_update">abulk_update</a></li><li><a href="#hinoki.orm.Model.saved_rows">saved_rows</a></li><li><a href="#hinoki.orm.Model.save_all">save_all</a></li><li><a href="#hinoki.orm.Model.abulk_delete">abulk_delete</a></li><li><a href="#hinoki.orm.Model.delete_key">delete_key</a></li><li><a href="#hinoki.orm.Model.create">create</a></li><li><a href="#hinoki.orm.Model.update_from">update_from</a></li><li><a href="#hinoki.orm.Model.update_where">update_where</a></li><li><a href="#hinoki.orm.Model.get">get</a></li><li><a href="#hinoki.orm.Model.get_or_none">get_or_none</a></li><li><a href="#hinoki.orm.Model.get_as">get_as</a></li><li><a href="#hinoki.orm.Model.get_or_none_as">get_or_none_as</a></li><li><a href="#hinoki.orm.Model.update">update</a></li><li><a href="#hinoki.orm.Model.delete">delete</a></li><li><a href="#hinoki.orm.Model.bulk_create">bulk_create</a></li><li><a href="#hinoki.orm.Model.bulk_update">bulk_update</a></li><li><a href="#hinoki.orm.Model.bulk_delete">bulk_delete</a></li><li><a href="#hinoki.orm.Model.merged_values">merged_values</a></li><li><a href="#hinoki.orm.Model.check_field">check_field</a></li></ul>
           </li><li><a href="#hinoki.orm.field">field</a></li><li><a href="#hinoki.orm.pk">pk</a></li><li><a href="#hinoki.orm.foreign_key">foreign_key</a></li><li><a href="#hinoki.orm.OnDelete">OnDelete</a>
             <ul><li><a href="#hinoki.orm.OnDelete.RESTRICT">RESTRICT</a></li><li><a href="#hinoki.orm.OnDelete.CASCADE">CASCADE</a></li><li><a href="#hinoki.orm.OnDelete.SET_NULL">SET_NULL</a></li><li><a href="#hinoki.orm.OnDelete.NO_ACTION">NO_ACTION</a></li><li><a href="#hinoki.orm.OnDelete.PROTECT">PROTECT</a></li></ul>
           </li><li><a href="#hinoki.orm.unique">unique</a></li><li><a href="#hinoki.orm.indexed">indexed</a></li><li><a href="#hinoki.orm.table">table</a></li><li><a href="#hinoki.orm.ordered_by">ordered_by</a></li><li><a href="#hinoki.orm.timestamps">timestamps</a></li><li><a href="#hinoki.orm.QuerySet">QuerySet</a>
-            <ul><li><a href="#hinoki.orm.QuerySet.subfilters">subfilters</a></li><li><a href="#hinoki.orm.QuerySet.model">model</a></li><li><a href="#hinoki.orm.QuerySet.filters">filters</a></li><li><a href="#hinoki.orm.QuerySet.order">order</a></li><li><a href="#hinoki.orm.QuerySet.limit_to">limit_to</a></li><li><a href="#hinoki.orm.QuerySet.offset_by">offset_by</a></li><li><a href="#hinoki.orm.QuerySet.loading">loading</a></li><li><a href="#hinoki.orm.QuerySet.implicit_filter_count">implicit_filter_count</a></li><li><a href="#hinoki.orm.QuerySet.lock">lock</a></li><li><a href="#hinoki.orm.QuerySet.derive">derive</a></li><li><a href="#hinoki.orm.QuerySet.has_explicit_write_filter">has_explicit_write_filter</a></li><li><a href="#hinoki.orm.QuerySet.with_subfilters">with_subfilters</a></li><li><a href="#hinoki.orm.QuerySet.filter">filter</a></li><li><a href="#hinoki.orm.QuerySet.deleted_instead">deleted_instead</a></li><li><a href="#hinoki.orm.QuerySet.exclude">exclude</a></li><li><a href="#hinoki.orm.QuerySet.filter_with_links">filter_with_links</a></li><li><a href="#hinoki.orm.QuerySet.with_condition">with_condition</a></li><li><a href="#hinoki.orm.QuerySet.select_related">select_related</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_related">prefetch_related</a></li><li><a href="#hinoki.orm.QuerySet.relation">relation</a></li><li><a href="#hinoki.orm.QuerySet.forward">forward</a></li><li><a href="#hinoki.orm.QuerySet.order_by">order_by</a></li><li><a href="#hinoki.orm.QuerySet.limit">limit</a></li><li><a href="#hinoki.orm.QuerySet.offset">offset</a></li><li><a href="#hinoki.orm.QuerySet.for_update">for_update</a></li><li><a href="#hinoki.orm.QuerySet.refuse_lock">refuse_lock</a></li><li><a href="#hinoki.orm.QuerySet.refuse_cursor_lock">refuse_cursor_lock</a></li><li><a href="#hinoki.orm.QuerySet.check_lock">check_lock</a></li><li><a href="#hinoki.orm.QuerySet.joins">joins</a></li><li><a href="#hinoki.orm.QuerySet.compile">compile</a></li><li><a href="#hinoki.orm.QuerySet.compile_through">compile_through</a></li><li><a href="#hinoki.orm.QuerySet.build">build</a></li><li><a href="#hinoki.orm.QuerySet.load">load</a></li><li><a href="#hinoki.orm.QuerySet.prefetch">prefetch</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_forward">prefetch_forward</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_reverse">prefetch_reverse</a></li><li><a href="#hinoki.orm.QuerySet.uses_stock_builders">uses_stock_builders</a></li><li><a href="#hinoki.orm.QuerySet.joined_plan">joined_plan</a></li><li><a href="#hinoki.orm.QuerySet.fetch">fetch</a></li><li><a href="#hinoki.orm.QuerySet.fetch_compiled">fetch_compiled</a></li><li><a href="#hinoki.orm.QuerySet.afirst">afirst</a></li><li><a href="#hinoki.orm.QuerySet.aget">aget</a></li><li><a href="#hinoki.orm.QuerySet.aupdate">aupdate</a></li><li><a href="#hinoki.orm.QuerySet.adelete">adelete</a></li><li><a href="#hinoki.orm.QuerySet.delete_rows">delete_rows</a></li><li><a href="#hinoki.orm.QuerySet.arestore">arestore</a></li><li><a href="#hinoki.orm.QuerySet.ahard_delete">ahard_delete</a></li><li><a href="#hinoki.orm.QuerySet.hard_delete_rows">hard_delete_rows</a></li><li><a href="#hinoki.orm.QuerySet.update_deleted_marker">update_deleted_marker</a></li><li><a href="#hinoki.orm.QuerySet.delete_observed">delete_observed</a></li><li><a href="#hinoki.orm.QuerySet.refuse_window">refuse_window</a></li><li><a href="#hinoki.orm.QuerySet.acount">acount</a></li><li><a href="#hinoki.orm.QuerySet.aexists">aexists</a></li><li><a href="#hinoki.orm.QuerySet.list">list</a></li><li><a href="#hinoki.orm.QuerySet.first">first</a></li><li><a href="#hinoki.orm.QuerySet.get">get</a></li><li><a href="#hinoki.orm.QuerySet.update">update</a></li><li><a href="#hinoki.orm.QuerySet.delete">delete</a></li><li><a href="#hinoki.orm.QuerySet.restore">restore</a></li><li><a href="#hinoki.orm.QuerySet.hard_delete">hard_delete</a></li><li><a href="#hinoki.orm.QuerySet.count">count</a></li><li><a href="#hinoki.orm.QuerySet.exists">exists</a></li><li><a href="#hinoki.orm.QuerySet.paginate">paginate</a></li><li><a href="#hinoki.orm.QuerySet.project">project</a></li><li><a href="#hinoki.orm.QuerySet.get_as">get_as</a></li><li><a href="#hinoki.orm.QuerySet.get_or_none_as">get_or_none_as</a></li><li><a href="#hinoki.orm.QuerySet.paginate_as">paginate_as</a></li><li><a href="#hinoki.orm.QuerySet.stably_ordered">stably_ordered</a></li><li><a href="#hinoki.orm.QuerySet.aproject">aproject</a></li><li><a href="#hinoki.orm.QuerySet.aget_as">aget_as</a></li><li><a href="#hinoki.orm.QuerySet.aget_or_none_as">aget_or_none_as</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_as">apaginate_as</a></li><li><a href="#hinoki.orm.QuerySet.apaginate">apaginate</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_offset">apaginate_offset</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_cursor">apaginate_cursor</a></li><li><a href="#hinoki.orm.QuerySet.paginate_cursor">paginate_cursor</a></li><li><a href="#hinoki.orm.QuerySet.group_by">group_by</a></li><li><a href="#hinoki.orm.QuerySet.aaggregate">aaggregate</a></li><li><a href="#hinoki.orm.QuerySet.aggregate">aggregate</a></li><li><a href="#hinoki.orm.QuerySet.asum">asum</a></li><li><a href="#hinoki.orm.QuerySet.sum">sum</a></li><li><a href="#hinoki.orm.QuerySet.aavg">aavg</a></li><li><a href="#hinoki.orm.QuerySet.avg">avg</a></li><li><a href="#hinoki.orm.QuerySet.amin">amin</a></li><li><a href="#hinoki.orm.QuerySet.min">min</a></li><li><a href="#hinoki.orm.QuerySet.amax">amax</a></li><li><a href="#hinoki.orm.QuerySet.max">max</a></li></ul>
+            <ul><li><a href="#hinoki.orm.QuerySet.subfilters">subfilters</a></li><li><a href="#hinoki.orm.QuerySet.model">model</a></li><li><a href="#hinoki.orm.QuerySet.filters">filters</a></li><li><a href="#hinoki.orm.QuerySet.order">order</a></li><li><a href="#hinoki.orm.QuerySet.limit_to">limit_to</a></li><li><a href="#hinoki.orm.QuerySet.offset_by">offset_by</a></li><li><a href="#hinoki.orm.QuerySet.loading">loading</a></li><li><a href="#hinoki.orm.QuerySet.implicit_filter_count">implicit_filter_count</a></li><li><a href="#hinoki.orm.QuerySet.lock">lock</a></li><li><a href="#hinoki.orm.QuerySet.derive">derive</a></li><li><a href="#hinoki.orm.QuerySet.has_explicit_write_filter">has_explicit_write_filter</a></li><li><a href="#hinoki.orm.QuerySet.with_subfilters">with_subfilters</a></li><li><a href="#hinoki.orm.QuerySet.filter">filter</a></li><li><a href="#hinoki.orm.QuerySet.deleted_instead">deleted_instead</a></li><li><a href="#hinoki.orm.QuerySet.exclude">exclude</a></li><li><a href="#hinoki.orm.QuerySet.filter_with_links">filter_with_links</a></li><li><a href="#hinoki.orm.QuerySet.with_condition">with_condition</a></li><li><a href="#hinoki.orm.QuerySet.select_related">select_related</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_related">prefetch_related</a></li><li><a href="#hinoki.orm.QuerySet.relation">relation</a></li><li><a href="#hinoki.orm.QuerySet.forward">forward</a></li><li><a href="#hinoki.orm.QuerySet.order_by">order_by</a></li><li><a href="#hinoki.orm.QuerySet.limit">limit</a></li><li><a href="#hinoki.orm.QuerySet.offset">offset</a></li><li><a href="#hinoki.orm.QuerySet.for_update">for_update</a></li><li><a href="#hinoki.orm.QuerySet.refuse_lock">refuse_lock</a></li><li><a href="#hinoki.orm.QuerySet.refuse_cursor_lock">refuse_cursor_lock</a></li><li><a href="#hinoki.orm.QuerySet.check_lock">check_lock</a></li><li><a href="#hinoki.orm.QuerySet.joins">joins</a></li><li><a href="#hinoki.orm.QuerySet.compile">compile</a></li><li><a href="#hinoki.orm.QuerySet.compile_through">compile_through</a></li><li><a href="#hinoki.orm.QuerySet.build">build</a></li><li><a href="#hinoki.orm.QuerySet.load">load</a></li><li><a href="#hinoki.orm.QuerySet.prefetch">prefetch</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_forward">prefetch_forward</a></li><li><a href="#hinoki.orm.QuerySet.prefetch_reverse">prefetch_reverse</a></li><li><a href="#hinoki.orm.QuerySet.uses_stock_builders">uses_stock_builders</a></li><li><a href="#hinoki.orm.QuerySet.joined_plan">joined_plan</a></li><li><a href="#hinoki.orm.QuerySet.fetch">fetch</a></li><li><a href="#hinoki.orm.QuerySet.fetch_compiled">fetch_compiled</a></li><li><a href="#hinoki.orm.QuerySet.afirst">afirst</a></li><li><a href="#hinoki.orm.QuerySet.aget">aget</a></li><li><a href="#hinoki.orm.QuerySet.crosses_relations">crosses_relations</a></li><li><a href="#hinoki.orm.QuerySet.locks_row">locks_row</a></li><li><a href="#hinoki.orm.QuerySet.lock_for_write">lock_for_write</a></li><li><a href="#hinoki.orm.QuerySet.aget_current">aget_current</a></li><li><a href="#hinoki.orm.QuerySet.check_committed">check_committed</a></li><li><a href="#hinoki.orm.QuerySet.compile_current">compile_current</a></li><li><a href="#hinoki.orm.QuerySet.locked_for_write">locked_for_write</a></li><li><a href="#hinoki.orm.QuerySet.aupdate">aupdate</a></li><li><a href="#hinoki.orm.QuerySet.adelete">adelete</a></li><li><a href="#hinoki.orm.QuerySet.delete_rows">delete_rows</a></li><li><a href="#hinoki.orm.QuerySet.arestore">arestore</a></li><li><a href="#hinoki.orm.QuerySet.ahard_delete">ahard_delete</a></li><li><a href="#hinoki.orm.QuerySet.hard_delete_rows">hard_delete_rows</a></li><li><a href="#hinoki.orm.QuerySet.update_deleted_marker">update_deleted_marker</a></li><li><a href="#hinoki.orm.QuerySet.delete_observed">delete_observed</a></li><li><a href="#hinoki.orm.QuerySet.refuse_window">refuse_window</a></li><li><a href="#hinoki.orm.QuerySet.acount">acount</a></li><li><a href="#hinoki.orm.QuerySet.aexists">aexists</a></li><li><a href="#hinoki.orm.QuerySet.list">list</a></li><li><a href="#hinoki.orm.QuerySet.first">first</a></li><li><a href="#hinoki.orm.QuerySet.get">get</a></li><li><a href="#hinoki.orm.QuerySet.update">update</a></li><li><a href="#hinoki.orm.QuerySet.delete">delete</a></li><li><a href="#hinoki.orm.QuerySet.restore">restore</a></li><li><a href="#hinoki.orm.QuerySet.hard_delete">hard_delete</a></li><li><a href="#hinoki.orm.QuerySet.count">count</a></li><li><a href="#hinoki.orm.QuerySet.exists">exists</a></li><li><a href="#hinoki.orm.QuerySet.paginate">paginate</a></li><li><a href="#hinoki.orm.QuerySet.project">project</a></li><li><a href="#hinoki.orm.QuerySet.get_as">get_as</a></li><li><a href="#hinoki.orm.QuerySet.get_or_none_as">get_or_none_as</a></li><li><a href="#hinoki.orm.QuerySet.paginate_as">paginate_as</a></li><li><a href="#hinoki.orm.QuerySet.stably_ordered">stably_ordered</a></li><li><a href="#hinoki.orm.QuerySet.aproject">aproject</a></li><li><a href="#hinoki.orm.QuerySet.aget_as">aget_as</a></li><li><a href="#hinoki.orm.QuerySet.aget_or_none_as">aget_or_none_as</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_as">apaginate_as</a></li><li><a href="#hinoki.orm.QuerySet.apaginate">apaginate</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_offset">apaginate_offset</a></li><li><a href="#hinoki.orm.QuerySet.apaginate_cursor">apaginate_cursor</a></li><li><a href="#hinoki.orm.QuerySet.paginate_cursor">paginate_cursor</a></li><li><a href="#hinoki.orm.QuerySet.group_by">group_by</a></li><li><a href="#hinoki.orm.QuerySet.aaggregate">aaggregate</a></li><li><a href="#hinoki.orm.QuerySet.aggregate">aggregate</a></li><li><a href="#hinoki.orm.QuerySet.asum">asum</a></li><li><a href="#hinoki.orm.QuerySet.sum">sum</a></li><li><a href="#hinoki.orm.QuerySet.aavg">aavg</a></li><li><a href="#hinoki.orm.QuerySet.avg">avg</a></li><li><a href="#hinoki.orm.QuerySet.amin">amin</a></li><li><a href="#hinoki.orm.QuerySet.min">min</a></li><li><a href="#hinoki.orm.QuerySet.amax">amax</a></li><li><a href="#hinoki.orm.QuerySet.max">max</a></li></ul>
           </li><li><a href="#hinoki.orm.F">F</a></li><li><a href="#hinoki.orm.Q">Q</a></li><li><a href="#hinoki.orm.Aggregate">Aggregate</a></li><li><a href="#hinoki.orm.Count">Count</a></li><li><a href="#hinoki.orm.Sum">Sum</a></li><li><a href="#hinoki.orm.Avg">Avg</a></li><li><a href="#hinoki.orm.Min">Min</a></li><li><a href="#hinoki.orm.Max">Max</a></li><li><a href="#hinoki.orm.GroupedQuerySet">GroupedQuerySet</a>
             <ul><li><a href="#hinoki.orm.GroupedQuerySet.query">query</a></li><li><a href="#hinoki.orm.GroupedQuerySet.groups">groups</a></li><li><a href="#hinoki.orm.GroupedQuerySet.order">order</a></li><li><a href="#hinoki.orm.GroupedQuerySet.limit_to">limit_to</a></li><li><a href="#hinoki.orm.GroupedQuerySet.offset_by">offset_by</a></li><li><a href="#hinoki.orm.GroupedQuerySet.order_by">order_by</a></li><li><a href="#hinoki.orm.GroupedQuerySet.limit">limit</a></li><li><a href="#hinoki.orm.GroupedQuerySet.offset">offset</a></li><li><a href="#hinoki.orm.GroupedQuerySet.aaggregate">aaggregate</a></li><li><a href="#hinoki.orm.GroupedQuerySet.aggregate">aggregate</a></li></ul>
           </li><li><a href="#hinoki.pagination.PageParams">PageParams</a></li><li><a href="#hinoki.pagination.Page">Page</a>

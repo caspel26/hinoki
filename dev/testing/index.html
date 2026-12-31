@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,8 +629,8 @@
           <h1 id="test-an-application">Test an application<a class="headerlink" href="#test-an-application" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></span>
-            <span>10 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>11 min read</span>
           </p>
           
         </header>
@@ -638,7 +654,8 @@ through the whole stack, without a network socket:</p>
 <p><code>ASGIClient</code> runs the application's startup (modules, database pool, startup
 hooks and <a href="../rules/">rules</a>) when the block opens and its shutdown when it
 closes. A reply has <code>status</code>, <code>headers</code>, <code>body</code> (decoded JSON, or text) and <code>raw</code>
-bytes.</p>
+bytes. <code>headers</code> is a mapping, so of a header the answer repeats, such as
+<code>set-cookie</code>, it keeps the last value only.</p>
 <h2 id="test-protected-actions">Test protected actions<a class="headerlink" href="#test-protected-actions" title="Permanent link">&para;</a></h2>
 <p><code>token=</code> sends <code>Authorization: Bearer &lt;token&gt;</code>, so a test exercises the real
 provider and policy:</p>
@@ -925,7 +942,7 @@ uv<span class="w"> </span>run<span class="w"> </span>--locked<span class="w"> </
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 04:34:12 UTC">December 14, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/testing.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

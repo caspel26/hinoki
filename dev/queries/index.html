@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="query-and-write-rows">Query and write rows<a class="headerlink" href="#query-and-write-rows" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>12 min read</span>
           </p>
           
@@ -1011,15 +1027,36 @@ metadata.</p>
 <td>case-insensitive <code>LIKE</code></td>
 <td>Escapes <code>%</code>, <code>_</code> and <code>\</code> literally. Rejected on <code>Decimal</code> columns (<code>FieldError</code>).</td>
 </tr>
+<tr>
+<td><code>startswith</code></td>
+<td><code>reference__startswith="inv-"</code></td>
+<td>case-insensitive <code>LIKE</code></td>
+<td>As <code>contains</code>, matched at the start.</td>
+</tr>
+<tr>
+<td><code>endswith</code></td>
+<td><code>email__endswith="@example.com"</code></td>
+<td>case-insensitive <code>LIKE</code></td>
+<td>As <code>contains</code>, matched at the end.</td>
+</tr>
+<tr>
+<td><code>iexact</code></td>
+<td><code>title__iexact="the hobbit"</code></td>
+<td>case-insensitive <code>LIKE</code></td>
+<td>Equality ignoring case.</td>
+</tr>
 </tbody>
 </table>
 <ul>
 <li><code>field__ne=value</code> compiles to <code>&lt;&gt;</code> and <code>field__not_in=[...]</code> to <code>NOT IN</code>: rows
   where the column is <code>NULL</code> are not returned. Add an <code>isnull</code> filter when they
   matter, or use <a href="#exclude-rows"><code>exclude</code></a>, which keeps them.</li>
-<li><code>contains</code> matches text case-insensitively and treats <code>%</code>, <code>_</code> and <code>\</code>
-  literally. SQLite folds ASCII case only; MySQL and MariaDB assume the
-  <code>NO_BACKSLASH_ESCAPES</code> mode is off (the default).</li>
+<li><code>contains</code>, <code>startswith</code>, <code>endswith</code> and <code>iexact</code> match text
+  case-insensitively and treat <code>%</code>, <code>_</code> and <code>\</code> literally. SQLite folds ASCII
+  case only; MySQL and MariaDB assume the <code>NO_BACKSLASH_ESCAPES</code> mode is off
+  (the default). The MySQL family compares by the column's collation, which by
+  default also ignores accents (<code>cafe</code> matches <code>café</code>). A plain index does not
+  serve them.</li>
 <li>Passing <code>None</code> with any operator other than exact equality or <code>ne</code> raises
   <code>FieldError</code>.</li>
 </ul>
@@ -1282,7 +1319,7 @@ the category still limits the delete.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/queries.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

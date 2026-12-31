@@ -363,6 +363,7 @@ ownership, schema requirements and omitting generated actions.</p>
     <span class="n">errors</span><span class="p">:</span> <span class="n">CrudErrors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">input_errors</span><span class="p">:</span> <span class="n">InputErrors</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">fields</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">lock_item</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CrudDeclaration</span>
 </code></pre></div>
 
@@ -388,6 +389,9 @@ Left-out actions are still served and protected by their access.
 <code>links={"tags": all_rows(Tag)}</code> scopes the targets a many-to-many ids field
 (<code>tag_ids</code>) may link and show: a function of the caller's user that returns
 a <code>QuerySet</code> of the target. Every ids field needs an entry.
+<code>lock_item=True</code> locks the row before <code>change</code> and <code>remove</code> read it, so
+they decide from the row as it is; code that locks a parent of the row must
+then lock the row first.
 <code>stable_order=False</code> stops the list from appending the primary key to its
 order, so an unordered query reaches the database unordered (<code>CursorPagination</code>
 needs an order and refuses it); pages are then not stable under writes.
@@ -1799,6 +1803,28 @@ names, plus <code>search</code> and <code>ordering</code> when declared.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="hinoki.filters.FilterSet.check_readable" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">check_readable</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#hinoki.filters.FilterSet.check_readable" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">check_readable</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Model</span><span class="p">],</span> <span class="n">column</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="hinoki.filters.FilterSet.check_column" class="doc doc-heading">
             <span class="doc doc-object-name doc-function-name">check_column</span>
 
@@ -2330,6 +2356,30 @@ direct column scope.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="hinoki.resources.RowScope.parent_model" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">parent_model</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#hinoki.resources.RowScope.parent_model" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="n">parent_model</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">Model</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The model the scoped foreign key of a relation path points at.</p>
+
+    </div>
+
+</div>
+
 
 
 
@@ -2452,6 +2502,32 @@ direct column scope.</p>
 
         <p>Return whether <code>fk_value</code> identifies a live related row inside
 this relation-path scope for <code>caller</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="hinoki.resources.RowScope.target_visible" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">target_visible</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#hinoki.resources.RowScope.target_visible" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span class="nf">target_visible</span><span class="p">(</span>
+    <span class="n">fk_value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">caller</span><span class="p">:</span> <span class="n">Caller</span><span class="p">[</span><span class="n">U</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p><code>target_in_scope</code> without the lock of a MySQL current read.</p>
 
 
     </div>
@@ -2712,13 +2788,13 @@ unique <code>column</code> equals <code>Caller.id</code> (or the verified claim 
           </li><li><a href="#hinoki.resources.CrudDeclaration">CrudDeclaration</a>
             <ul><li><a href="#hinoki.resources.CrudDeclaration.config">config</a></li><li><a href="#hinoki.resources.CrudDeclaration.path">path</a></li><li><a href="#hinoki.resources.CrudDeclaration.module">module</a></li><li><a href="#hinoki.resources.CrudDeclaration.name">name</a></li><li><a href="#hinoki.resources.CrudDeclaration.named">named</a></li><li><a href="#hinoki.resources.CrudDeclaration.generated">generated</a></li><li><a href="#hinoki.resources.CrudDeclaration.built">built</a></li><li><a href="#hinoki.resources.CrudDeclaration.bases">bases</a></li><li><a href="#hinoki.resources.CrudDeclaration.api">api</a></li><li><a href="#hinoki.resources.CrudDeclaration.build">build</a></li></ul>
           </li><li><a href="#hinoki.resources.Crud">Crud</a></li><li><a href="#filters">Filters</a></li><li><a href="#hinoki.filters.FilterSet">FilterSet</a>
-            <ul><li><a href="#hinoki.filters.FilterSet.search">search</a></li><li><a href="#hinoki.filters.FilterSet.ordering">ordering</a></li><li><a href="#hinoki.filters.FilterSet.select">select</a></li><li><a href="#hinoki.filters.FilterSet.extra">extra</a></li><li><a href="#hinoki.filters.FilterSet.fields">fields</a></li><li><a href="#hinoki.filters.FilterSet.plan">plan</a></li><li><a href="#hinoki.filters.FilterSet.conditions">conditions</a></li><li><a href="#hinoki.filters.FilterSet.order">order</a></li><li><a href="#hinoki.filters.FilterSet.search_term">search_term</a></li><li><a href="#hinoki.filters.FilterSet.scope">scope</a></li><li><a href="#hinoki.filters.FilterSet.arranged">arranged</a></li><li><a href="#hinoki.filters.FilterSet.nulls">nulls</a></li><li><a href="#hinoki.filters.FilterSet.selected">selected</a></li><li><a href="#hinoki.filters.FilterSet.collect">collect</a></li><li><a href="#hinoki.filters.FilterSet.build">build</a></li><li><a href="#hinoki.filters.FilterSet.check">check</a></li><li><a href="#hinoki.filters.FilterSet.produced_names">produced_names</a></li><li><a href="#hinoki.filters.FilterSet.check_reserved">check_reserved</a></li><li><a href="#hinoki.filters.FilterSet.check_column">check_column</a></li><li><a href="#hinoki.filters.FilterSet.check_orderable">check_orderable</a></li><li><a href="#hinoki.filters.FilterSet.check_cursor_key">check_cursor_key</a></li><li><a href="#hinoki.filters.FilterSet.parse">parse</a></li><li><a href="#hinoki.filters.FilterSet.parse_fields">parse_fields</a></li><li><a href="#hinoki.filters.FilterSet.assign">assign</a></li><li><a href="#hinoki.filters.FilterSet.is_null">is_null</a></li><li><a href="#hinoki.filters.FilterSet.apply">apply</a></li><li><a href="#hinoki.filters.FilterSet.arrange">arrange</a></li></ul>
+            <ul><li><a href="#hinoki.filters.FilterSet.search">search</a></li><li><a href="#hinoki.filters.FilterSet.ordering">ordering</a></li><li><a href="#hinoki.filters.FilterSet.select">select</a></li><li><a href="#hinoki.filters.FilterSet.extra">extra</a></li><li><a href="#hinoki.filters.FilterSet.fields">fields</a></li><li><a href="#hinoki.filters.FilterSet.plan">plan</a></li><li><a href="#hinoki.filters.FilterSet.conditions">conditions</a></li><li><a href="#hinoki.filters.FilterSet.order">order</a></li><li><a href="#hinoki.filters.FilterSet.search_term">search_term</a></li><li><a href="#hinoki.filters.FilterSet.scope">scope</a></li><li><a href="#hinoki.filters.FilterSet.arranged">arranged</a></li><li><a href="#hinoki.filters.FilterSet.nulls">nulls</a></li><li><a href="#hinoki.filters.FilterSet.selected">selected</a></li><li><a href="#hinoki.filters.FilterSet.collect">collect</a></li><li><a href="#hinoki.filters.FilterSet.build">build</a></li><li><a href="#hinoki.filters.FilterSet.check">check</a></li><li><a href="#hinoki.filters.FilterSet.produced_names">produced_names</a></li><li><a href="#hinoki.filters.FilterSet.check_reserved">check_reserved</a></li><li><a href="#hinoki.filters.FilterSet.check_readable">check_readable</a></li><li><a href="#hinoki.filters.FilterSet.check_column">check_column</a></li><li><a href="#hinoki.filters.FilterSet.check_orderable">check_orderable</a></li><li><a href="#hinoki.filters.FilterSet.check_cursor_key">check_cursor_key</a></li><li><a href="#hinoki.filters.FilterSet.parse">parse</a></li><li><a href="#hinoki.filters.FilterSet.parse_fields">parse_fields</a></li><li><a href="#hinoki.filters.FilterSet.assign">assign</a></li><li><a href="#hinoki.filters.FilterSet.is_null">is_null</a></li><li><a href="#hinoki.filters.FilterSet.apply">apply</a></li><li><a href="#hinoki.filters.FilterSet.arrange">arrange</a></li></ul>
           </li><li><a href="#hinoki.filters.Search">Search</a>
             <ul><li><a href="#hinoki.filters.Search.columns">columns</a></li></ul>
           </li><li><a href="#hinoki.filters.Bounds">Bounds</a>
             <ul><li><a href="#hinoki.filters.Bounds.from_">from_</a></li><li><a href="#hinoki.filters.Bounds.to">to</a></li></ul>
           </li><li><a href="#row-scoping">Row scoping</a></li><li><a href="#hinoki.resources.RowScope">RowScope</a>
-            <ul><li><a href="#hinoki.resources.RowScope.model">model</a></li><li><a href="#hinoki.resources.RowScope.column">column</a></li><li><a href="#hinoki.resources.RowScope.is_relation_path">is_relation_path</a></li><li><a href="#hinoki.resources.RowScope.fk_column">fk_column</a></li><li><a href="#hinoki.resources.RowScope.by">by</a></li><li><a href="#hinoki.resources.RowScope.by_claim">by_claim</a></li><li><a href="#hinoki.resources.RowScope.by_caller">by_caller</a></li><li><a href="#hinoki.resources.RowScope.value_for">value_for</a></li><li><a href="#hinoki.resources.RowScope.target_in_scope">target_in_scope</a></li><li><a href="#hinoki.resources.RowScope.apply">apply</a></li><li><a href="#hinoki.resources.RowScope.for_caller">for_caller</a></li></ul>
+            <ul><li><a href="#hinoki.resources.RowScope.model">model</a></li><li><a href="#hinoki.resources.RowScope.column">column</a></li><li><a href="#hinoki.resources.RowScope.is_relation_path">is_relation_path</a></li><li><a href="#hinoki.resources.RowScope.fk_column">fk_column</a></li><li><a href="#hinoki.resources.RowScope.parent_model">parent_model</a></li><li><a href="#hinoki.resources.RowScope.by">by</a></li><li><a href="#hinoki.resources.RowScope.by_claim">by_claim</a></li><li><a href="#hinoki.resources.RowScope.by_caller">by_caller</a></li><li><a href="#hinoki.resources.RowScope.value_for">value_for</a></li><li><a href="#hinoki.resources.RowScope.target_in_scope">target_in_scope</a></li><li><a href="#hinoki.resources.RowScope.target_visible">target_visible</a></li><li><a href="#hinoki.resources.RowScope.apply">apply</a></li><li><a href="#hinoki.resources.RowScope.for_caller">for_caller</a></li></ul>
           </li><li><a href="#hinoki.resources.all_rows">all_rows</a></li><li><a href="#hinoki.resources.own_rows">own_rows</a></li><li><a href="#hinoki.resources.owned_by">owned_by</a></li><li><a href="#hinoki.resources.from_user">from_user</a></li><li><a href="#hinoki.resources.lookup_user">lookup_user</a></li><li><a href="#hinoki.resources.UserLookup">UserLookup</a></li></ul>
           
         </nav>

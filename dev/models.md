@@ -73,7 +73,16 @@ one makes every create pass the value. Opt in to
 --live` list these columns.
 
 `field()` takes `unique`, `index`, `max_length`, `primary_key`, `long_text`, `default`, `default_factory`,
-`constraints` and `validators`. The annotation gives the type and nullability.
+`constraints` and `validators`, plus `repr`. The annotation gives the type and nullability.
+
+`field(repr=False)` leaves a column out of `repr(model)`, so a value that is
+not encrypted, such as a password hash or a token, does not reach a log through
+`%r`: `password_hash: str = field(max_length=255, repr=False)`. Encrypted
+columns are always left out. It changes nothing else: queries, `Schema`
+responses and the admin still read the column.
+
+`field(encrypted=True)` keeps a text column sealed in the database; see [encrypted model columns](https://hinoki.caspel.dev/dev/encryption.md#encrypt-a-model-column).
+`field(hash_of="email")` adds a [keyed-hash lookup column](https://hinoki.caspel.dev/dev/encryption.md#look-up-an-exact-value) beside one.
 
 * **One primary key.** `pk()` declares it; pass `default` or
   `default_factory` when the constructor may omit it. A nullable key
@@ -353,7 +362,8 @@ class Product(Model):
   run on it.
 * **Failure.** `ModelValidationError`, before any SQL, with `details` holding
   each field's `path`, `code` and `message`. In a request it becomes the
-  standard 422 response; the admin shows the messages.
+  standard 422 response, unless an [`app.error_handler`](https://hinoki.caspel.dev/dev/errors.md#exceptions-you-cannot-change)
+  for it is registered; the admin shows the messages.
 * **Validators** are synchronous, raise `ValueError` to refuse, perform no I/O
   and do not change the value. Rules about other rows, permissions or current
   state belong in an operation.

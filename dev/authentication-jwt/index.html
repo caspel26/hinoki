@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,8 +629,8 @@
           <h1 id="verify-json-web-tokens">Verify JSON Web Tokens<a class="headerlink" href="#verify-json-web-tokens" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
-            <span>11 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>12 min read</span>
           </p>
           
         </header>
@@ -633,7 +649,7 @@ route on the Python pipeline rather than Rust zero-Python auth. Read secrets fro
 <p>Cookie authentication requires a same-origin <code>Origin</code> or <code>Sec-Fetch-Site</code> signal on unsafe HTTP methods. Unsafe cookie-backed JWT routes run through the Python request pipeline so this check is applied before authentication; safe methods can stay on Kiso's native lane. Custom <code>BaseAuth</code> providers that read cookies must set <code>uses_cookie = True</code>. Composed providers inherit the check from children held in instance attributes, lists, tuples, sets or mapping values. This check is separate from the session CSRF token used by <code>SessionAuth</code>.</p>
 <h3 id="asymmetric-keys-rs256-and-es256">Asymmetric keys: <code>RS256</code> and <code>ES256</code><a class="headerlink" href="#asymmetric-keys-rs256-and-es256" title="Permanent link">&para;</a></h3>
 <p>Tokens signed by another service with its private key are verified with its public
-key, given as a <a href="https://www.rfc-editor.org/rfc/rfc7517">JWK</a> mapping:</p>
+key, given <a href="#sign-with-a-private-key-and-read-pem">as PEM</a> or as a <a href="https://www.rfc-editor.org/rfc/rfc7517">JWK</a> mapping:</p>
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/idptokens.py</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
@@ -664,17 +680,46 @@ key, given as a <a href="https://www.rfc-editor.org/rfc/rfc7517">JWK</a> mapping
   that list. A key with private or symmetric members, <code>use</code> other than <code>sig</code>,
   <code>key_ops</code> without <code>verify</code>, an <code>alg</code> that does not fit the key, or an unusable
   size raises <code>ValueError</code> with the reason. <code>x5c</code>, <code>x5u</code> and thumbprints are
-  ignored and never fetched. PEM files are not read.</li>
+  ignored and never fetched.</li>
 <li>The algorithm belongs to the key: the token's <code>alg</code> must equal it. Header
   members that name or carry a key (<code>jku</code>, <code>x5u</code>, <code>jwk</code>, <code>x5c</code>) are never used.</li>
 <li>An <code>ES256</code> signature is not unique: <code>(r, s)</code> and <code>(r, n - s)</code> both verify. Do not
   revoke tokens by their text or hash; use a <code>jti</code> claim.</li>
-<li><code>RS256</code> and <code>ES256</code> keys only verify. With no key that can sign, <code>issue()</code>
-  raises <code>RuntimeError</code>.</li>
+<li><code>issue()</code> signs with the first private key. With only public keys it raises
+  <code>RuntimeError</code>.</li>
 <li>A <code>kid</code> is 1 to 255 printable characters; with several keys each needs its own.</li>
 <li><code>key.public_jwk()</code> returns the public JWK of an <code>RS256</code>, <code>ES256</code> or <code>EdDSA</code> key.</li>
 <li>An unmodified <code>ClaimsJWTAuth</code> with these keys is authenticated by Rust on the
   same routes as with HMAC keys.</li>
+</ul>
+<h3 id="sign-with-a-private-key-and-read-pem">Sign with a private key, and read PEM<a class="headerlink" href="#sign-with-a-private-key-and-read-pem" title="Permanent link">&para;</a></h3>
+<p><code>JWTKey.from_pem(kid, pem)</code> reads one PEM block, given as text, bytes or a
+<code>Secret</code>. Keep a private key in a <code>settings.Secret</code> field, never in the code:</p>
+<!-- doctest: skip reason="the private key comes from the deployment's secrets" -->
+<div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.crypto</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClaimsJWTAuth</span><span class="p">,</span> <span class="n">JWTKey</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Tokens</span><span class="p">(</span><span class="n">ClaimsJWTAuth</span><span class="p">):</span>
+    <span class="n">keys</span> <span class="o">=</span> <span class="p">(</span><span class="n">JWTKey</span><span class="o">.</span><span class="n">from_pem</span><span class="p">(</span><span class="s2">"2026-12"</span><span class="p">,</span> <span class="n">settings</span><span class="o">.</span><span class="n">jwt_private_key</span><span class="p">),)</span>
+    <span class="n">issuer</span> <span class="o">=</span> <span class="s2">"https://api.example.com/"</span>
+    <span class="n">audience</span> <span class="o">=</span> <span class="s2">"notes"</span>
+
+
+<span class="n">token</span> <span class="o">=</span> <span class="n">Tokens</span><span class="p">()</span><span class="o">.</span><span class="n">issue</span><span class="p">({</span><span class="s2">"sub"</span><span class="p">:</span> <span class="s2">"ada"</span><span class="p">},</span> <span class="n">ttl</span><span class="o">=</span><span class="mi">600</span><span class="p">)</span>
+<span class="n">public</span> <span class="o">=</span> <span class="n">Tokens</span><span class="o">.</span><span class="n">keys</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">public_jwk</span><span class="p">()</span>  <span class="c1"># publish this in your JWKS</span>
+</code></pre></div>
+<ul>
+<li>The key says its algorithm: RSA signs <code>RS256</code>, P-256 <code>ES256</code>, Ed25519 <code>EdDSA</code>.
+  Pass <code>algorithm=</code> to refuse anything else.</li>
+<li>A <code>PRIVATE KEY</code> (PKCS#8) or <code>RSA PRIVATE KEY</code> (PKCS#1) block signs and verifies;
+  a <code>PUBLIC KEY</code> block only verifies.</li>
+<li>RSA private keys are 2048, 3072 or 4096 bits with exponent 65537 or more; public
+  keys are 2048 to 8192 bits.</li>
+<li>A P-256 private key must include its public point, as <code>openssl</code> writes it unless
+  told <code>-no_public</code>.</li>
+<li>Encrypted keys and <code>EC PRIVATE KEY</code> (SEC1) blocks are refused. Convert with
+  <code>openssl pkcs8 -topk8 -nocrypt -in key.pem</code>.</li>
+<li>A <code>ValueError</code> says why a block is refused and never quotes the key.</li>
 </ul>
 <h3 id="keys-from-a-jwks-endpoint">Keys from a JWKS endpoint<a class="headerlink" href="#keys-from-a-jwks-endpoint" title="Permanent link">&para;</a></h3>
 <p>An identity provider publishes its current public keys as a JWKS document and
@@ -977,7 +1022,7 @@ first key that can sign and sets <code>iat</code>, <code>exp</code>, and <code>i
 
       <nav class="pager" aria-label="Previous and next page">
         <a class="pager__link pager__link--prev" href="../authentication/"><small>Previous</small><span>Authentication and access</span></a>
-        <a class="pager__link pager__link--next" href="../user-resolution/"><small>Next</small><span>Load your application's user</span></a>
+        <a class="pager__link pager__link--next" href="../encryption/"><small>Next</small><span>Encryption, HMAC and one-time codes</span></a>
       </nav>
     </main>
 
@@ -990,14 +1035,14 @@ first key that can sign and sets <code>iat</code>, <code>exp</code>, and <code>i
           
           
             <ul><li><a href="#verify-json-web-tokens_1">Verify JSON Web Tokens</a>
-            <ul><li><a href="#asymmetric-keys-rs256-and-es256">Asymmetric keys: RS256 and ES256</a></li><li><a href="#keys-from-a-jwks-endpoint">Keys from a JWKS endpoint</a></li><li><a href="#choose-keys-for-each-token">Choose keys for each token</a></li><li><a href="#test-a-provider-that-fetches-keys">Test a provider that fetches keys</a></li></ul>
+            <ul><li><a href="#asymmetric-keys-rs256-and-es256">Asymmetric keys: RS256 and ES256</a></li><li><a href="#sign-with-a-private-key-and-read-pem">Sign with a private key, and read PEM</a></li><li><a href="#keys-from-a-jwks-endpoint">Keys from a JWKS endpoint</a></li><li><a href="#choose-keys-for-each-token">Choose keys for each token</a></li><li><a href="#test-a-provider-that-fetches-keys">Test a provider that fetches keys</a></li></ul>
           </li><li><a href="#claims-only-tokens-on-the-native-lane">Claims-only tokens on the native lane</a></li></ul>
           
         </nav>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/authentication-jwt.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

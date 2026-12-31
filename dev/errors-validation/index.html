@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="validation-binding-and-database-errors">Validation, binding and database errors<a class="headerlink" href="#validation-binding-and-database-errors" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>12 min read</span>
           </p>
           
@@ -879,7 +895,7 @@
 </code></pre></div>
 <p>Pass either a <code>4XX</code> <code>APIError</code> subclass (<code>with errors.on_duplicate(DuplicateNumber):</code>) or <code>status=</code> (default <code>409</code>), <code>code=</code> and <code>message=</code>. Because the raised <code>APIError</code> never commits, any enclosing <code>atomic=True</code> or <code>db.atomic()</code> transaction rolls back before the error response is sent, and no key values or SQL reach the client.</p>
 <p>When <code>security.redirect_https</code> is enabled, a plain HTTP request receives <code>308</code> with an HTTPS <code>Location</code> before routing or body parsing. The redirect requires an explicit <code>allowed_hosts</code> list and preserves the request method and target. A target that is not a path, such as <code>OPTIONS *</code>, is not redirected. See <a href="../web-security/#browser-security-headers-and-https">browser security settings</a>.</p>
-<p><code>ModelValidationError</code> is raised before an ORM insert or update when a Model field constraint or custom validator refuses a value. In an HTTP request it uses the same <code>422 validation_error</code> response shape as Schema validation, including field paths, codes and messages. The admin displays the field messages in its form. Keep Schema validation at the request boundary; Model checks also cover non-HTTP writes. See <a href="../models/#model-field-constraints-and-validators">Model field constraints and validators</a>.</p>
+<p><code>ModelValidationError</code> is raised before an ORM insert or update when a Model field constraint or custom validator refuses a value. In an HTTP request it uses the same <code>422 validation_error</code> response shape unless an <a href="../errors/#exceptions-you-cannot-change"><code>app.error_handler</code></a> for it is registered as Schema validation, including field paths, codes and messages. The admin displays the field messages in its form. Keep Schema validation at the request boundary; Model checks also cover non-HTTP writes. See <a href="../models/#model-field-constraints-and-validators">Model field constraints and validators</a>.</p>
 <p>Every HTTP request receives a request ID in the configured <code>server.request_id_header</code> header (<code>x-request-id</code> by default). Hinoki generates the ID unless <code>server.trust_request_id=True</code> and the request comes from a configured trusted proxy with a valid inbound ID. Built-in error bodies also include <code>request_id</code>. A <code>GET</code> action may <a href="../web-security/#route-header-opt-out">leave the header out</a> (the ID stays in the body and the log). Use the ID to connect a client report with the server log entry. Unhandled exceptions are logged with the ID and returned as <code>500 internal_error</code> without exposing exception text. The <code>debug</code> setting adds the exception type, message and traceback to that answer for development.</p>
         
         <aside class="related" aria-label="Related pages">
@@ -913,7 +929,7 @@
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:32:09 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/errors-validation.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

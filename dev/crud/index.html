@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,8 +629,8 @@
           <h1 id="generate-crud-routes">Generate CRUD routes<a class="headerlink" href="#generate-crud-routes" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
-            <span>21 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>26 min read</span>
           </p>
           
         </header>
@@ -900,7 +916,7 @@ A custom <code>to_schema</code> hook may supply fields that are not model column
         <span class="n">values</span><span class="p">[</span><span class="s2">"reference"</span><span class="p">]</span> <span class="o">=</span> <span class="n">normalised</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">values</span><span class="p">[</span><span class="s2">"reference"</span><span class="p">]))</span>
         <span class="k">return</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">acreate</span><span class="p">(</span><span class="o">**</span><span class="n">values</span><span class="p">)</span>
 </code></pre></div>
-<p>Each hook may be <code>def</code> or <code>async def</code>. Sync hooks run on Hinoki's bounded executor and use the sync ORM methods (<code>Invoice.create(**values)</code>); async hooks run on the event loop and use the async ones. A sync hook must not return an un-awaited coroutine.</p>
+<p>Each hook may be <code>def</code> or <code>async def</code>. Sync hooks run on Hinoki's bounded threads (<a href="#the-row-a-hook-is-handed">which ones</a>) and use the sync ORM methods (<code>Invoice.create(**values)</code>); async hooks run on the event loop and use the async ones. A sync hook must not return an un-awaited coroutine.</p>
 <p>When reads are public, <code>principal</code> is <code>None</code>; when the action has an access policy, it is the authenticated <code>Caller</code>. When every generated action that calls a hook has an access policy, you can annotate the parameter with a non-optional <code>Caller[User]</code> (no <code>| None</code> guard needed). At class declaration Hinoki checks that no public generated action can call a hook expecting a non-optional <code>Caller[...]</code>, and that <code>Caller[User]</code> matches the user type of a parameterized <code>BaseAuth[User]</code> provider; any mismatch raises <code>RegistrationError</code>. For mixed public/protected resources, annotate <code>Caller[User] | None</code> (or <code>Caller[Any] | None</code>).</p>
 <!-- doctest: skip reason="imports notes, a module of the reader's own project or an optional dependency" -->
 <div class="language-python highlight"><pre><span></span><code><span class="c1"># notes/apps/billing/api.py (protected CRUD with typed Caller)</span>
@@ -919,6 +935,80 @@ A custom <code>to_schema</code> hook may supply fields that are not model column
         <span class="k">return</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">account_id</span><span class="o">=</span><span class="n">caller</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">account_id</span><span class="p">)</span>
 </code></pre></div>
 <p>Apply visibility filters (such as <code>archived=False</code>) in <code>get_queryset</code> or <code>filter_queryset</code>, and enforce mandatory tenant or account boundaries with <a href="../crud-scope/#mandatory-row-scope"><code>RowScope</code></a> via <code>scope=</code>; <code>owner=</code> is an independent write safeguard, not read authorization. Relations are never loaded implicitly: load them in <code>to_schema</code>, and in <code>written_queryset</code> for the answer to a write, independently of filters that might hide the changed row from later list requests. Writes are constrained by the mandatory <code>scope=</code>, the query of <code>get_queryset</code>, the primary key and the owner column inside the mutation statement. <code>change</code> and <code>remove</code> must write through that <code>scoped_queryset</code> (call <code>super()</code> to keep the default mutation).</p>
+<p><code>get_queryset</code> may filter across a relation, such as <code>Card.filter(account__owner=caller.id)</code>. For an update or a delete Hinoki first locks the row by its primary key and then applies the whole query as <code>pk IN (SELECT ...)</code>, so the <code>scoped</code> query that <code>change</code> and <code>remove</code> receive can write the row; <code>row.aupdate_within(...)</code> and the admin's <code>save</code>, <code>remove</code>, restore and hard delete do the same. A row that has left the query by then is <code>NotFound</code>. On MySQL and MariaDB a transaction keeps the snapshot of its first read, so the lock is followed by a current read of the query and its subqueries. That read takes shared locks on the related rows (<code>LOCK IN SHARE MODE</code>), so writes under the same parent do not wait for each other, but a hook that then updates a related row can deadlock with another request doing the same, as can code that updates a related row and then this one in one transaction. Both raise <a href="../queries-writes/#lock-rows"><code>Deadlock</code></a>; a generated write is then <a href="#a-deadlocked-write-is-run-again">run again</a>. A bulk <code>aupdate</code> or <code>adelete</code> that you call yourself on a query crossing a relation is still refused.</p>
+<h3 id="the-row-a-hook-is-handed">The row a hook is handed<a class="headerlink" href="#the-row-a-hook-is-handed" title="Permanent link">&para;</a></h3>
+<p>Hinoki does not lock the row before <code>change</code> or <code>remove</code>, so that a hook may
+lock a parent first. <code>item</code> can therefore be older than a write that was still
+open when the request arrived. A resource whose hooks decide from the row (a
+counter, a balance, a state change) passes <code>lock_item=True</code>:</p>
+<!-- doctest: skip reason="the Invoice model and schemas are the reader's own" -->
+<div class="language-python highlight"><pre><span></span><code><span class="nd">@crud</span><span class="p">(</span>
+    <span class="n">Invoice</span><span class="p">,</span>
+    <span class="n">path</span><span class="o">=</span><span class="s2">"/invoices"</span><span class="p">,</span>
+    <span class="n">read</span><span class="o">=</span><span class="n">InvoiceOut</span><span class="p">,</span>
+    <span class="n">update</span><span class="o">=</span><span class="n">InvoicePatch</span><span class="p">,</span>
+    <span class="n">access</span><span class="o">=</span><span class="n">writer</span><span class="p">,</span>
+    <span class="n">lock_item</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Invoices</span><span class="p">(</span><span class="n">API</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">,</span> <span class="n">scoped</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">caller</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">item</span><span class="o">.</span><span class="n">paid</span><span class="p">:</span>  <span class="c1"># the row as it is, locked until the request ends</span>
+            <span class="k">raise</span> <span class="n">Conflict</span><span class="p">(</span><span class="s2">"a paid invoice is not changed"</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">scoped</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">item</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
+</code></pre></div>
+<p>With <code>lock_item=True</code> the row is locked before it is read, so code that also
+locks a parent of the row must lock the row first. A hook can instead lock and
+read the row itself:</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">,</span> <span class="n">scoped</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">caller</span><span class="p">):</span>
+    <span class="n">current</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">item</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">()</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">current</span><span class="o">.</span><span class="n">paid</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">Conflict</span><span class="p">(</span><span class="s2">"a paid invoice is not changed"</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">scoped</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">Invoice</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">item</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">aget</span><span class="p">()</span>
+</code></pre></div>
+<p>Where Hinoki has to lock the row itself (a relation in <code>get_queryset</code>), <code>item</code>
+is already the row as committed after that wait. A row outside the resource's
+query is refused before anything locks it. On MySQL and MariaDB the other rows
+a hook reads keep the transaction's snapshot: lock them with <code>for_update()</code> too.</p>
+<p>On MySQL and MariaDB a relation-path <code>scope=</code> is checked before the hook without
+a lock and again after the write: through <code>scoped</code>, a row that left the scope
+meanwhile is refused with <code>403</code> or <code>404</code> and nothing is written. PostgreSQL does
+not lock the parent: there a parent that changes owner while the request waits
+does not stop the write, so lock the parent in the hook when that matters.</p>
+<p>That guarantee covers writes made through <code>scoped</code>. A hook that writes by primary
+key (<code>item.asave()</code>, or a query of its own) can change a row that moved to
+another tenant while the request waited for it. Write through <code>scoped</code>, or pass
+<code>lock_item=True</code>, which locks the row itself; on PostgreSQL it does not lock the
+parent whose owner a relation-path scope reads. A rerun of a deadlocked write locks the row before
+the hook. When <code>change</code> or <code>remove</code> is not overridden, the parent is locked in
+share mode before the row (for writing on such a rerun).</p>
+<p>When a column the server assigns changes while the request waits for the row,
+the write is run again, so the change is not blamed on the hook.</p>
+<p>A plain <code>def</code> hook that runs inside a transaction does not use the
+<code>execution.sync_workers</code> threads. It runs on a second set, one for each database
+connection, opened on first use: the transaction may hold row locks that every
+handler thread is waiting for.</p>
+<h3 id="a-deadlocked-write-is-run-again">A deadlocked write is run again<a class="headerlink" href="#a-deadlocked-write-is-run-again" title="Permanent link">&para;</a></h3>
+<p>When the database rolls back a generated create, update, delete or restore to
+break a deadlock, Hinoki runs the whole action again in a new transaction, up
+to five times in all. From the second time, MySQL and MariaDB also lock for
+writing the related rows the scope reads, which makes most writers of one parent
+queue; scopes over several relations can still collide.
+The last <code>Deadlock</code> is answered as a server error. Handwritten actions are
+never repeated, nor is a write inside a transaction your code opened.</p>
+<p>A hook can therefore run more than once for one request. Each attempt gets its
+own copy of the input values, but the same <code>caller</code>. What it writes to the
+database is rolled back with the attempt, and so are events and <code>after_commit</code>
+callbacks; anything else, such as a call to another service, is not, and belongs
+in <code>after_commit</code>.</p>
+<div class="language-python highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">change</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">,</span> <span class="n">scoped</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">caller</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">scoped</span><span class="o">.</span><span class="n">aupdate</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+    <span class="n">current_database</span><span class="p">()</span><span class="o">.</span><span class="n">after_commit</span><span class="p">(</span><span class="n">partial</span><span class="p">(</span><span class="n">notify</span><span class="p">,</span> <span class="n">item</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>  <span class="c1"># once</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">Card</span><span class="o">.</span><span class="n">aget</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">item</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+</code></pre></div>
+<p>A resource without hooks that runs on the native lane is not repeated.</p>
+<p>A hook that cannot take the arguments in the table above is a <code>RegistrationError</code> when the class is created; the check reads the signature of the function actually called, so a decorator may adapt the arguments. A method with a hook's name is checked only when a generated action calls it, except <code>get_queryset</code>, which <code>scoped_rows</code> calls too.</p>
 <p>With <code>owner=</code> and generated reads, Hinoki issues a <code>UserWarning</code> when neither <code>scope=</code> nor a <code>get_queryset</code> override bounds the reads. The warning is attributed to the resource declaration. Set <code>scope=</code>, override <code>get_queryset</code>, or omit the read actions. For intentionally public reads, a standard-library warning filter matching <code>&lt;Model&gt;: owner=&lt;column&gt; constrains writes only</code> preserves native-lane eligibility.</p>
 <h3 id="share-helpers-through-a-base-class">Share helpers through a base class<a class="headerlink" href="#share-helpers-through-a-base-class" title="Permanent link">&para;</a></h3>
 <p>The decorated class may derive from <code>API</code> subclasses that hold helpers and extra routes shared by several resources. The generated actions come first in the method resolution order. A base may supply a hook (a <code>get_queryset</code> that builds the owner-scoped query, say), and the decorated class overrides it by declaring it. Two unrelated bases that declare the same hook are a <code>RegistrationError</code> naming both, because the method resolution order would pick one silently: declare the hook on the decorated class and call <code>super()</code> or the base you want. <a href="#inspect-the-generated-routes"><code>hinoki doctor --action</code></a> names the class that supplied each hook. A base that is itself a <code>crud(...)</code> resource, or that declares <code>list</code>, <code>retrieve</code>, <code>create</code>, <code>update</code> or <code>delete</code> while <code>crud(...)</code> generates it, raises <code>RegistrationError</code>. Routes of the base are mounted under the CRUD path.</p>
@@ -946,7 +1036,7 @@ mechanisms across resources, and you can write your own. See
 only those fields. The allowlist is the public <code>read</code> schema (the detail schema for
 the detail); <code>fields=("id", "title")</code> narrows it. A name outside the allowlist, a
 repeated <code>fields</code> or more than 64 names is a <code>422</code>, so a request can never show a
-field the schema leaves out. Without <code>?fields=</code> the answer is unchanged.</p>
+field the schema leaves out. Without <code>?fields=</code> the answer is unchanged. A <code>FilterSet</code> used on its own takes the same parameter by declaring <code>select = Select("id", "title")</code> (<code>from hinoki.filters import Select</code>).</p>
 <!-- doctest: skip reason="fragment: Doc, DocOut and access are defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="nd">@crud</span><span class="p">(</span><span class="n">Doc</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"/docs"</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">DocOut</span><span class="p">,</span> <span class="n">access</span><span class="o">=</span><span class="n">access</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Docs</span><span class="p">(</span><span class="n">UserOwned</span><span class="p">):</span> <span class="o">...</span>
@@ -1033,7 +1123,7 @@ outside the scope answers <code>422 unknown_reference</code> and writes nothing 
 <h3 id="native-lane">Native lane<a class="headerlink" href="#native-lane" title="Permanent link">&para;</a></h3>
 <p>A route with <code>scope=</code> or an ids field runs on the <a href="../kiso/#generated-crud">native lane</a> when the scopes are <code>RowScope.by_claim(...)</code> or <code>RowScope.by_caller(...)</code> on text columns with <code>ClaimsJWTAuth</code>, and every relation it exposes is scoped with <code>all_rows(...)</code>, <code>own_rows(...)</code>, <code>RowScope.by_caller(...)</code>, or <code>RowScope.by_claim(...)</code> (<code>identity_key=caller_id</code> when the resource also sets <code>owner=</code>), the target's key is an <code>int</code>, <code>UUID</code> or <code>str</code>, the read field is a non-nullable <code>set</code> whose only constraint is <code>max_length</code> (at least the relation's <code>max_items</code>), with plain items (no item constraints, enums or literals), the create field is required with a <code>max_length</code> and the update field is <code>... | Unset = UNSET</code>. Rust checks every required <code>RowScope</code> before querying (<code>403</code> on missing or non-string claim), reads the ids of a page with one <code>SELECT</code> on the bridge (a row with more links than <code>max_items</code> is a <code>500</code>: the stored data broke its bound), and on create and update it parses and bounds the set, assigns server <code>scope=</code>/<code>owner=</code>, locks the owner row inside the row scope, checks the targets inside the link scope and replaces the links in the same transaction as the row; the answers (<code>403</code>, <code>404</code>, <code>422</code> <code>unknown_reference</code>, <code>max_length</code>) match the Python lane. A key Rust cannot read (a string longer than the key's <code>max_length</code>, for example) is answered by the Python lane. <code>RowScope.by(...)</code>, a scope callable, an <code>Access(user=...)</code> resolver (reason <code>user_resolver</code>), a <code>link_queryset</code> override, a model or lifecycle hook, or a <code>Linked</code>/<code>Unlinked</code> handler keeps the route on the Python lane, which accepts the same schemas and also an optional create field and any other rule the schema states.</p>
 <h2 id="security-and-validation">Security and validation<a class="headerlink" href="#security-and-validation" title="Permanent link">&para;</a></h2>
-<p>Set <code>owner="author_id"</code> to assign that column from the authenticated caller on create and constrain update and delete. <code>identity_key</code> extracts the owner value from <code>Caller.user</code>; its default reads <code>.id</code>. <code>assign</code> maps additional server-owned columns to functions of the caller's user object. Use <code>from_user("publication_id")</code> (from <code>hinoki</code>) to declare an attribute (or dotted attribute path such as <code>from_user("org.id")</code>) read from <code>Caller.user</code>; any callable such as <code>operator.attrgetter</code> also works:</p>
+<p>Set <code>owner="author_id"</code> to assign that column from the authenticated caller on create and constrain update and delete. <code>identity_key</code> extracts the owner value from <code>Caller.user</code>; its default reads <code>.id</code>. <code>assign</code> maps additional server-owned columns to functions of the caller's user object. Use <code>from_user("publication_id")</code> (from <code>hinoki.resources</code>) to declare an attribute (or dotted attribute path such as <code>from_user("org.id")</code>) read from <code>Caller.user</code>; any callable such as <code>operator.attrgetter</code> also works:</p>
 <!-- doctest: skip reason="fragment: Post is defined outside this block" -->
 <div class="language-python highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">hinoki</span><span class="w"> </span><span class="kn">import</span> <span class="n">crud</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">hinoki.resources</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_user</span>
@@ -1104,7 +1194,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
             <ul><li><a href="#generated-actions">Generated actions</a>
             <ul><li><a href="#access-per-action">Access per action</a></li></ul>
           </li><li><a href="#filter-order-and-search-the-list">Filter, order and search the list</a></li><li><a href="#hooks-in-the-class-form">Hooks in the class form</a>
-            <ul><li><a href="#share-helpers-through-a-base-class">Share helpers through a base class</a></li><li><a href="#built-in-mixins">Built-in mixins</a></li></ul>
+            <ul><li><a href="#the-row-a-hook-is-handed">The row a hook is handed</a></li><li><a href="#a-deadlocked-write-is-run-again">A deadlocked write is run again</a></li><li><a href="#share-helpers-through-a-base-class">Share helpers through a base class</a></li><li><a href="#built-in-mixins">Built-in mixins</a></li></ul>
           </li><li><a href="#field-selection-fields">Field selection: fields=</a></li><li><a href="#domain-actions-and-child-resources">Domain actions and child resources</a></li><li><a href="#row-scope">Row scope</a></li><li><a href="#reuse">Reuse</a></li><li><a href="#many-to-many-fields">Many-to-many fields</a>
             <ul><li><a href="#native-lane">Native lane</a></li></ul>
           </li><li><a href="#security-and-validation">Security and validation</a></li><li><a href="#error-answers">Error answers</a></li><li><a href="#model-hooks-and-kiso">Model hooks and Kiso</a></li><li><a href="#inspect-the-generated-routes">Inspect the generated routes</a></li><li><a href="#customizing-generated-paths-schemas-filters-and-responses">Customizing generated paths, schemas, filters and responses</a></li></ul>
@@ -1113,7 +1203,7 @@ PATCH   /billing/invoices/{item_id}  StaffTokens[billing:manage] notes.apps.bill
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/crud.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

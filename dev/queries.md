@@ -147,13 +147,19 @@ metadata.
 | `not_in` | `status__not_in=["void", "draft"]` | `status NOT IN ($1, $2)` | Takes a sequence/set like `in`; refuses `None` inside it. `NULL` rows do not match, except with an empty list, which matches every row. |
 | `isnull` | `voided_at__isnull=True` | `voided_at IS NULL` | `False` compiles to `IS NOT NULL`. |
 | `contains` | `reference__contains="inv-"` | case-insensitive `LIKE` | Escapes `%`, `_` and `\` literally. Rejected on `Decimal` columns (`FieldError`). |
+| `startswith` | `reference__startswith="inv-"` | case-insensitive `LIKE` | As `contains`, matched at the start. |
+| `endswith` | `email__endswith="@example.com"` | case-insensitive `LIKE` | As `contains`, matched at the end. |
+| `iexact` | `title__iexact="the hobbit"` | case-insensitive `LIKE` | Equality ignoring case. |
 
 * `field__ne=value` compiles to `<>` and `field__not_in=[...]` to `NOT IN`: rows
   where the column is `NULL` are not returned. Add an `isnull` filter when they
   matter, or use [`exclude`](https://hinoki.caspel.dev/dev/queries.md#exclude-rows), which keeps them.
-* `contains` matches text case-insensitively and treats `%`, `_` and `\`
-  literally. SQLite folds ASCII case only; MySQL and MariaDB assume the
-  `NO_BACKSLASH_ESCAPES` mode is off (the default).
+* `contains`, `startswith`, `endswith` and `iexact` match text
+  case-insensitively and treat `%`, `_` and `\` literally. SQLite folds ASCII
+  case only; MySQL and MariaDB assume the `NO_BACKSLASH_ESCAPES` mode is off
+  (the default). The MySQL family compares by the column's collation, which by
+  default also ignores accents (`cafe` matches `café`). A plain index does not
+  serve them.
 * Passing `None` with any operator other than exact equality or `ne` raises
   `FieldError`.
 

@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,8 +629,8 @@
           <h1 id="configure-a-database">Configure a database<a class="headerlink" href="#configure-a-database" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
-            <span>12 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>13 min read</span>
           </p>
           
         </header>
@@ -895,6 +911,13 @@ same plan on that connection. A new SQL shape evicts the least recently used
 plan when the cache is full. After a plan error (<code>0A000</code> or <code>26000</code>), Hinoki
 evicts the entry. Outside a transaction it retries once. Inside a transaction
 the error reaches the caller so the transaction or savepoint can roll back.</p>
+<p>MariaDB 11.6 and later enable <code>innodb_snapshot_isolation</code> by default, which
+turns a locking read or a write of a row changed after the transaction's first
+read into an error. Hinoki locks a row and then reads what is committed, so its
+connections set <code>innodb_snapshot_isolation=OFF</code> for their own session. The
+server's setting and other clients are not changed. Hinoki sends this to MariaDB
+11.6 and later only: if an administrator turned the option on in an earlier
+version, turn it off for the Hinoki user.</p>
 <p>On MySQL and MariaDB, text columns with a binary collation such as
 <code>utf8mb4_bin</code> still return strings. The binary character set identifies binary
 data, including Hinoki's <code>BINARY(16)</code> UUID columns. Low-level reads of
@@ -1102,7 +1125,7 @@ per-backend behaviour.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/databases.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

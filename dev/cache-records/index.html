@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="typed-cache-records">Typed cache records<a class="headerlink" href="#typed-cache-records" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:07 UTC">December 16, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>3 min read</span>
           </p>
           
@@ -657,7 +673,10 @@ stores <code>None</code> as JSON <code>null</code> on create; as for every field
 <code>None</code>.</p>
 <h3 id="using-records">Using records<a class="headerlink" href="#using-records" title="Permanent link">&para;</a></h3>
 <p>Handlers call the records directly: <code>CacheModule</code> makes the application's cache
-available to them. A <code>ValueRecord</code> stores what its type argument names:
+available to them. Every method of both record classes also takes <code>cache=</code> to use
+another one, such as <code>Redis.cache</code> (<a href="../redis/#records-on-the-same-pool">Redis</a>).
+<code>ValueRecord.aset(key, value, ttl=...)</code> and <code>HashRecord.areset_ttl(key, ttl=...)</code>
+replace the record's <code>ttl</code> for that call. A <code>ValueRecord</code> stores what its type argument names:
 <code>ValueRecord[Profile](...)</code> stores <code>Profile</code> and <code>ValueRecord[str](...)</code> stores
 <code>str</code>. <code>schema=</code> says the same thing without the type argument
 (<code>ValueRecord("profile", ttl=60, schema=Profile)</code>), and without either the
@@ -764,7 +783,7 @@ never include stored field values in exception messages.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 23:53:07 UTC">December 16, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/cache-records.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

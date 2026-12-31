@@ -452,7 +452,7 @@ CACHE = {"Cache-Control": "How long the answer may be cached."}
 )
 async def invoice_summary(invoice_id: UUID) -> InvoiceOut | http.Answer:
     cache = [("cache-control", "max-age=60")]
-    row = await Invoice.filter(id=invoice_id).first()
+    row = await Invoice.filter(id=invoice_id).afirst()
     if row is None:
         return http.Answer(Gone(reason="no such invoice"), status=404, headers=cache)
     return http.Answer(InvoiceOut.from_model(row), headers=cache)

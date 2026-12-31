@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,7 +629,7 @@
           <h1 id="sync-and-async-code">Sync and async code<a class="headerlink" href="#sync-and-async-code" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
             <span>6 min read</span>
           </p>
           
@@ -829,7 +845,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
 <p><code>execution.sync_workers</code> (default <code>8</code>) threads serve sync handlers and hooks; <code>execution.sync_queue</code> (default <code>64</code>) requests may wait for one. A full queue answers <code>503 overloaded</code> with <code>Retry-After</code>. Plain <code>def</code> <code>after_commit</code> event handlers use <a href="../events/#threads-of-def-handlers">further threads of the same size</a>, opened on first use. See <a href="../settings/">settings</a>.</p>
 <h2 id="errors-and-edge-cases">Errors and edge cases<a class="headerlink" href="#errors-and-edge-cases" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Sync hooks share the pool with sync handlers.</strong> A flood of bad credentials or slow hooks can fill the queue and turn legitimate sync work into <code>503</code>. Keep sync hooks short, reject malformed credentials before touching the database, and prefer async hooks.</li>
+<li><strong>Sync hooks share the pool with sync handlers</strong>, except inside a transaction (<a href="../crud/#the-row-a-hook-is-handed">there they have one thread per database connection</a>). A flood of bad credentials or slow hooks can fill the queue and turn legitimate sync work into <code>503</code>. Keep sync hooks short, reject malformed credentials before touching the database, and prefer async hooks.</li>
 <li><strong>A sync auth hook runs before the action's transaction opens</strong>, so it is never part of it.</li>
 <li><strong>Sync model calls need a Hinoki sync context</strong>: a sync handler, hook or command, or <code>app.blocking()</code>. <code>SyncClient</code> does not give the test body one: use the async API (an async fixture) there.</li>
 <li><strong>Async only:</strong> module lifespans, admin hooks, background tasks (<code>ctx.tasks.start_soon</code> takes coroutines), raw <code>Database</code> SQL (<code>afetch</code>, <code>afetch_one</code>, <code>aexecute</code>), and <code>Cache.aget_schema</code>/<code>aset_schema</code>/<code>aget_or_set</code> (call the last two from sync code with <code>run_sync(...)</code>). A sync error handler runs on the loop and must not call the ORM; its failure is treated as unhandled.</li>
@@ -870,7 +886,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.</p>
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 24, 2026 17:02:57 UTC">December 24, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/sync-async.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

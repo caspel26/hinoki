@@ -441,6 +441,22 @@
               
             
               
+                <li><a class="side__link" href="../encryption/"><span>Encryption, HMAC and one-time codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../qr-codes/"><span>QR codes</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../images/"><span>Images</span></a></li>
+              
+            
+              
+                <li><a class="side__link" href="../phone-numbers/"><span>Phone numbers</span></a></li>
+              
+            
+              
                 <li><a class="side__link" href="../user-resolution/"><span>Load your application's user</span></a></li>
               
             
@@ -613,8 +629,8 @@
           <h1 id="configure-an-application-with-settings">Configure an application with settings<a class="headerlink" href="#configure-an-application-with-settings" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 17:48:01 UTC">December 19, 2026</span></span>
-            <span>18 min read</span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>19 min read</span>
           </p>
           
         </header>
@@ -665,7 +681,7 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 <td><code>execution</code></td>
 <td><code>sync_workers</code></td>
 <td><code>8</code></td>
-<td><code>1</code> to <code>1024</code> worker threads; <a href="../events/#threads-of-def-handlers"><code>def</code> event handlers</a> get further threads of the same number</td>
+<td><code>1</code> to <code>1024</code> worker threads; <a href="../events/#threads-of-def-handlers"><code>def</code> event handlers</a> get further threads of the same number, and <code>def</code> <a href="../crud/#the-row-a-hook-is-handed">hooks inside a transaction</a> up to one thread per database connection</td>
 </tr>
 <tr>
 <td><code>execution</code></td>
@@ -1239,6 +1255,12 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 </tr>
 <tr>
 <td><code>security</code></td>
+<td><code>trusted_origins</code></td>
+<td><code>()</code></td>
+<td>Other origins (<code>https://host[:port]</code>) whose unsafe requests may use a session or cookie credential (<a href="../sessions/#trusted-origins">trusted origins</a>)</td>
+</tr>
+<tr>
+<td><code>security</code></td>
 <td><code>excluded_headers</code></td>
 <td><code>()</code></td>
 <td><code>settings.SecurityHeader</code> names (<code>x-frame-options</code>, <code>referrer-policy</code>, <code>x-content-type-options</code>, <code>strict-transport-security</code>) every answer leaves out unless a <code>Mount</code> or a status rule says otherwise (<a href="../web-security/#security-header-exclusions">exclusions</a>)</td>
@@ -1282,7 +1304,7 @@ generated <code>main.py</code> passes <code>openapi_url</code> and <code>docs_ur
 </tbody>
 </table>
 <p>A porting <a href="../migrating-from-django-ninja/#the-profile">profile</a> is not a setting: <code>Hinoki(profile=...)</code> takes an object whose effects include functions and classes, which environment variables cannot carry. Precedence is an explicit <code>Hinoki(...)</code> argument, then the profile, then settings, then the default. A profile that sets <code>response</code> while <code>settings.response</code> differs from <code>ResponseSettings()</code> is a startup error naming both; <code>profile.without("response", "cookies")</code> lets the settings decide.</p>
-<p><code>settings.DatabaseSettings</code> is an optional field you declare in your own settings class, not a <code>settings.AppSettings</code> group. Its <code>url</code> defaults to <code>sqlite://./.hinoki/local.sqlite3</code>; <code>max_size</code> defaults to <code>10</code> connections per worker and must be at least <code>1</code>.</p>
+<p><code>settings.DatabaseSettings</code> is an optional field you declare in your own settings class, not a <code>settings.AppSettings</code> group. Its <code>url</code> defaults to <code>sqlite://./.hinoki/local.sqlite3</code>; <code>max_size</code> defaults to <code>10</code> connections per worker and must be at least <code>1</code>. <code>encryption_keys</code> (a <code>Secret</code> or a tuple, sealing key first; default none) is the key ring of <a href="../encryption/#encrypt-a-model-column">encrypted model fields</a>, and <code>hash_keys</code>, in the same form, the keys of their <a href="../encryption/#look-up-an-exact-value">lookup hashes</a>.</p>
 <p><code>settings.EmailSettings</code> is optional in the same way: an <code>email: settings.EmailSettings</code> field installs the <a href="../email/">email module</a>. Its <code>backend</code> (<code>smtp</code>, <code>console</code> or <code>memory</code>) is required and has no default; <code>password</code> is a <code>Secret</code> (<code>NOTES_EMAIL__PASSWORD</code> or <code>NOTES_EMAIL__PASSWORD_FILE</code>). Every field, its default and its range are in <a href="../email/#settings">send email</a>.</p>
 <p><code>settings.CacheSettings</code> is optional in the same way: a <code>cache: settings.CacheSettings</code> field (declared without a default) installs the <a href="../cache/#configure-the-cache-from-settings">cache module</a>, so no <code>modules=</code> entry is needed. With nothing set it is the in-process memory cache. Putting your own <code>CacheModule</code> in <code>modules=</code> next to the field is an error (two caches).</p>
 <table>
@@ -1591,7 +1613,7 @@ uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </sp
         
         <dl class="titleblock">
           <div><dt>Status</dt><dd><span class="chip chip--implemented">implemented</span></dd></div>
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 19, 2026 17:48:01 UTC">December 19, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/settings.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>

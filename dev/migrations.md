@@ -226,7 +226,8 @@ hinoki migrations apply legacy                 # records 0001-adopted, runs no S
 difference without an applicable waiver stops adoption before it writes a
 baseline. An SQLite `TEXT` column can back a `JsonValue` model field when its
 stored values are valid JSON. Columns kept for other systems are listed on
-standard error. Adoption supports PostgreSQL and SQLite apps with no existing
+standard error. [Check constraints](https://hinoki.caspel.dev/dev/model-options.md#check-constraints) are not
+compared: each one is named in a note and recorded unverified. Adoption supports PostgreSQL and SQLite apps with no existing
 migrations.
 
 Adoption reads live schema waivers from the project's `hinoki-rules.toml`, or
