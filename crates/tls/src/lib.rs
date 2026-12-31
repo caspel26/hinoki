@@ -40,11 +40,15 @@ pub fn install() {
 /// A client configuration with the safe protocol versions.
 pub fn client() -> ConfigBuilder<ClientConfig, WantsVerifier> {
     install();
-    ClientConfig::builder()
+    ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .expect("the provider supports the default protocol versions")
 }
 
 /// A server configuration with the safe protocol versions.
 pub fn server() -> ConfigBuilder<ServerConfig, WantsVerifier> {
     install();
-    ServerConfig::builder()
+    ServerConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .expect("the provider supports the default protocol versions")
 }

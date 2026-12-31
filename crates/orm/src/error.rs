@@ -92,7 +92,7 @@ impl DbError {
     pub(crate) fn from_sqlite(err: rusqlite::Error) -> Self {
         use rusqlite::Error::SqliteFailure;
         let extended_code = match &err {
-            SqliteFailure(code, _) => code.extended_code,
+            SqliteFailure(code, _) => code.extended_code.get(),
             _ => {
                 let kind = if matches!(err, rusqlite::Error::ToSqlConversionFailure(_)) {
                     ErrorKind::Type

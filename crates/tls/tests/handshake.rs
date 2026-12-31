@@ -72,6 +72,7 @@ fn a_peer_without_it_negotiates_what_it_did_before() {
 }
 
 #[test]
+#[allow(deprecated)] // the plain builder is what the drivers call
 fn installing_makes_the_plain_builder_work() {
     hinoki_tls::install();
     hinoki_tls::install();
