@@ -25,10 +25,14 @@ fn parse(number: &str, region: Option<Region>) -> Option<(i32, String, bool)> {
     Some((found.country_code, national, found.is_valid()))
 }
 
+/// Country codes of places that have no phone numbers of their own.
+const WITHOUT_NUMBERS: [&str; 7] = ["AQ", "BV", "GS", "HM", "PN", "TF", "UM"];
+
 #[pyfunction]
 #[pyo3(signature = (number, region=None))]
 pub fn phone_parse(number: &str, region: Option<&str>) -> PyResult<Option<(i32, String, bool)>> {
     let region = region
+        .filter(|name| !WITHOUT_NUMBERS.contains(name))
         .map(|name| {
             name.parse::<Region>()
                 .ok()
