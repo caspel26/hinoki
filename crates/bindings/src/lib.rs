@@ -166,6 +166,7 @@ impl PyRouter {
 
 #[pymodule]
 fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    hinoki_tls::install();
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add("CURSOR_MAX_TOKEN", cursor::MAX_TOKEN_CHARS)?;
     m.add_class::<PyRouter>()?;

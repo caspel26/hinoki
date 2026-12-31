@@ -141,6 +141,8 @@ impl MysqlPool {
             .client_found_rows(false)
             .stmt_cache_size(Some(128))
             .into();
+        // mysql_async builds its TLS configuration from the process default.
+        hinoki_tls::install();
         let pool = Pool::new(opts);
         let metrics = pool.metrics();
         Ok(Self(Arc::new(Inner {

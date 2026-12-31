@@ -294,7 +294,7 @@ pub(crate) fn connector(options: &TlsOptions) -> Result<MakeRustlsConnect, ()> {
         }
     }
 
-    let config = rustls::ClientConfig::builder()
+    let config = hinoki_tls::client()
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(MakeRustlsConnect::new(config))

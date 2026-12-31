@@ -398,7 +398,7 @@ fn tls_config() -> &'static Arc<ClientConfig> {
         let mut roots = RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         Arc::new(
-            ClientConfig::builder()
+            hinoki_tls::client()
                 .with_root_certificates(roots)
                 .with_no_client_auth(),
         )

@@ -5,11 +5,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
-// ring is deprecated for lacking post-quantum key exchange; changing provider is
-// a separate decision.
-#[allow(deprecated)]
-use rustls::crypto::ring::default_provider;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::RootCertStore;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::CertificateDer;
 use tokio_rustls::TlsConnector;
@@ -46,16 +42,13 @@ fn add_ca(roots: &mut RootCertStore, pem: &[u8]) -> Result<(), ConfigError> {
 }
 
 /// A connector that trusts the bundled roots and the certificates in `ca_file`.
-#[allow(deprecated)]
 pub(crate) fn connector(ca_file: Option<&Path>) -> Result<TlsConnector, ConfigError> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     if let Some(path) = ca_file {
         add_ca(&mut roots, &read_ca(path)?)?;
     }
-    let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|_| ConfigError("TLS is not available"))?
+    let config = hinoki_tls::client()
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(TlsConnector::from(Arc::new(config)))
