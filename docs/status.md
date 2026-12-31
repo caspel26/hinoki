@@ -44,6 +44,7 @@ The examples are the best way to see the pieces together, in three levels plus a
 * QR codes (`hinoki.qr`) give the module matrix and a plain SVG; there is no PNG output and nothing reads a code. See [QR codes](qr-codes.md). The admin's second factor still shows the key and URI only.
 * `hinoki.images` checks PNG, JPEG, GIF, WEBP and BMP pictures and writes PNG only; there is no cropping, no other output format and no model field for pictures. See [images](images.md).
 * `hinoki.phone` parses and validates phone numbers with metadata fixed per release; it has no national formatting or carrier lookup and no model field. See [phone numbers](phone-numbers.md).
+* TLS connections offer the hybrid post-quantum key exchange `X25519MLKEM768`; certificates and signatures are classic only, and there are no post-quantum primitives in `hinoki.crypto`. See [deployment](deployment.md#post-quantum-key-exchange).
 * There is no maintained Docker image or deployment recipe. `hinoki serve` runs the app on Kiso by default, or on Granian with `--server granian`; container packaging and process orchestration are application deployment choices.
 
 See the [roadmap](https://github.com/caspel26/hinoki/blob/main/ROADMAP.md) for project direction and [contributing](https://github.com/caspel26/hinoki/blob/main/CONTRIBUTING.md) for local checks.

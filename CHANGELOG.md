@@ -24,6 +24,9 @@ What each Hinoki release contains, newest first.
 - **Check constraints**: `@db.check("low", "<=", "high", name=...)` declares a comparison of two columns that the database enforces on every write, on PostgreSQL, SQLite, MySQL and MariaDB.
 > `docs/model-options.md`
 
+- **Post-quantum key exchange**: the Kiso server and Hinoki's database, Redis, HTTP and mail clients offer the hybrid `X25519MLKEM768` group, with the classic groups as fallback.
+> `docs/deployment.md`
+
 - **Phone numbers**: `hinoki.phone.parse` and `is_valid` read and validate phone numbers with libphonenumber's rules.
 > `docs/phone-numbers.md`
 
