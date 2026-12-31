@@ -22,7 +22,8 @@ holds the data.
   level was used.
 * Text picks the numeric, alphanumeric or byte mode by itself (UTF-8). `bytes`
   are always written in byte mode.
-* Data that does not fit raises `ValueError`; the message does not hold the data.
+* Data that does not fit, or text that is not valid Unicode (a lone surrogate),
+  raises `ValueError`; the message does not hold the data.
 
 ## Draw
 
