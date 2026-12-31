@@ -72,3 +72,10 @@ def test_limits_and_secrecy() -> None:
     with pytest.raises(ValueError, match="border"):
         qr.encode("x").svg(border=-1)
     assert "rows" not in repr(qr.encode("x"))
+
+
+def test_text_that_is_not_unicode_is_refused_without_holding_it() -> None:
+    with pytest.raises(ValueError, match="not valid Unicode") as refused:
+        qr.encode("otpauth://totp/a?secret=JBSWY3DP\ud800")
+    assert type(refused.value) is ValueError
+    assert refused.value.__context__ is None
