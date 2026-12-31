@@ -131,10 +131,18 @@ impl MysqlPool {
             .with_ttl_check_interval(Duration::from_secs(30));
         let opts: Opts = OptsBuilder::from_opts(opts)
             .pool_opts(pool_opts)
+            // Hinoki locks a row and then expects to read it as committed now.
+            // MariaDB 11.6 and later turn that into an error by default; the
+            // versioned comment leaves other servers as they are.
+            .setup(vec![
+                "SET SESSION sql_mode=@@sql_mode /*M!110602 , innodb_snapshot_isolation=OFF */",
+            ])
             // Conditional writes depend on changed rows, even for custom URLs.
             .client_found_rows(false)
             .stmt_cache_size(Some(128))
             .into();
+        // mysql_async builds its TLS configuration from the process default.
+        hinoki_tls::install();
         let pool = Pool::new(opts);
         let metrics = pool.metrics();
         Ok(Self(Arc::new(Inner {
@@ -566,9 +574,14 @@ fn error(error: &mysql_async::Error, fallback: ErrorKind) -> DbError {
             1062 => (ErrorKind::Unique, "unique constraint violated"),
             1451 | 1452 => (ErrorKind::ForeignKey, "foreign key constraint violated"),
             1048 => (ErrorKind::NotNull, "not-null constraint violated"),
-            3819 => (ErrorKind::Check, "check constraint violated"),
+            // MySQL answers 3819, MariaDB 4025.
+            3819 | 4025 => (ErrorKind::Check, "check constraint violated"),
             // NOWAIT, and a lock wait that ran past the server's timeout
             3572 | 1205 => (ErrorKind::LockNotAvailable, "row lock not available"),
+            1213 => (
+                ErrorKind::Deadlock,
+                "deadlock: the transaction was rolled back",
+            ),
             _ => (ErrorKind::Other, "database error"),
         };
         let mut result = DbError::new(kind, message);
@@ -590,6 +603,7 @@ mod require_ssl_tests {
     #[test]
     fn a_row_lock_not_taken_has_its_own_kind() {
         for (code, kind) in [
+            (1213, ErrorKind::Deadlock),
             (3572, ErrorKind::LockNotAvailable),
             (1205, ErrorKind::LockNotAvailable),
             (1690, ErrorKind::Other),

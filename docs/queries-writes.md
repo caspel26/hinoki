@@ -67,6 +67,12 @@ async def mark_paid(invoice_id: UUID) -> Invoice:
 `LockNotAvailable` is a `DatabaseError`; unhandled, it answers `500` like any
 other. It also reports a lock wait that ran past a server's lock timeout.
 
+When PostgreSQL, MySQL or MariaDB break a deadlock, the transaction they roll
+back raises `hinoki.db.Deadlock`, also a `DatabaseError`. Running the whole
+transaction again is safe for the database (inside a savepoint on PostgreSQL only the savepoint is rolled back); whether it is safe for the
+application depends on what else the code did, so Hinoki repeats only its own
+[generated CRUD writes](crud.md#a-deadlocked-write-is-run-again).
+
 | On a locked query | Behavior |
 | --- | --- |
 | `await qs`, `afirst`, `aget`, `aexists` and their sync forms | Lock the rows they return. Outside a transaction they raise `DatabaseError`; building the query needs none. |

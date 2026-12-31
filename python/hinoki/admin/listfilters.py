@@ -120,6 +120,8 @@ def locate(
         raise ValueError("is not a column or a relation column")
     if relation is None and column in entry.exclude:
         raise ValueError("is excluded")
+    if column in model.__encrypted_columns__:
+        raise ValueError("is an encrypted column")
     if column in secret(model):
         raise ValueError("is a secret column")
     return model, column, relation

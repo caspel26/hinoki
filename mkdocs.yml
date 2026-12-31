@@ -152,6 +152,10 @@ nav:
       - Security and checks:
           - Authentication and access: authentication.md
           - Verify JSON Web Tokens: authentication-jwt.md
+          - Encryption, HMAC and one-time codes: encryption.md
+          - QR codes: qr-codes.md
+          - Images: images.md
+          - Phone numbers: phone-numbers.md
           - Load your application's user: user-resolution.md
           - Application sessions: sessions.md
           - Cookies, redirects and HTML pages: cookies.md

@@ -2,7 +2,7 @@
 //!
 //! The token's `alg` is only *compared* with the algorithm configured for the
 //! key; it never selects a verifier. Supported: `HS256`, `HS384`, `HS512`,
-//! `EdDSA` (Ed25519) and, for verification only, `RS256` and `ES256`. Header
+//! `EdDSA` (Ed25519), `RS256` and `ES256`. Header
 //! members that name or carry a key (`jku`, `x5u`, `jwk`, `x5c`) are never
 //! read. `none`, `crit` and `zip` are refused. Claims `exp`, `nbf`,
 //! `iat`, `iss` and `aud` are checked here with a caller-supplied clock.
@@ -22,7 +22,7 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
 use sha2::{Sha256, Sha384, Sha512};
 
-use crate::jwk;
+use crate::{jwk, pem};
 
 const MAX_TOKEN: usize = 8192;
 const MAX_LEEWAY: i64 = 120;
@@ -72,20 +72,22 @@ impl Alg {
         }
     }
 
-    /// Whether Hinoki only ever verifies with keys of this algorithm.
-    pub fn verify_only(self) -> bool {
+    /// Whether verifying needs only a public key.
+    pub fn asymmetric(self) -> bool {
         matches!(self, Self::Rs256 | Self::Es256)
     }
 }
 
 /// Key material. For `EdDSA`, `public` marks verify-only keys; otherwise the
-/// bytes are the 32-byte private seed. `RS256` and `ES256` keys are always
-/// public: `u16 BE len(n) || n || e`, and the uncompressed point.
+/// bytes are the 32-byte private seed. For `RS256` and `ES256` the bytes are
+/// always the public key, `u16 BE len(n) || n || e` or the uncompressed point,
+/// and a key that signs also holds its private DER in `signer`.
 pub struct Key {
     pub kid: Option<String>,
     pub alg: Alg,
     pub bytes: Vec<u8>,
     pub public: bool,
+    pub signer: Option<Vec<u8>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -222,7 +224,15 @@ fn sign_bytes(key: &Key, message: &[u8]) -> Result<Vec<u8>, Fail> {
                 .to_bytes()
                 .to_vec())
         }
-        Alg::Rs256 | Alg::Es256 => Err(Fail::Key),
+        Alg::Rs256 | Alg::Es256 => sign_asymmetric(key, message).ok_or(Fail::Key),
+    }
+}
+
+fn sign_asymmetric(key: &Key, message: &[u8]) -> Option<Vec<u8>> {
+    let der = key.signer.as_deref()?;
+    match key.alg {
+        Alg::Rs256 => pem::sign_rsa(der, message),
+        _ => pem::sign_ec(der, message),
     }
 }
 
@@ -464,21 +474,59 @@ pub fn decode_claims(
     decode_verified(token, keys, rules).map(|(_, claims)| claims)
 }
 
-fn check_public_key(alg: Alg, bytes: &[u8], public: bool) -> PyResult<()> {
-    if !alg.verify_only() {
-        return Ok(());
-    }
-    let usable = match alg {
-        Alg::Rs256 => jwk::rsa_parts(bytes).is_some(),
-        _ => jwk::es256_point(bytes),
+/// The public material and the private DER of an `RS256` or `ES256` key.
+fn asymmetric_parts(
+    alg: Alg,
+    bytes: Vec<u8>,
+    public: bool,
+) -> PyResult<(Vec<u8>, Option<Vec<u8>>)> {
+    let usable = match (public, alg) {
+        (true, Alg::Rs256) => jwk::rsa_parts(&bytes).is_some(),
+        (true, _) => jwk::es256_point(&bytes),
+        (false, _) => return private_parts(alg, bytes),
     };
-    if public && usable {
-        return Ok(());
+    if usable {
+        return Ok((bytes, None));
     }
     Err(PyValueError::new_err(format!(
         "{} needs a public key in canonical form",
         alg.name()
     )))
+}
+
+fn private_parts(alg: Alg, der: Vec<u8>) -> PyResult<(Vec<u8>, Option<Vec<u8>>)> {
+    let public = match alg {
+        Alg::Rs256 => pem::rsa_public_half(&der),
+        _ => pem::ec_public_half(&der),
+    };
+    let public = public.ok_or_else(|| unusable_private(alg))?;
+    Ok((public, Some(der)))
+}
+
+fn unusable_private(alg: Alg) -> PyErr {
+    let needs = match alg {
+        Alg::Rs256 => "an RSA private key of 2048, 3072 or 4096 bits with exponent 65537 or more",
+        _ => "a P-256 private key in PKCS#8 that includes its public point",
+    };
+    PyValueError::new_err(format!(
+        "{} signs with {needs}; a public key can verify only: use JWTKey.from_jwk",
+        alg.name()
+    ))
+}
+
+/// A public Ed25519 key that no signature can be checked against, or that any
+/// signer can satisfy, is refused when it is configured.
+fn check_ed25519_public(bytes: &[u8]) -> PyResult<()> {
+    let usable = <[u8; 32]>::try_from(bytes)
+        .ok()
+        .and_then(|raw| VerifyingKey::from_bytes(&raw).ok())
+        .is_some_and(|key| !key.is_weak());
+    if usable {
+        return Ok(());
+    }
+    Err(PyValueError::new_err(
+        "this is not a usable Ed25519 public key",
+    ))
 }
 
 pub(crate) fn key_from(
@@ -496,12 +544,20 @@ pub(crate) fn key_from(
             )));
         }
     }
-    check_public_key(alg, &bytes, public)?;
+    if alg == Alg::EdDsa && public {
+        check_ed25519_public(&bytes)?;
+    }
+    let (bytes, signer) = if alg.asymmetric() {
+        asymmetric_parts(alg, bytes, public)?
+    } else {
+        (bytes, None)
+    };
     Ok(Key {
         kid,
         alg,
         bytes,
         public,
+        signer,
     })
 }
 
@@ -1189,6 +1245,12 @@ pub fn jwt_unverified<'py>(
 #[pyfunction]
 #[pyo3(name = "_jwt_check_key")]
 pub fn jwt_check_key(spec: KeySpec) -> PyResult<()> {
+    let (kid, algorithm, bytes, public) = spec.clone();
+    let key = key_from(kid, &algorithm, bytes, public)?;
+    // ``ring`` checks part of an RSA key only when it signs: sign once now.
+    if key.signer.is_some() && sign_bytes(&key, b"hinoki").is_err() {
+        return Err(unusable_private(key.alg));
+    }
     Verifier::from_specs(vec![spec]).map(|_| ())
 }
 
@@ -1245,6 +1307,7 @@ mod tests {
             alg: Alg::Hs256,
             bytes: vec![7; 32],
             public: false,
+            signer: None,
         }
     }
 
@@ -1431,6 +1494,7 @@ mod tests {
             alg: Alg::EdDsa,
             bytes: seed.clone(),
             public: false,
+            signer: None,
         };
         let token = encode(br#"{"exp":9}"#, &private).unwrap();
         let public = SigningKey::from_bytes(&seed.as_slice().try_into().unwrap()).verifying_key();
@@ -1439,6 +1503,7 @@ mod tests {
             alg: Alg::EdDsa,
             bytes: public.to_bytes().to_vec(),
             public: true,
+            signer: None,
         };
         assert!(decode(&token, &[verify_only], &rules(1)).is_ok());
         assert_eq!(
@@ -1695,6 +1760,7 @@ mod tests {
             alg: parsed.alg,
             bytes: parsed.bytes,
             public: true,
+            signer: None,
         };
         (key, all[name]["token"].as_str().unwrap().to_owned())
     }
@@ -1774,6 +1840,7 @@ mod tests {
             alg: Alg::Hs256,
             bytes: rsa.bytes.clone(),
             public: false,
+            signer: None,
         };
         let forged = encode(br#"{"exp":1400000000}"#, &secret).unwrap();
         assert_eq!(both(&forged, &rsa, &now), Err(Fail::Algorithm));
@@ -1826,6 +1893,7 @@ mod tests {
                 .as_ref()
                 .to_vec(),
             public: true,
+            signer: None,
         };
         let header = r#"{"alg":"ES256","kid":"mine","jku":"https://evil.example/keys","x5u":"x","jwk":{"kty":"oct","k":"AAAA"}}"#;
         let signing = format!(

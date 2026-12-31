@@ -17,6 +17,7 @@ from hinoki.errors import (
     ErrorFormatter,
     ErrorRegistry,
     InvalidBody,
+    ModelValidationError,
     ValidationError,
     WireFormatter,
     is_wire_only,
@@ -384,12 +385,27 @@ def debug_details(exc: Exception) -> dict[str, Any]:
     }
 
 
+def _framework_answer(exc: Exception, registry: ErrorRegistry) -> Response | None:
+    """``builtin_error``, unless an application handler owns this Model rule.
+
+    Only a handler registered for ``ModelValidationError`` or a subclass counts:
+    one for ``Exception``, ``ModelError`` or ``ValidationError`` leaves the
+    ``422`` as it is.
+    """
+    if isinstance(exc, ModelValidationError) and any(
+        issubclass(kind, ModelValidationError) and kind in registry.handlers
+        for kind in type(exc).__mro__
+    ):
+        return None
+    return builtin_error(exc, registry.formatter)
+
+
 async def error_response(
     exc: Exception, rid: str, registry: ErrorRegistry, debug: bool = False
 ) -> Response:
     """The HTTP answer for any exception raised while serving a request. With
     ``debug`` an unhandled exception is also described in the body."""
-    known = builtin_error(exc, registry.formatter)
+    known = _framework_answer(exc, registry)
     if known is not None:
         return known
     public = exc if isinstance(exc, APIError) else await registry.translate(exc)
@@ -401,7 +417,7 @@ def error_response_now(
 ) -> Response | None:
     """``error_response`` without a coroutine, or ``None`` when an application
     handler matches ``exc`` and may need to await."""
-    known = builtin_error(exc, registry.formatter)
+    known = _framework_answer(exc, registry)
     if known is not None:
         return known
     if isinstance(exc, APIError):

@@ -13,7 +13,8 @@ or ``use_database`` made active): ``async with db.atomic():`` for a block, or
 The namespace also carries the model declaration decorators, so a models
 module reads ``from hinoki import db`` and then ``@db.table("posts")``,
 ``@db.unique("author_id", "slug")``, ``@db.indexed("created_at")``,
-``@db.ordered_by("-created_at")`` and ``@db.timestamps()``. They are the
+``@db.ordered_by("-created_at")``, ``@db.check("low", "<=", "high",
+name="ck_range")`` and ``@db.timestamps()``. They are the
 decorators of ``hinoki.orm.options`` (the same objects), loaded on first
 access.
 """
@@ -39,16 +40,18 @@ from hinoki.context import borrower, lends_transaction, span_recorder, trace_con
 from hinoki.core import (
     CheckViolation,
     DatabaseError,
+    Deadlock,
     ForeignKeyViolation,
     LockNotAvailable,
     NotNullViolation,
     UniqueViolation,
 )
 from hinoki.errors import APIError
+from hinoki.keyring import KeyRing
 from hinoki.modules import Module, ModuleContext, Resource
 from hinoki.routing import NoTransaction
 from hinoki.runtime.endings import isolated_error
-from hinoki.runtime.hookthreads import HookThreads
+from hinoki.runtime.hookthreads import HookThreads, framework_depth
 
 if TYPE_CHECKING:
     from hinoki.core import (
@@ -60,6 +63,7 @@ if TYPE_CHECKING:
         _RowPlan,
     )
     from hinoki.orm.options import (
+        check,
         indexed,
         ordered_by,
         soft_delete,
@@ -76,12 +80,14 @@ __all__ = [
     "Database",
     "DatabaseError",
     "DatabaseModule",
+    "Deadlock",
     "ForeignKeyViolation",
     "LockNotAvailable",
     "NoTransaction",
     "NotNullViolation",
     "UniqueViolation",
     "atomic",
+    "check",
     "indexed",
     "ordered_by",
     "soft_delete",
@@ -99,6 +105,7 @@ log = logging.getLogger("hinoki.db")
 # here would be circular, and importing hinoki.db should not load the ORM.
 MODEL_DECORATORS = frozenset(
     {
+        "check",
         "indexed",
         "ordered_by",
         "soft_delete",
@@ -147,6 +154,11 @@ class ActiveTransaction:
         self.savepoints = 0
         self.finished = False
         self.rollback_only = False
+        # Set on the retry of a deadlocked write: MySQL and MariaDB then lock
+        # for writing even the rows they only check.
+        self.lock_exclusively = False
+        # Set while the pipeline would run the write again if it were given up.
+        self.reruns = False
         self.commit_callbacks: list[
             tuple[CommitCallback, CommitErrorHandler | None]
         ] = []
@@ -236,9 +248,20 @@ class Database(Resource):
     """A connection pool for one configured database backend."""
 
     _hook_threads: HookThreads | None = None
+    _framework_threads: HookThreads | None = None
 
-    def __init__(self, engine: core.Database, max_size: int = 10) -> None:
+    def __init__(
+        self,
+        engine: core.Database,
+        max_size: int = 10,
+        keyring: KeyRing | None = None,
+        hash_keyring: KeyRing | None = None,
+    ) -> None:
         self.engine = engine
+        # Seals and opens the ``field(encrypted=True)`` columns.
+        self.keyring = keyring
+        # Hashes the ``field(hash_of=...)`` columns.
+        self.hash_keyring = hash_keyring
         self.max_size = max_size
 
     @property
@@ -248,14 +271,32 @@ class Database(Resource):
             self._hook_threads = HookThreads(self.max_size)
         return self._hook_threads
 
+    @property
+    def framework_threads(self) -> HookThreads:
+        """Where plain ``def`` framework hooks called inside a transaction run."""
+        if self._framework_threads is None:
+            self._framework_threads = HookThreads(self.max_size, framework_depth)
+        return self._framework_threads
+
+    async def drain_hooks(self, timeout: float) -> None:
+        """Wait, bounded, for the hooks still running on either set of threads."""
+        pools = (self._hook_threads, self._framework_threads)
+        await asyncio.gather(*(p.drain(timeout) for p in pools if p is not None))
+
     @classmethod
     async def connect(
-        cls, url: str, *, max_size: int = 10, wait: float = 5.0
+        cls,
+        url: str,
+        *,
+        max_size: int = 10,
+        wait: float = 5.0,
+        keyring: KeyRing | None = None,
+        hash_keyring: KeyRing | None = None,
     ) -> Database:
         """Open the pool and check the server; PostgreSQL URLs may configure TLS."""
         warn_unverified_tls(url)
         engine = await core.Database.connect(url, max_size, int(wait * 1000))
-        return cls(engine, max_size)
+        return cls(engine, max_size, keyring, hash_keyring)
 
     def active(self) -> ActiveTransaction | None:
         found = current.get()
@@ -485,8 +526,9 @@ class Database(Resource):
         return AtomicScope(self, migration=True)
 
     def close(self) -> None:
-        if self._hook_threads is not None:
-            self._hook_threads.close()
+        for threads in (self._hook_threads, self._framework_threads):
+            if threads is not None:
+                threads.close()
         self.engine.close()
 
     def status(self) -> tuple[int, int]:
@@ -639,7 +681,9 @@ class AtomicScope:
             state.rollback_only = True
             if not isinstance(failure, Exception):
                 raise
-            if not isinstance(original, asyncio.CancelledError):
+            if isinstance(original, Deadlock):  # the transaction is already gone
+                log.debug("savepoint %s went with the deadlock", self.savepoint)
+            elif not isinstance(original, asyncio.CancelledError):
                 log.exception("rolling back savepoint %s failed", self.savepoint)
 
     @staticmethod
@@ -755,6 +799,24 @@ class Atomic:
         return sync_call
 
 
+def locking_exclusively() -> bool:
+    """Whether checks in the open transaction lock for writing."""
+    transaction = current.get()
+    return transaction is not None and transaction.lock_exclusively
+
+
+def may_run_again() -> bool:
+    """Whether the open transaction's write is run again if it raises
+    ``Deadlock``."""
+    transaction = current.get()
+    return transaction is not None and transaction.reruns
+
+
+class StaleRow(Deadlock):
+    """A row changed while a generated write waited for it: the write is run
+    again. Raised only where ``may_run_again``, so no request ever sees it."""
+
+
 def current_scope() -> AtomicScope:
     """A new atomic scope on the database that is current for this task."""
     # hinoki.orm.context imports this module; importing it at the top would be
@@ -791,7 +853,17 @@ class DatabaseModule(Module):
 
     name = "database"
 
-    def __init__(self, url: str, *, max_size: int = 10, wait: float = 5.0) -> None:
+    def __init__(
+        self,
+        url: str,
+        *,
+        max_size: int = 10,
+        wait: float = 5.0,
+        keyring: KeyRing | None = None,
+        hash_keyring: KeyRing | None = None,
+    ) -> None:
+        self.keyring = keyring
+        self.hash_keyring = hash_keyring
         self.url = url
         self.max_size = max_size
         self.wait = wait
@@ -806,12 +878,22 @@ class DatabaseModule(Module):
                 "DatabaseModule needs a `database: DatabaseSettings` field in the "
                 "application's settings"
             )
-        return cls(group.url.reveal(), max_size=group.max_size)
+        keys, hash_keys = group.encryption_keys, group.hash_keys
+        return cls(
+            group.url.reveal(),
+            max_size=group.max_size,
+            keyring=None if keys is None else KeyRing.parse(keys),
+            hash_keyring=None if hash_keys is None else KeyRing.parse(hash_keys),
+        )
 
     @asynccontextmanager
     async def lifespan(self, ctx: ModuleContext) -> AsyncIterator[None]:
         database = await Database.connect(
-            self.url, max_size=self.max_size, wait=self.wait
+            self.url,
+            max_size=self.max_size,
+            wait=self.wait,
+            keyring=self.keyring,
+            hash_keyring=self.hash_keyring,
         )
         ctx.provide(Database, database)
         try:

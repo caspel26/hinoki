@@ -321,6 +321,88 @@ fn unique_constraint_sql_impl(
     Ok(columns)
 }
 
+/// `[left, operator, right]` of one named check, or `None` when malformed.
+fn check_parts(rule: &Value) -> Option<(&str, &str, &str)> {
+    let parts = rule.as_array().filter(|parts| parts.len() == 3)?;
+    let operator = match parts[1].as_str()? {
+        "!=" => "<>",
+        other @ ("<" | "<=" | ">" | ">=" | "=") => other,
+        _ => return None,
+    };
+    Some((parts[0].as_str()?, operator, parts[2].as_str()?))
+}
+
+/// The stored family of a column type: text columns compare with each other
+/// whatever their length.
+fn check_family(column: &Map<String, Value>) -> &str {
+    let name = str_field(column, "type").split('(').next().unwrap_or("");
+    match name {
+        "varchar" | "longtext" => "text",
+        other => other,
+    }
+}
+
+/// Why `column` cannot take part in a check on `dialect`, if it cannot.
+fn check_column_refusal(column: &Map<String, Value>, dialect: &str) -> Option<&'static str> {
+    let set_null = obj_field(column, "references")
+        .is_some_and(|target| str_field(target, "on_delete") == "set_null");
+    match check_family(column) {
+        "jsonb" => Some("is a JSON column"),
+        "numeric" if dialect == "sqlite" => Some("is a Decimal, which SQLite stores as text"),
+        _ if set_null && is_mysql_family(dialect) => {
+            Some("is a SET NULL foreign key, which MySQL and MariaDB refuse in a check")
+        }
+        _ => None,
+    }
+}
+
+fn refuse_uncomparable(
+    name: &str,
+    (left, right): (&str, &str),
+    spec: &Map<String, Value>,
+    dialect: &str,
+) -> Result<(), String> {
+    let column = |wanted: &str| {
+        obj_field(spec, "columns")
+            .and_then(|columns| obj_field(columns, wanted))
+            .ok_or_else(|| format!("check constraint {name}: no column {wanted}"))
+    };
+    let (first, second) = (column(left)?, column(right)?);
+    for (wanted, found) in [(left, first), (right, second)] {
+        if let Some(reason) = check_column_refusal(found, dialect) {
+            return Err(format!("check constraint {name}: {wanted} {reason}"));
+        }
+    }
+    if check_family(first) != check_family(second) {
+        return Err(format!(
+            "check constraint {name}: {left} and {right} have different types"
+        ));
+    }
+    Ok(())
+}
+
+fn check_constraint_sql_impl(
+    name: &str,
+    rule: &Value,
+    spec: &Map<String, Value>,
+    dialect: &str,
+) -> Result<String, String> {
+    let (left, operator, right) =
+        check_parts(rule).ok_or_else(|| format!("invalid check constraint {name}"))?;
+    refuse_uncomparable(name, (left, right), spec, dialect)?;
+    Ok(format!(
+        "CONSTRAINT {} CHECK ({} {operator} {})",
+        quote_ident(name, dialect)?,
+        quote_ident(left, dialect)?,
+        quote_ident(right, dialect)?,
+    ))
+}
+
+fn checks_changed(old: &Map<String, Value>, new: &Map<String, Value>) -> bool {
+    let empty = Map::new();
+    obj_field(old, "checks").unwrap_or(&empty) != obj_field(new, "checks").unwrap_or(&empty)
+}
+
 fn foreign_key_sql_impl(
     table: &str,
     column: &str,
@@ -374,6 +456,12 @@ fn create_table_sql_impl(
         lines.push(format!(
             "    {}",
             unique_constraint_sql_impl(&group, spec, dialect)?
+        ));
+    }
+    for (check, rule) in obj_field(spec, "checks").into_iter().flatten() {
+        lines.push(format!(
+            "    {}",
+            check_constraint_sql_impl(check, rule, spec, dialect)?
         ));
     }
     if mysql_family {
@@ -575,23 +663,33 @@ fn check_constraint_names_impl(tables: &Map<String, Value>) -> Result<(), String
         }
     }
     for (table, spec_val) in tables {
-        let Some(unames) = spec_val
-            .as_object()
-            .and_then(|s| obj_field(s, "unique_names"))
-        else {
+        let Some(spec) = spec_val.as_object() else {
             continue;
         };
-        for name in unames.keys() {
-            let folded = name.to_lowercase();
-            if let Some(holder) = taken.get(&folded) {
-                return Err(format!(
-                    "{table}: unique constraint name {} is already used by \
-                     {holder}; choose another name",
-                    py_repr_str(name)
-                ));
-            }
-            taken.insert(folded, format!("a unique constraint of {table}"));
+        claim_names(&mut taken, table, spec, "unique_names", "unique")?;
+        claim_names(&mut taken, table, spec, "checks", "check")?;
+    }
+    Ok(())
+}
+
+/// Record the names `spec` gives its `kind` constraints, refusing a reused one.
+fn claim_names(
+    taken: &mut HashMap<String, String>,
+    table: &str,
+    spec: &Map<String, Value>,
+    key: &str,
+    kind: &str,
+) -> Result<(), String> {
+    for name in obj_field(spec, key).into_iter().flat_map(Map::keys) {
+        let folded = name.to_lowercase();
+        if let Some(holder) = taken.get(&folded) {
+            return Err(format!(
+                "{table}: {kind} constraint name {} is already used by \
+                 {holder}; choose another name",
+                py_repr_str(name)
+            ));
         }
+        taken.insert(folded, format!("a {kind} constraint of {table}"));
     }
     Ok(())
 }
@@ -839,6 +937,9 @@ fn sqlite_rebuild_warnings_impl(old: &Map<String, Value>, new: &Map<String, Valu
         destructive
             .push("changing composite unique constraints may reject existing rows".to_string());
     }
+    if checks_changed(old, new) && obj_field(new, "checks").is_some_and(|c| !c.is_empty()) {
+        destructive.push("changing check constraints may reject existing rows".to_string());
+    }
     destructive
 }
 
@@ -920,7 +1021,7 @@ fn sqlite_table_changes(
     let needs_rebuild = additions.iter().any(|(_, col)| {
         !bool_field(col, "nullable") || bool_field(col, "unique") || bool_field(col, "primary_key")
     });
-    if changed || unique_changed(old, new) || needs_rebuild {
+    if changed || unique_changed(old, new) || checks_changed(old, new) || needs_rebuild {
         return Ok(vec![sqlite_rebuild_impl(table, old, new, dialect)?]);
     }
     let (created, mut ops) = index_changes_impl(table, old, new, dialect)?;
@@ -945,6 +1046,12 @@ fn table_changes_impl(
         return Err(format!(
             "{table}: changing composite unique constraints is not planned \
              automatically; write that migration by hand"
+        ));
+    }
+    if checks_changed(old, new) {
+        return Err(format!(
+            "{table}: changing check constraints is not planned automatically; \
+             write that migration by hand"
         ));
     }
     let (created, dropped) = index_changes_impl(table, old, new, dialect)?;
@@ -1177,6 +1284,26 @@ fn validate_column_reference(
     Ok(())
 }
 
+/// `checks`, present only on tables that declare one: name to
+/// `[left, operator, right]`.
+fn validate_checks(filename: &str, table_repr: &str, spec: &Bound<'_, PyDict>) -> PyResult<()> {
+    let err = || PyValueError::new_err(format!("{filename} has invalid checks for {table_repr}"));
+    let Some(checks) = spec.get_item("checks")? else {
+        return Ok(());
+    };
+    let Ok(checks) = checks.cast::<PyDict>() else {
+        return Err(err());
+    };
+    for (name, rule) in checks.iter() {
+        let parts: Vec<String> = rule.extract().map_err(|_| err())?;
+        let known = ["<", "<=", ">", ">=", "=", "!="];
+        if !name.is_instance_of::<PyString>() || parts.len() != 3 || !known.contains(&&*parts[1]) {
+            return Err(err());
+        }
+    }
+    Ok(())
+}
+
 fn validate_migration_column(
     filename: &str,
     table: &str,
@@ -1248,6 +1375,7 @@ fn validate_migration_table(
     }
     validate_constraint_groups(filename, &table_repr, spec, "unique")?;
     validate_constraint_groups(filename, &table_repr, spec, "indexes")?;
+    validate_checks(filename, &table_repr, spec)?;
     let table_str = table_py.to_str()?;
     for (name_obj, col_obj) in cols.iter() {
         validate_migration_column(filename, table_str, &name_obj, &col_obj)?;

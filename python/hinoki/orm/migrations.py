@@ -26,7 +26,7 @@ from hinoki.errors import DestructiveMigration, MigrationError
 from hinoki.orm import Model
 from hinoki.orm.columntypes import sql_type
 from hinoki.orm.links import check_resolved
-from hinoki.orm.model import MARK, FieldMeta
+from hinoki.orm.model import HASH_LENGTH, MARK, FieldMeta
 from hinoki.orm.naming import MIGRATION_LEDGER, table_names_conflict
 from hinoki.target import add_project_to_import_path
 
@@ -135,7 +135,10 @@ def column_state(model: type[Model], name: str, hint: Any, meta: FieldMeta) -> S
     max_length = meta.max_length or model.__field_types__[name].info.max_length
     if kind is str and max_length:
         sql = f"varchar({max_length})"
-    if meta.long_text:
+    if meta.hash_of:
+        sql = f"varchar({HASH_LENGTH})"
+    # A sealed value is longer than its text, whatever max_length allows.
+    if meta.long_text or meta.encrypted:
         if kind is not str:
             raise MigrationError(f"{model.__name__}.{name}: long_text needs a str")
         sql = "longtext"
@@ -176,6 +179,8 @@ def table_state(model: type[Model], dialect: str = "postgres") -> State:  # noqa
         state["unique_names"] = {
             name: list(group) for group, name in model.__unique_names__.items()
         }
+    if model.__checks__:
+        state["checks"] = {name: list(rule) for name, *rule in model.__checks__}
     return state
 
 

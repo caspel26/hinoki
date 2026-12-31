@@ -88,16 +88,14 @@ def default_packages(target: str) -> tuple[str, ...]:
 
 def import_project_models(target: str) -> None:
     """Import the models of the project that declares ``target``, so the model
-    rules see them. Another target, or no manifest, imports nothing; an app
-    without models (only events or components, say) is skipped."""
+    rules see them. Another target, or no manifest, imports nothing."""
     path = find_manifest_or_none()
     if path is None:
         return
     manifest = load_manifest(path)
     if manifest.application != target:
         return
-    for app in manifest.persistent_apps():
-        manifest.models(app)
+    manifest.import_models()
 
 
 def build_rules(spec: str | None, app: Hinoki) -> RuleSet:

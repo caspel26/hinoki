@@ -60,6 +60,7 @@ from hinoki.jsonvalue import (
     DecodedText,
     json_value_column,
 )
+from hinoki.orm import encryption, reencrypt
 from hinoki.orm.columntypes import unstorable
 from hinoki.orm.context import current_database
 from hinoki.orm.expressions import Q, refuse_expressions
@@ -613,39 +614,65 @@ class FieldMeta:
     validators: tuple[Callable[..., None], ...] = ()
     index: bool = False
     long_text: bool = False
+    encrypted: bool = False
+    context: str = ""
+    hash_of: str = ""
 
 
-def field(  # noqa: PLR0913 - each keyword is an independent public field option
-    *,
-    primary_key: bool = False,
-    unique: bool = False,
-    index: bool = False,
-    max_length: int | None = None,
-    long_text: bool = False,
-    constraints: FieldInfo | None = None,
-    validators: Sequence[Callable[..., None]] = (),
-    default: Any = dataclasses.MISSING,
-    default_factory: Callable[[], Any] | Any = dataclasses.MISSING,
+# The hex text of an HMAC-SHA256, the width of a ``hash_of`` column.
+HASH_LENGTH = 64
+
+
+def check_encrypted(
+    encrypted: bool, context: str | None, *, keyed: bool, hashed: bool
+) -> None:
+    """The ``field`` options that do not go with ``encrypted`` or ``context``."""
+    if type(encrypted) is not bool:
+        raise RegistrationError("field(encrypted=...) must be True or False")
+    if context is not None and (not (encrypted or hashed) or not context):
+        raise RegistrationError(
+            "field(context=...) is a text for encrypted=True or hash_of="
+        )
+    if encrypted and keyed:
+        raise RegistrationError(
+            "field(encrypted=True) cannot be a primary key, unique or indexed: "
+            "the database cannot compare sealed text"
+        )
+
+
+def check_hash_of(
+    hash_of: str | None, *, unfit: tuple[object, ...], defaults: tuple[Any, Any]
 ) -> Any:
-    """Declare a column and, optionally, write-time constraints and validators.
+    """The default of the column: a ``hash_of`` one is ``None`` until written."""
+    default, default_factory = defaults
+    if hash_of is None:
+        return default
+    if type(hash_of) is not str or not hash_of:
+        raise RegistrationError("field(hash_of=...) names an encrypted column")
+    missing = dataclasses.MISSING
+    if any(unfit) or default not in (missing, None) or default_factory is not missing:
+        raise RegistrationError(
+            "field(hash_of=...) cannot be a primary key, encrypted, long_text, "
+            "given a max_length or a default other than None"
+        )
+    return None
 
-    ``id: UUID = field(primary_key=True, default_factory=uuid4)``
 
-    ``name: str = field(constraints=Field(min_length=1), validators=(check_name,))``
+def check_long_text(long_text: bool, *, keyed: bool, declared: FieldInfo) -> None:
+    if long_text and (keyed or declared.max_length):
+        raise RegistrationError(
+            "field(long_text=True) cannot be a key, unique, indexed or have "
+            "a max_length"
+        )
 
-    ``created_at: datetime = field(index=True, default_factory=utc_now)`` adds a
-    single-column index, the same index as ``@db.indexed("created_at")``.
 
-    ``body: str = field(long_text=True)`` stores a ``str`` in a column that holds
-    more than 64 KiB: ``LONGTEXT`` on MySQL and MariaDB, ``TEXT`` elsewhere. It
-    cannot be a key, unique, indexed or have a ``max_length``.
-
-    Constraints run before ORM writes. Custom validators are synchronous and
-    raise ``ValueError`` to refuse a value; they must not perform I/O.
-    """
+def declared_constraints(
+    constraints: FieldInfo | None, max_length: int | None, *, index: bool, keyed: bool
+) -> FieldInfo:
+    """The checked ``Field(...)`` of a column, with its ``max_length``."""
     if type(index) is not bool:
         raise RegistrationError("field(index=...) must be True or False")
-    if index and (primary_key or unique):
+    if index and keyed:
         raise RegistrationError(
             "field(index=True) is redundant: a primary key or unique column "
             "already has an index"
@@ -661,11 +688,68 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
                 "field max_length conflicts with constraints.max_length"
             )
         declared = dataclasses.replace(declared, max_length=max_length)
-    if long_text and (primary_key or unique or index or declared.max_length):
-        raise RegistrationError(
-            "field(long_text=True) cannot be a key, unique, indexed or have "
-            "a max_length"
-        )
+    return declared
+
+
+def field(  # noqa: PLR0913 - each keyword is an independent public field option
+    *,
+    primary_key: bool = False,
+    unique: bool = False,
+    index: bool = False,
+    max_length: int | None = None,
+    long_text: bool = False,
+    encrypted: bool = False,
+    context: str | None = None,
+    hash_of: str | None = None,
+    constraints: FieldInfo | None = None,
+    validators: Sequence[Callable[..., None]] = (),
+    default: Any = dataclasses.MISSING,
+    default_factory: Callable[[], Any] | Any = dataclasses.MISSING,
+    repr: bool = True,
+) -> Any:
+    """Declare a column and, optionally, write-time constraints and validators.
+
+    ``id: UUID = field(primary_key=True, default_factory=uuid4)``
+
+    ``name: str = field(constraints=Field(min_length=1), validators=(check_name,))``
+
+    ``created_at: datetime = field(index=True, default_factory=utc_now)`` adds a
+    single-column index, the same index as ``@db.indexed("created_at")``.
+
+    ``body: str = field(long_text=True)`` stores a ``str`` in a column that holds
+    more than 64 KiB: ``LONGTEXT`` on MySQL and MariaDB, ``TEXT`` elsewhere. It
+    cannot be a key, unique, indexed or have a ``max_length``.
+
+    ``ssn: str = field(encrypted=True)`` keeps the column sealed with the database's
+    key ring; the model holds the text. It cannot be a key, unique, indexed,
+    filtered (except ``__isnull``) or ordered by. ``context`` replaces
+    ``<table>.<column>`` as what each value is sealed for.
+
+    ``ssn_hash: str | None = field(hash_of="ssn", index=True)`` follows the
+    encrypted column ``ssn`` with a keyed hash, under the database's hash keys:
+    ``filter(ssn_hash__in=Model.hashes("ssn_hash", value))`` finds an exact value.
+
+    ``password_hash: str = field(repr=False)`` keeps a value out of ``repr()``;
+    encrypted columns are always left out.
+
+    Constraints run before ORM writes. Custom validators are synchronous and
+    raise ``ValueError`` to refuse a value; they must not perform I/O.
+    """
+    declared = declared_constraints(
+        constraints, max_length, index=index, keyed=primary_key or unique
+    )
+    check_long_text(long_text, keyed=primary_key or unique or index, declared=declared)
+    check_encrypted(
+        encrypted,
+        context,
+        keyed=primary_key or unique or index,
+        hashed=hash_of is not None,
+    )
+    default = check_hash_of(
+        hash_of,
+        unfit=(primary_key, encrypted, long_text, declared.max_length),
+        defaults=(default, default_factory),
+    )
     meta = FieldMeta(
         primary_key,
         unique,
@@ -674,9 +758,16 @@ def field(  # noqa: PLR0913 - each keyword is an independent public field option
         validators=tuple(validators),
         index=index,
         long_text=long_text,
+        encrypted=encrypted,
+        context=context or "",
+        hash_of=hash_of or "",
     )
     return dataclasses.field(
-        default=default, default_factory=default_factory, metadata={MARK: meta}
+        default=default,
+        default_factory=default_factory,
+        # A sealed column's text must never reach a log through repr().
+        repr=repr and not encrypted,
+        metadata={MARK: meta},
     )
 
 
@@ -925,9 +1016,13 @@ _INTERNAL_METHODS = frozenset(
         "insert_all",
         "insert_observed",
         "keeps_index",
+        "load_hashes",
         "load_stored",
         "merged_values",
         "option_bases",
+        "read_encrypted_columns",
+        "read_hashed_columns",
+        "refuse_encrypted_options",
         "register_referrers",
         "register_relations",
         "remember",
@@ -998,11 +1093,16 @@ class Model:
     __table_problem__: ClassVar[str] = ""
     __columns__: ClassVar[tuple[str, ...]] = ()
     __json_columns__: ClassVar[tuple[str, ...]] = ()
+    # The ``field(encrypted=True)`` columns and the context each one names, or
+    # ``""`` for ``<table>.<column>``.
+    __encrypted_columns__: ClassVar[dict[str, str]] = {}
     # The ``str`` columns, which an adopted table may declare as JSON.
     __text_columns__: ClassVar[tuple[str, ...]] = ()
     __timestamp_columns__: ClassVar[tuple[str, ...]] = ()
     # The ``JsonValue`` columns where ``None`` is stored as JSON ``null``.
     __json_null_columns__: ClassVar[frozenset[str]] = frozenset()
+    # The ``field(hash_of=...)`` columns: the source and the context each names.
+    __hashed_columns__: ClassVar[dict[str, tuple[str, str]]] = {}
     __column_readers__: ClassVar[dict[str, tuple[str, Callable[[Any], Any]]]] = {}
     __row_plan__: ClassVar[core._ModelRows | None]
     __field_types__: ClassVar[dict[str, FieldType]] = {}
@@ -1013,6 +1113,8 @@ class Model:
     __relations__: ClassVar[dict[str, Relation]] = {}
     __unique__: ClassVar[tuple[tuple[str, ...], ...]] = ()
     __unique_names__: ClassVar[dict[tuple[str, ...], str]] = {}
+    # (name, left column, operator, right column) of each ``@db.check``.
+    __checks__: ClassVar[tuple[tuple[str, str, str, str], ...]] = ()
     __indexes__: ClassVar[tuple[tuple[str, ...], ...]] = ()
     __field_indexes__: ClassVar[tuple[tuple[str, ...], ...]] = ()
     __decorated_indexes__: ClassVar[tuple[tuple[str, ...], ...]] = ()
@@ -1099,6 +1201,8 @@ class Model:
             for name, field_type in cls.__field_types__.items()
             if (reader := column_reader(field_type)) is not None
         }
+        cls.read_encrypted_columns(fields)
+        cls.read_hashed_columns(fields)
         # A column with a reader (a ``StrEnum``) builds its own value.
         cls.__text_columns__ = tuple(
             name
@@ -1231,14 +1335,22 @@ class Model:
                 return value
         if isinstance(value, str):
             value = normalize_text(value, field_type.info)
-        _validate_field_value(
-            name,
-            value,
-            field_type,
-            cls.__field_annotations__[name],
-            cls.__field_validators__[name],
-            problems,
+        reason = (
+            encryption.plaintext_problem(value)
+            if name in cls.__encrypted_columns__
+            else None
         )
+        if reason:
+            problems.append(ErrorDetail(name, "type", reason))
+        else:
+            _validate_field_value(
+                name,
+                value,
+                field_type,
+                cls.__field_annotations__[name],
+                cls.__field_validators__[name],
+                problems,
+            )
         return value
 
     @classmethod
@@ -1296,6 +1408,7 @@ class Model:
         bases = cls.option_bases()
         cls.__unique__ = without_repeats([g for b in bases for g in b.__unique__])
         cls.__unique_names__ = {}  # names belong to one table, never inherited
+        cls.__checks__ = ()  # they are named, so never inherited either
         indexes = [g for b in bases for g in b.__indexes__ if cls.keeps_index(b, g)]
         inherited_indexes = [g for g in indexes if g not in cls.__field_indexes__]
         cls.__indexes__ = without_repeats([*indexes, *cls.__field_indexes__])
@@ -1321,7 +1434,25 @@ class Model:
         if unique:
             cls.__unique__ = cls.check_unique(unique)
             inherited["unique"] = False
+        cls.refuse_encrypted_options()
         cls.__inherited_options__ = frozenset(k for k, v in inherited.items() if v)
+
+    @classmethod
+    def refuse_encrypted_options(cls) -> None:
+        """Keys, indexes and orders, declared in the class header or inherited,
+        cannot use sealed text."""
+        named = {
+            "unique": [c for group in cls.__unique__ for c in group],
+            "indexed": [c for group in cls.__indexes__ for c in group],
+            "ordered_by": [name.removeprefix("-") for name in cls.__ordering__],
+        }
+        for option, columns in named.items():
+            sealed = sorted(set(columns) & set(cls.__encrypted_columns__))
+            if sealed:
+                raise RegistrationError(
+                    f"{cls.__name__}: {option} cannot use the encrypted columns "
+                    f"{sealed}"
+                )
 
     @classmethod
     def check_cascade_bound(cls) -> None:
@@ -1433,6 +1564,47 @@ class Model:
                 )
             checked.append(columns)
         return tuple(checked)
+
+    @classmethod
+    def read_encrypted_columns(cls, fields: Sequence[dataclasses.Field[Any]]) -> None:
+        """Set ``__encrypted_columns__`` and the readers that open them."""
+        cls.__encrypted_columns__ = {}
+        for item in fields:
+            meta = item.metadata.get(MARK, FieldMeta())
+            if not meta.encrypted:
+                continue
+            column = f"{cls.__name__}.{item.name}"
+            found = cls.__field_types__[item.name]
+            if found.kind != "str" or found.enum_class is not None:
+                raise RegistrationError(
+                    f"{column}: only a str or str | None column can be encrypted"
+                )
+            cls.__encrypted_columns__[item.name] = meta.context
+            opener = encryption.reader(cls, item.name)
+            cls.__column_readers__[item.name] = ("encrypted value", opener)
+
+    @classmethod
+    def read_hashed_columns(cls, fields: Sequence[dataclasses.Field[Any]]) -> None:
+        """Set ``__hashed_columns__``, each following an encrypted column."""
+        cls.__hashed_columns__ = {}
+        for item in fields:
+            meta = item.metadata.get(MARK, FieldMeta())
+            if not meta.hash_of:
+                continue
+            column = f"{cls.__name__}.{item.name}"
+            found = cls.__field_types__[item.name]
+            if (
+                found.kind != "str"
+                or found.enum_class is not None
+                or not found.nullable
+            ):
+                raise RegistrationError(f"{column}: a hash_of column is str | None")
+            if meta.hash_of not in cls.__encrypted_columns__:
+                raise RegistrationError(
+                    f"{column}: hash_of={meta.hash_of!r} must name an encrypted "
+                    "column of the model"
+                )
+            cls.__hashed_columns__[item.name] = (meta.hash_of, meta.context)
 
     @classmethod
     def check_names(cls, columns: tuple[str, ...]) -> None:
@@ -1989,7 +2161,9 @@ class Model:
         if scope is None:
             self.load_stored(await cls.aupdate(**{key: stored[key]}, **changed))
             return True
-        rows = await scope.filter(**{key: stored[key]}).aupdate(changed)
+        narrowed = scope.filter(**{key: stored[key]})
+        async with narrowed.locked_for_write(stored[key]) as writable:
+            rows = await writable.aupdate(changed)
         if not rows:
             raise cls.NotFound(f"{cls.__name__} not found")
         self.load_stored(rows[0])
@@ -2044,12 +2218,20 @@ class Model:
         )
         if not returning:
             await database.aexecute(sql, *params)
+            if cls.__hashed_columns__:
+                self.load_hashes(assignments)
             return
         key = cls.__primary_key__
         # The Hinoki primary key is materialized before the write, so the
         # MySQL family can read the row back by it.
         rows = await written_rows(cls, sql, params, [(key, "eq", [getattr(self, key)])])
         self.load_stored(cls.from_row(rows[0]))
+
+    def load_hashes(self, assignments: list[tuple[str, Any]]) -> None:
+        """Set the hashes an insert that reads nothing back has written."""
+        derived = dict(encryption.derive_hashes(type(self), assignments))
+        for column in type(self).__hashed_columns__:
+            setattr(self, column, derived[column])
 
     def load_stored(self, stored: Model) -> None:
         for column in type(self).__columns__:
@@ -2077,6 +2259,24 @@ class Model:
     @classmethod
     def all(cls) -> QuerySet[Self]:
         return _base_all_query(cls)
+
+    @classmethod
+    def hashes(cls, column: str, value: str) -> list[str]:
+        """The hashes ``value`` can be stored as in the ``hash_of`` column, one
+        per hash key: ``filter(email_hash__in=User.hashes("email_hash", value))``."""
+        return encryption.lookup_hashes(cls.concrete(), column, value)
+
+    @classmethod
+    async def areencrypt(cls, *, batch_size: int = 500) -> int:
+        """Move every row, deleted ones included, to the first encryption and hash
+        keys, filling hashes that are missing; returns how many rows changed.
+        ``updated_at``, hooks and events are left alone."""
+        return await reencrypt.reencrypt_rows(cls.concrete(), batch_size)
+
+    @classmethod
+    def reencrypt(cls, *, batch_size: int = 500) -> int:
+        """Sync ``areencrypt`` for sync handlers."""
+        return run_sync(cls.areencrypt(batch_size=batch_size))
 
     @classmethod
     def with_deleted(cls) -> QuerySet[Self]:
@@ -2660,6 +2860,7 @@ def _upsert_targets(
         raise FieldError(f"{model.__name__}: conflict_target must not be empty")
     for col in targets:
         model.check_field(col)
+        encryption.refuse_encrypted(model, col, "a conflict target")
     return targets
 
 
@@ -2691,9 +2892,29 @@ def _upsert_row_values(
     refuse_expressions(values.values())
     validated = model.validate_values(values)
     assignments = list(validated.items())
+    if model.__hashed_columns__:
+        assignments = encryption.derive_hashes(model, assignments)
+    if model.__encrypted_columns__:
+        assignments = encryption.seal_assignments(model, assignments)
     if model.__json_columns__:
         assignments = json_assignments(model, assignments)
     return [c for c, _ in assignments], [v for _, v in assignments]
+
+
+def _with_hash_columns(
+    model: type[Model], updates: list[str], targets: tuple[str, ...]
+) -> list[str]:
+    """``updates`` of an upsert with the hash of every source column among them."""
+    for name, (source, _) in model.__hashed_columns__.items():
+        if name in targets:
+            continue
+        if source in updates and name not in updates:
+            updates.append(name)
+        elif name in updates and source not in updates:
+            raise FieldError(
+                f"{model.__name__}.{name} follows {source!r}: update that instead"
+            )
+    return updates
 
 
 def _upsert_update_columns(
@@ -2708,7 +2929,7 @@ def _upsert_update_columns(
         cols = list(dict.fromkeys(update_fields))
         if cols and model.__updated_at__ and model.__updated_at__ not in cols:
             cols.append(model.__updated_at__)
-        return cols
+        return _with_hash_columns(model, cols, targets)
     excluded = {model.__primary_key__, *targets}
     if model.__updated_at__ is not None and "created_at" in model.__columns__:
         excluded.add("created_at")

@@ -3,13 +3,10 @@
 use std::sync::{Arc, OnceLock};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{ring, verify_tls12_signature, verify_tls13_signature, CryptoProvider};
+use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
-use rustls::{
-    ClientConfig, ConfigBuilder, DigitallySignedStruct, RootCertStore, SignatureScheme,
-    WantsVerifier,
-};
+use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 
 /// PEM material and verification switch. Deliberately not `Debug`: it holds a key.
 pub struct TlsSettings {
@@ -60,21 +57,12 @@ fn public_roots() -> RootCertStore {
     roots
 }
 
-// ring is deprecated for lacking post-quantum key exchange; changing provider is
-// a separate decision.
-#[allow(deprecated)]
-fn builder() -> ConfigBuilder<ClientConfig, WantsVerifier> {
-    ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .expect("ring supports the default protocol versions")
-}
-
 /// The configuration of every client that changes nothing about TLS.
 pub fn default_config() -> Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     Arc::clone(CONFIG.get_or_init(|| {
         Arc::new(
-            builder()
+            hinoki_tls::client()
                 .with_root_certificates(public_roots())
                 .with_no_client_auth(),
         )
@@ -112,23 +100,20 @@ fn identity(settings: &TlsSettings) -> Result<Option<Identity>, TlsSettingsError
 }
 
 /// Build the configuration of one client from its settings.
-// ring is deprecated for lacking post-quantum key exchange; changing provider is
-// a separate decision.
-#[allow(deprecated)]
 pub fn build(settings: &TlsSettings) -> Result<Arc<ClientConfig>, TlsSettingsError> {
-    let verified = if settings.verify {
-        builder().with_root_certificates(trusted_roots(settings.ca_pem.as_deref())?)
+    let builder = if settings.verify {
+        hinoki_tls::client().with_root_certificates(trusted_roots(settings.ca_pem.as_deref())?)
     } else {
-        let provider = Arc::new(ring::default_provider());
-        builder()
+        let provider = hinoki_tls::provider();
+        hinoki_tls::client()
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(AcceptAnyServer(provider)))
     };
     let config = match identity(settings)? {
-        Some((chain, key)) => verified
+        Some((chain, key)) => builder
             .with_client_auth_cert(chain, key)
             .map_err(|_| TlsSettingsError::Pair)?,
-        None => verified.with_no_client_auth(),
+        None => builder.with_no_client_auth(),
     };
     Ok(Arc::new(config))
 }

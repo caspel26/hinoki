@@ -100,7 +100,7 @@ pub(crate) fn rsa_parts(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     (usable_modulus(n) && usable_exponent(e)).then_some((n, e))
 }
 
-fn rsa_material(n: &[u8], e: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn rsa_material(n: &[u8], e: &[u8]) -> Option<Vec<u8>> {
     let length = u16::try_from(n.len()).ok()?;
     let bytes = [&length.to_be_bytes()[..], n, e].concat();
     rsa_parts(&bytes)?;

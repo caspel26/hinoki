@@ -249,6 +249,9 @@ fn parse_lock(mode: Option<&str>) -> PyResult<Option<RowLock>> {
         Some("wait") => Ok(Some(RowLock::Wait)),
         Some("nowait") => Ok(Some(RowLock::NoWait)),
         Some("skip_locked") => Ok(Some(RowLock::SkipLocked)),
+        Some("current") => Ok(Some(RowLock::Current)),
+        Some("share") => Ok(Some(RowLock::Share)),
+        Some("exclusive") => Ok(Some(RowLock::Exclusive)),
         Some(other) => Err(PyValueError::new_err(format!(
             "unknown lock mode {other:?}"
         ))),

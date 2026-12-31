@@ -44,7 +44,7 @@ from hinoki.admin.site import allows, check_narrowed, row_permission
 from hinoki.admin.templates import Raw, Templates
 from hinoki.admin.users import AdminUser, migrations_path
 from hinoki.auth import BaseAuth, Caller
-from hinoki.db import Database, DatabaseModule
+from hinoki.db import Database, DatabaseModule, Deadlock
 from hinoki.errors import NotFound, RegistrationError
 from hinoki.fields import Secret
 from hinoki.orm import (
@@ -1778,3 +1778,18 @@ def test_form_cancel_accepts_safe_admin_path_and_refuses_outside_urls() -> None:
     for bad in ("https://evil.example/phish", "//evil.example/phish", "/outside"):
         with pytest.raises(ValueError, match="must stay inside the admin"):
             render_form(view, Form(cancel=bad))
+
+
+async def test_a_deadlock_in_a_form_page_is_not_shown_as_a_refusal(
+    world: tuple[ASGIClient, Database], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def lose(*_args: Any) -> Any:
+        raise Deadlock("deadlock")
+
+    client, _ = world
+    headers = await root(client)
+    monkeypatch.setattr("hinoki.admin.pages.write_call", lose)
+
+    reply = await submit(client, headers, "/admin/db-fail", ("email", "a@x"))
+
+    assert reply.status == 500, reply.status

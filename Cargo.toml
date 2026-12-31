@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/bindings", "crates/orm", "crates/kiso", "crates/mail", "crates/template", "crates/ratelimit", "crates/outbound"]
+members = ["crates/bindings", "crates/orm", "crates/kiso", "crates/mail", "crates/template", "crates/ratelimit", "crates/outbound", "crates/tls"]
 
 [workspace.package]
 version = "0.1.0-rc.3"

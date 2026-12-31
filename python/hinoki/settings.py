@@ -36,6 +36,7 @@ from hinoki import core, jsontext
 from hinoki.context import request_id
 from hinoki.fields import Secret as Secret  # noqa: PLC0414 - re-exported
 from hinoki.fields import secret_keys
+from hinoki.keyring import KeyRing as DataKeyRing
 from hinoki.mfakeys import KeyRing
 from hinoki.renderers import JSONRenderer, is_default_json_renderer
 from hinoki.runtime.config import MAX_REQUEST_INPUT_BYTES, RuntimeConfig
@@ -1188,8 +1189,16 @@ class DatabaseSettings(Settings):
     port: int | None = None
     options: tuple[str, ...] = ()
     max_size: int = 10
+    # The key ring of ``field(encrypted=True)`` columns, the sealing key first.
+    encryption_keys: Secret | tuple[Secret, ...] | None = None
+    # The keys of ``field(hash_of=...)`` columns, the writing key first.
+    hash_keys: Secret | tuple[Secret, ...] | None = None
 
     def validate(self) -> None:
+        if self.encryption_keys is not None:
+            DataKeyRing.parse(self.encryption_keys)
+        if self.hash_keys is not None:
+            DataKeyRing.parse(self.hash_keys)
         if self.max_size < 1:
             raise ValueError("max_size must be >= 1")
         fields = [name for name in DATABASE_FIELDS if self.field_is_set(name)]
@@ -1551,6 +1560,27 @@ class ResponseSettings(Settings):
         return None if is_default_json_renderer(renderer) else renderer
 
 
+_WEB_ORIGIN = re.compile(
+    r"https?://(?:\[(?P<ipv6>[0-9a-f:.]+)\]|[a-z0-9_-]+(?:\.[a-z0-9_-]+)*)"
+    r"(?::(?P<port>[1-9][0-9]{0,4}))?"
+)
+
+
+def _is_web_origin(entry: str) -> bool:
+    """Whether a browser can send ``entry`` as an ``Origin`` header."""
+    found = _WEB_ORIGIN.fullmatch(entry.lower())
+    if found is None or int(found["port"] or 1) >= MAX_PORT:
+        return False
+    return found["ipv6"] is None or _is_shortest_ipv6(found["ipv6"])
+
+
+def _is_shortest_ipv6(address: str) -> bool:
+    try:
+        return ipaddress.IPv6Address(address).compressed == address
+    except ValueError:
+        return False
+
+
 class SecuritySettings(Settings):
     """Browser response protections and an optional HTTPS redirect."""
 
@@ -1569,9 +1599,16 @@ class SecuritySettings(Settings):
     # Left out of ``400 disallowed_host`` refusals only, instead of status or
     # global exclusions; valid API ``400`` answers keep their configured headers.
     host_refusal_excluded_headers: tuple[SecurityHeader, ...] = ()
+    # Other origins (``scheme://host[:port]``) whose unsafe requests may use a
+    # cookie credential. A session still needs its CSRF token.
+    trusted_origins: tuple[str, ...] = ()
 
     def validate(self) -> None:
         self._check_exclusions()
+        if not all(map(_is_web_origin, self.trusted_origins)):
+            raise ValueError(
+                "trusted_origins entries must look like https://host[:port]"
+            )
         if self.frame_options is not None and not isinstance(
             self.frame_options, FrameOptions
         ):

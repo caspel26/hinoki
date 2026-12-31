@@ -722,7 +722,14 @@ impl Core {
             Admission::Invalid => (Early::InvalidCredentials, challenge()),
             Admission::Forbidden => (Early::Forbidden, Vec::new()),
         };
-        Some(refusal)
+        self.unless_formatted(refusal)
+    }
+
+    /// An early answer is rendered once, without a request. When the
+    /// application's formatter covers its status, Python refuses instead, so the
+    /// formatter sees the method, path and route.
+    fn unless_formatted(&self, refusal: (Early, Vec<Header>)) -> Option<(Early, Vec<Header>)> {
+        (!self.error_formatter.matches(refusal.0.status())).then_some(refusal)
     }
 
     fn policy_response(&self, head: &Head, asked: &Asked) -> Result<Option<Outcome>, String> {

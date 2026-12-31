@@ -465,6 +465,7 @@ def _is_plain_model(model: type[Model]) -> bool:
         is inspect.getattr_static(object, "__new__")
         and not hasattr(model, "__post_init__")
         and not model.__json_columns__
+        and not model.__encrypted_columns__
         and inspect.getattr_static(model, "__getattribute__")
         is inspect.getattr_static(Model, "__getattribute__")
         and inspect.getattr_static(model, "__getattr__", None)

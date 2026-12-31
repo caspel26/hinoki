@@ -33,6 +33,18 @@ def signature_of(handler: Callable[..., object]) -> inspect.Signature:
     return inspect.signature(handler)
 
 
+def called_signature(handler: Callable[..., object]) -> inspect.Signature:
+    """The signature of the function a call reaches first: a decorator's own,
+    not the one it wraps. For checking how many arguments a call may pass."""
+    if sys.version_info >= (3, 14):
+        return inspect.signature(
+            handler,
+            follow_wrapped=False,
+            annotation_format=annotationlib.Format.STRING,
+        )
+    return inspect.signature(handler, follow_wrapped=False)
+
+
 def hints_of(
     handler: Callable[..., object], include_extras: bool = False
 ) -> dict[str, Any]:

@@ -1934,7 +1934,7 @@ def test_value_and_error_snapshot_blind_spots(
     assert not selection.snapshot_valid()
 
 
-def custom_queryset(_self: object) -> QuerySet[NoteItem]:
+def custom_queryset(_self: object, _principal: object = None) -> QuerySet[NoteItem]:
     return QuerySet(NoteItem)
 
 

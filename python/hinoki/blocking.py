@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import inspect
 import types
 import weakref
@@ -148,15 +149,34 @@ def run_sync[T](coroutine: Coroutine[Any, Any, T]) -> T:
         handoff.discard(future)
 
 
+def hook_runner() -> Any:
+    """Where a plain ``def`` framework hook runs. Inside a transaction it is a
+    thread of ``Database.framework_threads``, one for each connection: the
+    transaction may hold row locks that every handler thread is waiting for."""
+    # Imported here: hinoki.db, which the ORM loads, imports this module.
+    from hinoki.orm.context import database_var  # noqa: PLC0415
+
+    runner = context.sync_runner.get()
+    database = database_var.get(None)
+    if runner is None or database is None or database.active() is None:
+        return runner
+
+    async def held(hook: Callable[..., Any], *arguments: Any) -> Any:
+        return await database.framework_threads.run(functools.partial(hook, *arguments))
+
+    return held
+
+
 async def call_hook(hook: Callable[..., Any], *arguments: Any) -> Any:
     """Call a framework hook that may be written ``async def`` or plain ``def``.
 
     Async hooks are awaited on the event loop. A plain ``def`` hook runs on the
     bounded sync executor (so blocking work and the sync model methods are safe
-    in it) and counts toward the same queue limit as sync handlers."""
+    in it) and counts toward the same queue limit as sync handlers. Inside a
+    transaction it runs on ``Database.framework_threads`` (``hook_runner``)."""
     if is_coroutine_hook(hook):
         return await hook(*arguments)
-    runner = context.sync_runner.get()
+    runner = hook_runner()
     if runner is None:
         raise RuntimeError("a sync hook can only run inside a request served by Hinoki")
     result = await runner(hook, *arguments)

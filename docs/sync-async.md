@@ -123,7 +123,7 @@ interrupt (Ctrl-C) during a call cancels the call before the modules close.
 
 ## Errors and edge cases
 
-* **Sync hooks share the pool with sync handlers.** A flood of bad credentials or slow hooks can fill the queue and turn legitimate sync work into `503`. Keep sync hooks short, reject malformed credentials before touching the database, and prefer async hooks.
+* **Sync hooks share the pool with sync handlers**, except inside a transaction ([there they have one thread per database connection](crud.md#the-row-a-hook-is-handed)). A flood of bad credentials or slow hooks can fill the queue and turn legitimate sync work into `503`. Keep sync hooks short, reject malformed credentials before touching the database, and prefer async hooks.
 * **A sync auth hook runs before the action's transaction opens**, so it is never part of it.
 * **Sync model calls need a Hinoki sync context**: a sync handler, hook or command, or `app.blocking()`. `SyncClient` does not give the test body one: use the async API (an async fixture) there.
 * **Async only:** module lifespans, admin hooks, background tasks (`ctx.tasks.start_soon` takes coroutines), raw `Database` SQL (`afetch`, `afetch_one`, `aexecute`), and `Cache.aget_schema`/`aset_schema`/`aget_or_set` (call the last two from sync code with `run_sync(...)`). A sync error handler runs on the loop and must not call the ORM; its failure is treated as unhandled.

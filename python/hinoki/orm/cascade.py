@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from hinoki import core
 from hinoki.errors import CascadeTooLarge, ProtectedError
 from hinoki.orm.context import current_database
-from hinoki.orm.queryset import IN_CHUNK, QuerySet
+from hinoki.orm.queryset import IN_CHUNK, NO_RETURNING, QuerySet
 from hinoki.orm.relations import (
     CASCADE_ROWS_CEILING,
     OnDelete,
@@ -220,6 +220,8 @@ async def cascade_delete(
     model = query.model
     key = model.__primary_key__
     limit = row_bound(model, max_rows)
+    # MySQL and MariaDB: unlocked subqueries would read the old snapshot.
+    current = database.dialect in NO_RETURNING
     sql, params = core.compile_query(
         "select",
         model.__table__,
@@ -229,8 +231,10 @@ async def cascade_delete(
         order=[(key, False)],
         limit=limit + 1,
         dialect=database.dialect,
+        lock="current" if current else None,
     )
-    rows = await database.afetch(sql + lock_clause(database.dialect), *params)
+    suffix = "" if current else lock_clause(database.dialect)
+    rows = await database.afetch(sql + suffix, *params)
     roots = [row[key] for row in rows]
     if not roots:
         return 0

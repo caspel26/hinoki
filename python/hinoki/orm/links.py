@@ -53,7 +53,10 @@ if TYPE_CHECKING:
     from hinoki.events import EventBus
 
 LinkKey = int | str | UUID
+# Most links of a reverse relation, and keys one reverse write may name.
 MAX_LINK_ITEMS = 10_000
+# The largest ``max_items`` a relation may declare, the bound of a python cascade.
+MAX_DECLARED_ITEMS = 1_000_000
 DEFAULT_MAX_ITEMS = 1000
 MAX_IDENTIFIER = 63
 ALIAS = "rel_far"
@@ -637,8 +640,8 @@ def many_to_many(  # noqa: PLR0913 - each keyword is an independent option
     ``many_to_many("self")`` relates a model to itself (it needs ``columns``
     or the generated ``from_*_id`` / ``to_*_id`` names).
     """
-    if not 1 <= max_items <= MAX_LINK_ITEMS or type(max_items) is not int:
-        raise RegistrationError(f"max_items must be between 1 and {MAX_LINK_ITEMS}")
+    if not 1 <= max_items <= MAX_DECLARED_ITEMS or type(max_items) is not int:
+        raise RegistrationError(f"max_items must be between 1 and {MAX_DECLARED_ITEMS}")
     for rule in (on_delete, target_on_delete):
         if rule not in RULES:
             raise RegistrationError(

@@ -10,7 +10,6 @@ use std::time::Duration;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
-use rustls::crypto::ring;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{
@@ -393,18 +392,13 @@ struct RespConn {
     generation: u64,
 }
 
-// ring is deprecated for lacking post-quantum key exchange; changing provider is
-// a separate decision.
-#[allow(deprecated)]
 fn tls_config() -> &'static Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     CONFIG.get_or_init(|| {
         let mut roots = RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         Arc::new(
-            ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .expect("ring supports the default protocol versions")
+            hinoki_tls::client()
                 .with_root_certificates(roots)
                 .with_no_client_auth(),
         )

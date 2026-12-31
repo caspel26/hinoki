@@ -113,6 +113,28 @@ def test_models_live_in_apps_created_after_the_project(tmp_path: Path) -> None:
     assert [app["models"] for app in manifest["apps"]] == ["shop.apps.catalog.models"]
 
 
+@pytest.mark.parametrize("name", ["a", "myservices", "a_rather_long_project_name"])
+@pytest.mark.parametrize(
+    ("database", "server"),
+    [("none", "kiso"), ("sqlite", "granian"), ("postgresql", "granian")],
+)
+def test_the_generated_code_is_ruff_clean_for_any_name(
+    tmp_path: Path, name: str, database: str, server: str
+) -> None:
+    target = create(name, tmp_path, database=database, server=server)
+    create_project_app("billing", target)
+
+    for command in (["format", "--check", "--diff"], ["check"]):
+        ran = subprocess.run(
+            [sys.executable, "-m", "ruff", *command, "."],
+            cwd=target,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+
+
 @pytest.mark.parametrize(
     "name",
     [

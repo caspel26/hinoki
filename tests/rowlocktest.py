@@ -96,7 +96,7 @@ def test_the_options() -> None:
     twice = Post.all().for_update(nowait=True).for_update()
     assert twice.lock == "wait"
     with pytest.raises(ValueError, match="unknown lock mode"):
-        core.compile_query("select", "t", columns=["id"], lock="share")
+        core.compile_query("select", "t", columns=["id"], lock="bogus")
 
 
 @soft_delete()

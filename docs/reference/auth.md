@@ -39,3 +39,35 @@
 ::: hinoki.crypto.PasswordHasher
 
 ::: hinoki.crypto.random_token
+
+::: hinoki.crypto.KeyRing
+
+::: hinoki.crypto.KeyRingError
+
+::: hinoki.images.ImageProcessor
+
+::: hinoki.images.ImageInfo
+
+::: hinoki.phone.parse
+
+::: hinoki.phone.is_valid
+
+::: hinoki.phone.PhoneNumber
+
+::: hinoki.qr.encode
+
+::: hinoki.qr.QrCode
+
+::: hinoki.crypto.aead_encrypt
+
+::: hinoki.crypto.aead_decrypt
+
+::: hinoki.crypto.hmac_sign
+
+::: hinoki.crypto.hmac_verify
+
+::: hinoki.crypto.totp_secret
+
+::: hinoki.crypto.totp_code
+
+::: hinoki.crypto.totp_verify

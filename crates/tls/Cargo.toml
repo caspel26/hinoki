@@ -1,0 +1,15 @@
+[package]
+name = "hinoki-tls"
+description = "Hinoki's one TLS provider: ring, with the hybrid post-quantum key exchange first (pure Rust, no Python)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "ring", "std", "tls12"] }
+
+[dev-dependencies]
+rustls-pki-types = { version = "1", features = ["std"] }

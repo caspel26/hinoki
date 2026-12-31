@@ -32,7 +32,8 @@ Run it with `uv run pytest`. The generated `pyproject.toml` sets
 `ASGIClient` runs the application's startup (modules, database pool, startup
 hooks and [rules](rules.md)) when the block opens and its shutdown when it
 closes. A reply has `status`, `headers`, `body` (decoded JSON, or text) and `raw`
-bytes.
+bytes. `headers` is a mapping, so of a header the answer repeats, such as
+`set-cookie`, it keeps the last value only.
 
 ## Test protected actions
 

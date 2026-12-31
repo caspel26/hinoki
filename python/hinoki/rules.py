@@ -26,7 +26,7 @@ from hinoki.handlerhints import hints_of
 from hinoki.imports import imports_of, package_modules, within
 from hinoki.jsonvalue import JsonObject, JsonValue
 from hinoki.mail import EmailModule, TemplateBase, TemplateError
-from hinoki.routing import Route
+from hinoki.routing import DECLARED_AT, Route, declared_at
 from hinoki.schema import Schema
 from hinoki.settings import SecuritySettings
 from hinoki.websocket import WebSocketRoute
@@ -143,7 +143,10 @@ def qualified(route: Action) -> str:
 
 
 def where(target: object) -> str:
-    """``file:line`` of a function or class, else its name."""
+    """``file:line`` of a function or class, else its name. A generated action
+    is reported where the application declared it."""
+    if getattr(target, DECLARED_AT, ""):
+        return declared_at(target)
     try:
         path = inspect.getsourcefile(target)  # type: ignore[arg-type]
         line = inspect.getsourcelines(target)[1]  # type: ignore[arg-type]

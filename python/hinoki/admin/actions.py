@@ -50,6 +50,7 @@ from hinoki.admin.templates import Raw, escape
 from hinoki.admin.uploads import FileParam, file_params, read_uploads
 from hinoki.admin.users.service import ACTIONS
 from hinoki.auth import Caller
+from hinoki.db import Deadlock
 from hinoki.errors import NotFound, RegistrationError, ValidationError
 from hinoki.handlerhints import hints_of, signature_of
 from hinoki.http.request import Request
@@ -1083,6 +1084,8 @@ async def _execute_action(
         if shows_form(site, spec):
             return await show_refused(site, spec, raw_params, exc.errors)
         problem = (422, str(exc) or "Invalid input.")
+    except Deadlock:
+        raise  # MySQL rolled the whole transaction back
     except REFUSALS as exc:
         problem = (409, refusal_message(exc))
     return await site.problem(*problem)

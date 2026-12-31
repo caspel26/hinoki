@@ -20,6 +20,7 @@ from hinoki.auth import Caller
 from hinoki.db import (
     CheckViolation,
     DatabaseError,
+    Deadlock,
     ForeignKeyViolation,
     NotNullViolation,
     UniqueViolation,
@@ -33,7 +34,7 @@ from hinoki.errors import (
 from hinoki.http.request import Request
 from hinoki.http.response import Response
 from hinoki.orm import Model, QuerySet, current_database
-from hinoki.orm.queryset import SubQuery
+from hinoki.orm.queryset import NO_RETURNING, SubQuery
 from hinoki.runtime.binding import to_int
 from hinoki.ui.contexts import Crumb, NavLink
 from hinoki.ui.fragments import icon_name
@@ -630,6 +631,8 @@ async def guarded(operation: Awaitable[Any]) -> str:
     try:
         async with current_database().atomic():
             await operation
+    except Deadlock:
+        raise  # MySQL rolled the whole transaction back: no form to go back to
     except REFUSALS as error:
         return refusal_message(error)
     return ""
@@ -774,6 +777,14 @@ def row_lock(table: str, dialect: str) -> str:
     if dialect in {"mysql", "mariadb"}:
         return " FOR UPDATE"
     return f' FOR UPDATE OF "{table}"'
+
+
+def locked_sql(query: QuerySet[Any], dialect: str) -> tuple[str, list[Any]]:
+    """``query`` compiled to lock the rows it returns."""
+    if dialect in NO_RETURNING:
+        return query.compile_current(dialect)
+    sql, params = query.compile(dialect=dialect)
+    return sql + row_lock(query.model.__table__, dialect), params
 
 
 async def find_row(site: Site, entry: ModelAdmin[Any], raw: str) -> Any:

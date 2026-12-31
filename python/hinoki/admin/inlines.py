@@ -23,7 +23,7 @@ from hinoki.admin.history import changed_field_names, record_model_audit
 from hinoki.admin.linkfields import lock_unviewable, save_row
 from hinoki.admin.modeladmin import Inline, ModelAdmin, OutOfScope, inline_key
 from hinoki.admin.parts import Refusal
-from hinoki.admin.site import Site, parse_key, row_lock
+from hinoki.admin.site import Site, locked_sql, parse_key
 from hinoki.admin.templates import Raw, escape
 from hinoki.db import stored_rows
 from hinoki.orm import QuerySet, current_database
@@ -188,8 +188,7 @@ async def locked_rows(
     model = form.child.model
     query = scope(site, form, parent).filter(**{f"{model.__primary_key__}__in": keys})
     database = current_database()
-    sql, params = query.compile(dialect=database.dialect)
-    sql += row_lock(model.__table__, database.dialect)
+    sql, params = locked_sql(query, database.dialect)
     rows = [query.build(raw) for raw in await stored_rows(database, sql, params)]
     await query.load(rows)
     return {

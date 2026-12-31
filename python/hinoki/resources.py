@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import collections.abc
 import contextlib
+import copy
 import dataclasses
 import enum
 import functools
@@ -21,10 +22,11 @@ from operator import attrgetter
 from typing import Any, ClassVar, Literal, NoReturn, cast
 from uuid import UUID
 
-from hinoki import context
 from hinoki.access import Access
 from hinoki.api import API
 from hinoki.auth import BaseAuth, Caller, Public
+from hinoki.blocking import hook_runner
+from hinoki.db import StaleRow, locking_exclusively, may_run_again
 from hinoki.errors import (
     APIError,
     ErrorDetail,
@@ -38,7 +40,7 @@ from hinoki.errors import (
 from hinoki.fields import UNSET, Unset
 from hinoki.fieldtypes import FieldType
 from hinoki.filters import FilterSet, Select
-from hinoki.handlerhints import hints_of, signature_of
+from hinoki.handlerhints import called_signature, hints_of, signature_of
 from hinoki.http.cors import Cors
 from hinoki.http.request import Request
 from hinoki.http.response import Response
@@ -48,10 +50,12 @@ from hinoki.orm.keyset import CursorRequest, cursor_order, fetch_request, prepar
 from hinoki.orm.model import MARK, FieldMeta
 from hinoki.orm.queryset import (
     MAX_NAME,
+    NO_RETURNING,
     SEPARATOR,
     TEXT_DECIMAL_OPERATORS,
     SubQuery,
     column_kind,
+    locked_keys,
 )
 from hinoki.orm.relations import ALIAS_PREFIX, LinkEnd, Relation
 from hinoki.pagination import (
@@ -68,6 +72,8 @@ from hinoki.pagination import (
     Pagination,
 )
 from hinoki.routing import (
+    DECLARED_AT,
+    REPEATABLE,
     ActionDefaults,
     Options,
     Route,
@@ -102,6 +108,7 @@ __all__ = [
     "TenantMixin",
     "UserLookup",
     "all_rows",
+    "caller_id",
     "crud",
     "from_user",
     "lookup_user",
@@ -445,6 +452,12 @@ class RowScope[M: Model, U]:
                 f"RowScope({self.model.__name__}, {self.column!r}) requires a "
                 f"text, integer, uuid, or boolean column, got {field_type.kind}"
             )
+        sealed = target_model.__encrypted_columns__ | target_model.__hashed_columns__
+        if target_column in sealed:
+            raise RegistrationError(
+                f"RowScope({self.model.__name__}, {self.column!r}) names an "
+                "encrypted or hash column, which cannot be compared with a caller"
+            )
         if self._source == "caller" and field_type.kind != "str":
             raise RegistrationError(
                 f"RowScope.by_caller({self.model.__name__}, {self.column!r}) "
@@ -551,22 +564,43 @@ class RowScope[M: Model, U]:
             is_scope=True,
         )
 
+    @property
+    def parent_model(self) -> type[Model]:
+        """The model the scoped foreign key of a relation path points at."""
+        return self._hops[0].model
+
     async def target_in_scope(self, fk_value: Any, caller: Caller[U] | None) -> bool:
         """Return whether ``fk_value`` identifies a live related row inside
         this relation-path scope for ``caller``."""
+        found = self._target(fk_value, caller)
+        # Read first without a lock: another's parent is refused untouched.
+        if found is None or not await found.aexists():
+            return False
+        dialect = current_database().dialect
+        if dialect in NO_RETURNING:
+            try:
+                await found.check_committed(dialect, "share")
+            except self.parent_model.NotFound:
+                return False
+        return True
+
+    async def target_visible(self, fk_value: Any, caller: Caller[U] | None) -> bool:
+        """``target_in_scope`` without the lock of a MySQL current read."""
+        found = self._target(fk_value, caller)
+        return found is not None and await found.aexists()
+
+    def _target(self, fk_value: Any, caller: Caller[U] | None) -> QuerySet[Any] | None:
         value = self.value_for(caller)
         if fk_value is None:
-            return False
+            return None
         first = self._hops[0]
         lookup = (
             self._target_column
             if len(self._hops) == 1
             else f"{self._hops[1].name}{SEPARATOR}{self._target_column}"
         )
-        return await (
-            first.model.all()
-            .filter(**{first.model.__primary_key__: fk_value, lookup: value})
-            .aexists()
+        return first.model.all().filter(
+            **{first.model.__primary_key__: fk_value, lookup: value}
         )
 
     def apply(self, query: QuerySet[M], caller: Caller[U] | None) -> QuerySet[M]:
@@ -975,6 +1009,56 @@ def check_hook_conflicts(cls: type[CrudBase]) -> None:
     check_declaration_conflicts(cls, HOOKS, "hook")
 
 
+HOOK_ARGUMENTS: dict[str, tuple[str, ...]] = {
+    "get_queryset": ("principal",),
+    "filter_queryset": ("query", "params", "principal"),
+    "written_queryset": ("principal",),
+    "link_queryset": ("relation", "principal"),
+    "resolve_fields": ("item", "fields", "principal"),
+    "to_schema": ("item",),
+    "store": ("values", "principal"),
+    "change": ("item", "scoped", "values", "principal"),
+    "remove": ("item", "scoped", "principal"),
+}
+
+
+def _hook_is_called(config: _CrudConfig, name: str) -> bool:
+    """A method with a hook's name is one only when an action calls it;
+    ``get_queryset`` is also what ``scoped_rows`` calls for handwritten ones."""
+    if name == "get_queryset":
+        return True
+    if name == "link_queryset":
+        return bool(config.links)
+    actions = HOOK_ACTIONS.get(name, ("list", "retrieve", "create", "update"))
+    return any(
+        action not in config.omit and enabled(config, action) for action in actions
+    )
+
+
+def check_hook_signatures(cls: type[CrudBase], config: _CrudConfig) -> None:
+    """An overridden hook must accept the positional arguments Hinoki passes."""
+    for name, arguments in HOOK_ARGUMENTS.items():
+        declared = inspect.getattr_static(cls, name)
+        if declared is inspect.getattr_static(CrudBase, name):
+            continue
+        if not _hook_is_called(config, name):
+            continue
+        # What ``self.name`` gives: functions bind, other callables do not.
+        bind = getattr(type(declared), "__get__", None)
+        hook = declared if bind is None else bind(declared, object(), cls)
+        try:
+            signature = called_signature(hook)
+        except (TypeError, ValueError):
+            continue  # a callable that states no signature
+        try:
+            signature.bind(*arguments)
+        except TypeError:
+            raise RegistrationError(
+                f"{cls.__name__}.{name} is called as {name}({', '.join(arguments)}), "
+                "which its signature does not accept"
+            ) from None
+
+
 def check_hook_callers(cls: type[CrudBase], config: _CrudConfig) -> None:
     """Validate overridden hook ``Caller`` annotations against generated actions."""
     for hook_name, param_index in HOOK_CALLER_INDEX.items():
@@ -1003,6 +1087,14 @@ def _user_stacklevel() -> int:
     return level
 
 
+def _declaration_site() -> str:
+    """``file:line`` of the nearest frame outside the hinoki package."""
+    frame: types.FrameType | None = sys._getframe(1)
+    while frame is not None and frame.f_code.co_filename.startswith(_PACKAGE_PREFIXES):
+        frame = frame.f_back
+    return "" if frame is None else f"{frame.f_code.co_filename}:{frame.f_lineno}"
+
+
 def warn_unscoped_owner_reads(cls: type[CrudBase], config: _CrudConfig) -> None:
     """Warn when ``owner=`` guards writes but nothing scopes the generated reads."""
     reads = {"list", "retrieve"} - config.omit
@@ -1029,6 +1121,8 @@ class _CrudConfig:
 
     model: type[Model]
     read: type[Schema]
+    # Where ``crud(...)`` was written: rules report generated actions there.
+    declared_at: str = ""
     detail: type[Schema] | None = None
     create: type[Schema] | None = None
     update: type[Schema] | None = None
@@ -1053,6 +1147,7 @@ class _CrudConfig:
     update_method: Literal["PATCH", "PUT"] = "PATCH"
     operation_ids: Mapping[str, str] = dataclasses.field(default_factory=dict)
     stable_order: bool = True
+    lock_item: bool = False
     row_scope: RowScope[Any, Any] | None = None
     links: Mapping[str, Callable[[Any], QuerySet[Any]]] = dataclasses.field(
         default_factory=dict
@@ -1194,6 +1289,7 @@ class _CrudConfig:
         for column in self.assigned():
             if column not in columns:
                 raise RegistrationError(f"{name} has no column {column!r} to assign")
+        self.check_sealed_assignments()
         self.check_row_scope(columns)
         self.check_schemas(
             columns, custom_output=custom_output, custom_fields=custom_fields
@@ -1302,6 +1398,12 @@ class _CrudConfig:
     def _check_owned_link_scope(self, side: LinkEnd, scope: OwnedRows[Any]) -> None:
         name = self.model.__name__
         kind = side.target.__field_types__.get(scope.column)
+        target = side.target
+        if scope.column in target.__encrypted_columns__ | target.__hashed_columns__:
+            raise RegistrationError(
+                f"crud({name}): own_rows names the encrypted or hash column "
+                f"{scope.column!r}"
+            )
         if scope.model is not side.target or kind is None or kind.kind != "str":
             raise RegistrationError(
                 f"crud({name}): own_rows({scope.model.__name__}, {scope.column!r}) "
@@ -1344,6 +1446,21 @@ class _CrudConfig:
             )
         by_cursor = isinstance(self.pagination, CursorPagination)
         self.filters.check(self.model, cursor=by_cursor, reserved=self.pagination.names)
+
+    def check_sealed_assignments(self) -> None:
+        """Sealed text cannot be compared with a caller, and a hash follows its
+        source: neither is the server's to assign."""
+        name = self.model.__name__
+        if self.owner in self.model.__encrypted_columns__:
+            raise RegistrationError(
+                f"{name}: owner= column {self.owner!r} is encrypted and cannot be "
+                "compared with a caller"
+            )
+        hashed = sorted(set(self.assigned()) & set(self.model.__hashed_columns__))
+        if hashed:
+            raise RegistrationError(
+                f"{name}: owner=/assign= cannot set the hash columns {hashed}"
+            )
 
     def check_schemas(
         self,
@@ -1405,7 +1522,8 @@ class _CrudConfig:
     def check_input(self, label: str, schema: type[Schema], columns: set[str]) -> None:
         self.check_names(label, schema, columns)
         self.check_nullable(label, schema)
-        sent = set(schema.specs()) & self.server_columns()
+        derived = self.server_columns() | set(self.model.__hashed_columns__)
+        sent = set(schema.specs()) & derived
         if sent:
             raise RegistrationError(
                 f"{self.model.__name__}: {label} schema accepts {sorted(sent)}, "
@@ -1474,8 +1592,9 @@ class _CrudConfig:
 
     def values(self, data: Schema) -> dict[str, Any]:
         found = {name: getattr(data, name) for name in type(data).specs()}
+        # Copied: a hook may change them, and a deadlocked write runs again.
         return {
-            name: value
+            name: detached(value)
             for name, value in found.items()
             if value is not UNSET and name not in self.link_ids
         }
@@ -2050,6 +2169,15 @@ async def create_row(
         fk_col = cast(str, row_scope.fk_column)
         if fk_col in values or type(self).store is CrudBase.store:
             await _check_scope_target(row_scope, values.get(fk_col), principal)
+    if (
+        locking_exclusively()
+        and row_scope is not None
+        and row_scope.is_relation_path
+        and row_scope.fk_column in values
+    ):
+        # Inserting the row share-locks its parent: take the parent for writing
+        # first, or two retries deadlock again.
+        await row_scope.target_in_scope(values[row_scope.fk_column], principal)
     created = await self.call_hook("store", values, principal)
     self.check_written(created)
     if any(getattr(created, key) != value for key, value in assigned_values.items()):
@@ -2067,6 +2195,109 @@ async def create_row(
     return await self.call_hook("to_schema", item)
 
 
+def _check_assigned(item: Any, before: dict[str, Any]) -> None:
+    """Refuse a ``change`` hook that rewrote a server-assigned column."""
+    if all(getattr(item, name) == value for name, value in before.items()):
+        return
+    # Another request may have changed it while this one waited for the row:
+    # read it afresh before blaming the hook.
+    if may_run_again():
+        raise StaleRow("a server-assigned column changed during the write")
+    raise RegistrationError("change changed a server-assigned field")
+
+
+def _checks_after(resource: _CrudConfig) -> bool:
+    """MySQL and MariaDB with a relation-path scope: the first attempt leaves the
+    row unlocked, so that a hook may lock a parent first, and the scope is
+    checked again after the write. A rerun locks the row before the hook."""
+    scope = resource.row_scope
+    if scope is None or not scope.is_relation_path or resource.lock_item:
+        return False
+    return current_database().dialect in NO_RETURNING and not locking_exclusively()
+
+
+async def _check_parent_kept(resource: _CrudConfig, item: Any, principal: Any) -> None:
+    """``NotFound`` when the parent of ``item`` is no longer in the scope."""
+    scope = cast(RowScope[Any, Any], resource.row_scope)
+    parent = getattr(item, cast(str, scope.fk_column))
+    if not await scope.target_in_scope(parent, principal):
+        raise resource.model.NotFound(f"{resource.model.__name__} not found")
+
+
+async def _share_parent(resource: _CrudConfig, target: QuerySet[Any]) -> None:
+    """MySQL and MariaDB, before a write Hinoki makes itself: lock the parent in
+    share mode ahead of the row. The write locks it anyway, after the row, which
+    deadlocks with code that locks a parent and then its rows."""
+    scope = resource.row_scope
+    if scope is None or not scope.is_relation_path:
+        return
+    dialect = current_database().dialect
+    if dialect not in NO_RETURNING:
+        return
+    # A refused write locks nothing: the row may be another's.
+    try:
+        held = await target.aget()
+    except resource.model.NotFound:
+        return
+    column = cast(str, scope.fk_column)
+    parent = scope.parent_model
+    query = (
+        parent.concrete()
+        .all()
+        .filter(**{parent.__primary_key__: getattr(held, column)})
+    )
+    # A rerun takes it for writing: a model hook may have to update the parent.
+    lock = "exclusive" if locking_exclusively() else "share"
+    sql, params = query.compile_current(dialect, lock)
+    await current_database().afetch(sql, *params)
+
+
+async def _locked_item(
+    target: QuerySet[Any], item_id: Any, *, hold: bool, defer: bool
+) -> tuple[QuerySet[Any], Any]:
+    """The query to write ``item_id`` through and the row itself. Where the
+    write has to lock the row, it is read as committed after that wait."""
+    scoped = await target.lock_for_write(item_id, hold=hold, defer=defer)
+    if target.locks_row(hold=hold, defer=defer):
+        return scoped, await target.aget_current()
+    return scoped, await target.aget()
+
+
+async def _lock_parents(
+    resource: _CrudConfig,
+    target: QuerySet[Any],
+    item_id: Any,
+    data: Any,
+    principal: Any,
+) -> None:
+    """MySQL and MariaDB, before a row that moves between parents is locked for
+    writing: lock the row, then both parents in key order, so two opposite moves
+    queue instead of deadlocking. A write that will be refused is checked with
+    plain reads and locks nothing."""
+    scope = resource.row_scope
+    dialect = current_database().dialect
+    if scope is None or not scope.is_relation_path or dialect not in NO_RETURNING:
+        return
+    try:
+        values = resource.values(data.value() if isinstance(data, Deferred) else data)
+    except (ValidationError, APIError):
+        return  # answered after the row lookup, as every deferred check is
+    column = cast(str, scope.fk_column)
+    # A write that will be refused locks nothing here: it may be another's row.
+    if values.get(column) is None or not (
+        await target.aexists() and await scope.target_visible(values[column], principal)
+    ):
+        return
+    model = resource.model
+    query = model.concrete().all().filter(**{model.__primary_key__: item_id})
+    rows = await query.for_update()
+    if not rows:
+        return
+    parent = scope.parent_model
+    keys = [getattr(rows[0], column), values[column]]
+    await locked_keys(parent, [(parent.__primary_key__, "in", keys)], dialect)
+
+
 async def update_row(
     self: CrudBase, request: Request, item_id: Any, data: Any, principal: Any = None
 ) -> Any:
@@ -2078,10 +2309,14 @@ async def update_row(
         hook="get_queryset",
     )
     _check_key_range(resource.model, item_id)
-    try:
-        visible = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
-    except resource.model.NotFound:
-        raise
+    target = query.filter(**{resource.model.__primary_key__: item_id})
+    if locking_exclusively():
+        await _lock_parents(resource, target, item_id, data, principal)
+    if not self.overrides("change"):
+        await _share_parent(resource, target)
+    scoped, visible = await _locked_item(
+        target, item_id, hold=resource.lock_item, defer=_checks_after(resource)
+    )
     if resource.owner and getattr(visible, resource.owner) != resource.owner_of(
         principal
     ):
@@ -2093,7 +2328,6 @@ async def update_row(
         fk_col = cast(str, row_scope.fk_column)
         if fk_col in values:
             await _check_scope_target(row_scope, values[fk_col], principal)
-    scoped = query.filter(**{resource.model.__primary_key__: item_id})
     if resource.owner:
         scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})
     item = visible
@@ -2102,15 +2336,13 @@ async def update_row(
     self.check_written(updated)
     if getattr(updated, resource.model.__primary_key__) != item_id:
         raise RegistrationError("change returned a different item")
-    if any(getattr(updated, name) != value for name, value in assigned_before.items()):
-        raise RegistrationError("change changed a server-assigned field")
+    _check_assigned(updated, assigned_before)
     await write_links(self, updated, resource.update, data, principal, scoped)
-    persisted = await self.reload_written(item_id, principal)
+    persisted = await self.reload_written(
+        item_id, principal, locked=target.locks_row(hold=resource.lock_item)
+    )
     self.check_written(persisted)
-    if any(
-        getattr(persisted, name) != value for name, value in assigned_before.items()
-    ):
-        raise RegistrationError("change changed a server-assigned field")
+    _check_assigned(persisted, assigned_before)
     await record_audit(self, "update", persisted, principal)
     return await self.call_hook("to_schema", persisted)
 
@@ -2126,16 +2358,24 @@ async def delete_row(
         hook="get_queryset",
     )
     _check_key_range(resource.model, item_id)
-    visible = await query.filter(**{resource.model.__primary_key__: item_id}).aget()
+    target = query.filter(**{resource.model.__primary_key__: item_id})
+    defer = _checks_after(resource)
+    if not self.overrides("remove"):
+        await _share_parent(resource, target)
+    scoped, visible = await _locked_item(
+        target, item_id, hold=resource.lock_item, defer=defer
+    )
     if resource.owner and getattr(visible, resource.owner) != resource.owner_of(
         principal
     ):
         raise Forbidden("You cannot change this item.")
-    scoped = query.filter(**{resource.model.__primary_key__: item_id})
     if resource.owner:
         scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})
     item = visible
-    if not await self.call_hook("remove", item, scoped, principal):
+    removed = await self.call_hook("remove", item, scoped, principal)
+    if not removed:
+        if defer:  # the row was not locked: its parent may have left the scope
+            await _check_parent_kept(resource, item, principal)
         raise await self.refuse(item_id, principal)
     await record_audit(self, "delete", item, principal)
 
@@ -2263,6 +2503,7 @@ class CrudBase(API):
             custom_fields=custom_fields,
         )
         check_hook_conflicts(cls)
+        check_hook_signatures(cls, config)
         check_hook_callers(cls, config)
         warn_unscoped_owner_reads(cls, config)
         cls.resource = config
@@ -2282,6 +2523,8 @@ class CrudBase(API):
             if existing is None or getattr(existing, GENERATED, False):
                 check_restore_access(config)
                 cls.restore = restore_route(config)  # type: ignore[attr-defined]
+                setattr(cls.restore, DECLARED_AT, config.declared_at)  # type: ignore[attr-defined]
+                setattr(cls.restore, REPEATABLE, cls.restore)  # type: ignore[attr-defined]
         check_handwritten_access(cls, config)
 
     @classmethod
@@ -2353,8 +2596,11 @@ class CrudBase(API):
         """Verify hook return model and enforce ``resource.row_scope``."""
         return cast(QuerySet[Any], _scoped_query(self, query, principal, hook=hook))
 
-    async def reload_written(self, item_id: Any, principal: Any) -> Any:
-        """Read back a write through ``written_queryset``."""
+    async def reload_written(
+        self, item_id: Any, principal: Any, *, locked: bool = False
+    ) -> Any:
+        """Read back a write through ``written_queryset``; as committed now
+        when the row was ``locked`` after a possible wait."""
         key = self.resource.model.__primary_key__
         query = _scoped_query(
             self,
@@ -2362,8 +2608,10 @@ class CrudBase(API):
             principal,
             hook="written_queryset",
         )
-        query = await with_links(self, query, principal)
-        return await query.filter(**{key: item_id}).aget()
+        query = (await with_links(self, query, principal)).filter(**{key: item_id})
+        if locked:
+            return await query.aget_current()
+        return await query.aget()
 
     def link_queryset(
         self,
@@ -2498,9 +2746,13 @@ class CrudBase(API):
             **{self.resource.model.__primary_key__: item_id}
         ).aget()
 
+    def overrides(self, name: str) -> bool:
+        """Whether this resource replaces the hook ``name``."""
+        return getattr(type(self), name) is not getattr(CrudBase, name)
+
     async def call_hook(self, name: str, *arguments: Any) -> Any:
         """Run overrides as async, or on the bounded executor when sync."""
-        if getattr(type(self), name) is getattr(CrudBase, name):
+        if not self.overrides(name):
             return await self.call_default_hook(name, *arguments)
         return await self.call_custom_hook(name, *arguments)
 
@@ -2519,13 +2771,20 @@ class CrudBase(API):
         hook = getattr(self, name)
         if inspect.iscoroutinefunction(hook):
             return await hook(*arguments)
-        runner = context.sync_runner.get()
+        runner = hook_runner()
         if runner is None:
             raise RuntimeError("a sync CRUD hook needs a running Hinoki request")
         result = await runner(hook, *arguments)
         if inspect.isawaitable(result) and not isinstance(result, QuerySet):
             return await result
         return result
+
+
+def detached(value: Any) -> Any:
+    """A copy of a mutable input value; an immutable one is returned as it is."""
+    if isinstance(value, list | dict | set | Schema):
+        return copy.deepcopy(value)
+    return value
 
 
 def item_type(model: type[Model]) -> Any:
@@ -2673,9 +2932,6 @@ async def restore_row(
     resource = self.resource
     key = {resource.model.__primary_key__: item_id}
     _check_key_range(resource.model, item_id)
-    # Lock the row alone (a scope may join, which not every database can lock),
-    # so it cannot change hands between the scoped read and the write.
-    await resource.model.with_deleted().filter(**key).for_update().afirst()
     query = _scoped_query(
         self,
         await self.call_hook("get_queryset", principal),
@@ -2685,7 +2941,13 @@ async def restore_row(
     scoped = query.deleted_instead().filter(**key)
     if resource.owner:
         scoped = scoped.filter(**{resource.owner: resource.owner_of(principal)})
-    row = await scoped.aget()
+    if not await scoped.aexists():  # refused before anything locks it
+        raise resource.model.NotFound(f"{resource.model.__name__} not found")
+    # Lock the row alone (a scope may join, which not every database can lock),
+    # so it cannot change hands between the scoped read and the write.
+    await resource.model.with_deleted().filter(**key).for_update().afirst()
+    scoped = await scoped.lock_for_write(item_id, hold=True)
+    row = await scoped.aget_current()
     restored = await row.arestore()
     await record_audit(self, "restore", restored, principal)
     return await self.call_hook("to_schema", restored)
@@ -2713,6 +2975,9 @@ def generate(resource: _CrudConfig) -> dict[str, Callable[..., Any]]:
     """The generated actions of ``resource``, by name."""
     key = item_type(resource.model)
     found = {**read_routes(resource, key), **write_routes(resource, key)}
+    for action in found.values():
+        setattr(action, DECLARED_AT, resource.declared_at)
+        setattr(action, REPEATABLE, action)
     return {name: route for name, route in found.items() if name not in resource.omit}
 
 
@@ -3236,6 +3501,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     errors: CrudErrors | None = None,
     input_errors: InputErrors | None = None,
     fields: bool | Sequence[str] = False,
+    lock_item: bool = False,
 ) -> CrudDeclaration:
     """Declare generated CRUD for ``model``.
 
@@ -3258,6 +3524,9 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     ``links={"tags": all_rows(Tag)}`` scopes the targets a many-to-many ids field
     (``tag_ids``) may link and show: a function of the caller's user that returns
     a ``QuerySet`` of the target. Every ids field needs an entry.
+    ``lock_item=True`` locks the row before ``change`` and ``remove`` read it, so
+    they decide from the row as it is; code that locks a parent of the row must
+    then lock the row first.
     ``stable_order=False`` stops the list from appending the primary key to its
     order, so an unordered query reaches the database unordered (``CursorPagination``
     needs an order and refuses it); pages are then not stable under writes.
@@ -3324,6 +3593,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
     checked_inputs = check_crud_input_errors(input_errors, checked_errors, active)
     effective_stable = stable_order and getattr(pagination, "stable", True)
     config = _CrudConfig(
+        declared_at=_declaration_site(),
         model=model,
         read=read,
         detail=detail,
@@ -3353,6 +3623,7 @@ def crud(  # noqa: PLR0913 - each keyword is an independent CRUD option
         update_method=check_update_method(update_method),
         operation_ids=checked_op_ids,
         stable_order=effective_stable,
+        lock_item=lock_item,
         errors=checked_errors,
         input_errors=checked_inputs,
         access_stated=access_stated,

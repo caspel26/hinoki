@@ -4,6 +4,59 @@ What each Hinoki release contains, newest first.
 
 ## [Unreleased]
 
+### ✨ New Features
+
+- **Text lookups**: `startswith`, `endswith` and `iexact` join `contains` in `filter`, `exclude` and `Q`: case-insensitive, with `%` and `_` taken literally.
+> `docs/queries.md`
+
+- **Encrypted model fields**: `field(encrypted=True)` seals a text column with the database's key ring (`database.encryption_keys`) and hands the model the plaintext. `field(hash_of=...)` adds a keyed-hash column to look up exact values (`database.hash_keys`, `Model.hashes`), and `Model.areencrypt()` or `hinoki db reencrypt` moves stored rows to new keys.
+> `docs/encryption.md`
+
+- **Hidden model fields**: `field(repr=False)` leaves a column out of `repr(model)`, so a password hash or a token does not reach a log.
+> `docs/models.md`
+
+- **Model rules see every app at start-up**: in a project with `hinoki.toml`, the application imports the models of all its apps before the rules run, as `hinoki check` does.
+> `docs/rules.md`
+
+- **Larger many-to-many relations**: `many_to_many(..., max_items=)` accepts up to 1,000,000 links per owner; the default stays 1,000.
+> `docs/relations.md`
+
+- **Check constraints**: `@db.check("low", "<=", "high", name=...)` declares a comparison of two columns that the database enforces on every write, on PostgreSQL, SQLite, MySQL and MariaDB.
+> `docs/model-options.md`
+
+- **Post-quantum key exchange**: the Kiso server and Hinoki's database, Redis, HTTP and mail clients offer the hybrid `X25519MLKEM768` group, with the classic groups as fallback.
+> `docs/deployment.md`
+
+- **Phone numbers**: `hinoki.phone.parse` and `is_valid` read and validate phone numbers with libphonenumber's rules.
+> `docs/phone-numbers.md`
+
+- **Images**: `hinoki.images.ImageProcessor` checks PNG, JPEG, GIF, WEBP and BMP uploads and writes them back as resized or squared PNG, off the event loop and with bounded memory.
+> `docs/images.md`
+
+- **QR codes**: `hinoki.qr.encode` turns text or bytes into a module matrix and a plain SVG.
+> `docs/qr-codes.md`
+
+- **Encrypt for another reader**: `hinoki.crypto.aead_encrypt` and `aead_decrypt` use AES-GCM with 16, 24 or 32 byte keys and the bare `nonce || ciphertext || tag` layout.
+> `docs/encryption.md`
+
+- **Encrypt values, sign with HMAC and check TOTP codes**: `hinoki.crypto` exports `KeyRing` (AES-256-GCM with key rotation), `hmac_sign`, `hmac_verify`, `totp_secret`, `totp_code` and `totp_verify`, with 6 to 8 digits, a chosen period and SHA-1, SHA-256 or SHA-512.
+> `docs/encryption.md`
+
+- **Sign JWTs with RSA and P-256 keys, and read PEM**: `JWTKey.from_pem` reads private and public keys, and `issue()` signs `RS256` and `ES256` as well as `EdDSA` and HMAC.
+> `docs/authentication-jwt.md`
+
+- **Trusted origins and session cookie options**: `security.trusted_origins` lets listed origins write with a session or cookie credential; `SessionSettings` takes `cookie_domain`, `cookie_path` and `cookie_samesite`, and `session.expire_after()` gives one session its own lifetime.
+> `docs/sessions.md`, `docs/settings.md`
+
+- **Lock the row before a CRUD hook**: `crud(..., lock_item=True)` locks the row before `change` and `remove` read it, so a hook that decides from the row sees it as it is.
+> `docs/crud.md`
+
+- **Deadlock error**: `hinoki.db.Deadlock`, a `DatabaseError`, is raised for the transaction that PostgreSQL, MySQL or MariaDB roll back to break a deadlock.
+> `docs/queries-writes.md`
+
+- **Deadlocked CRUD writes run again**: a generated create, update, delete or restore that the database rolls back to break a deadlock is repeated, up to five times in all.
+> `docs/crud.md`
+
 ### 📚 Documentation
 
 - **Deploy with Docker**: a guide with a Dockerfile and Compose files for development and production.

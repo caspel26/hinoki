@@ -33,7 +33,9 @@ class AdminUser(Model, table="hinoki_admin_users"):
 @db.indexed("user_id")
 class AdminSession(Model, table="hinoki_admin_sessions"):
     id: UUID = pk(default_factory=uuid4)
-    token_hash: str = field(unique=True, max_length=64)  # SHA-256 of the cookie value
+    token_hash: str = field(
+        unique=True, max_length=64, repr=False
+    )  # SHA-256 of the cookie value
     user_id: UUID = foreign_key(
         AdminUser, on_delete=OnDelete.CASCADE, related_name="sessions"
     )
@@ -54,7 +56,7 @@ class AdminPendingSession(Model, table="hinoki_admin_pending_sessions"):
     sign-out only, and ends after ``admin.mfa_pending_minutes``."""
 
     id: UUID = pk(default_factory=uuid4)
-    token_hash: str = field(unique=True, max_length=64)
+    token_hash: str = field(unique=True, max_length=64, repr=False)
     user_id: UUID = foreign_key(
         AdminUser, on_delete=OnDelete.CASCADE, related_name="pending_sessions"
     )
@@ -95,7 +97,7 @@ class AdminRecoveryCode(Model, table="hinoki_admin_recovery_codes"):
     user_id: UUID = foreign_key(
         AdminUser, on_delete=OnDelete.CASCADE, related_name="recovery_codes"
     )
-    code_hash: str = field(max_length=64)
+    code_hash: str = field(max_length=64, repr=False)
     used_at: datetime | None = None
 
 

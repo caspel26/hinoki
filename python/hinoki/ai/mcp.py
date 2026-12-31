@@ -134,6 +134,7 @@ def describe_model(model: type[Model]) -> dict[str, Any]:
             for name, rel in model.__relations__.items()
         },
         "unique": [list(group) for group in model.__unique__],
+        "checks": {name: " ".join(rule) for name, *rule in model.__checks__},
         "many_to_many": {
             side.declared: {
                 "to": side.target.__name__,

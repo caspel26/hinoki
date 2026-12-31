@@ -59,7 +59,8 @@ def _same_type(model_type: str, live_type: str, dialect: str) -> bool:
     if dialect == "sqlite" and model_type == "jsonb" and family(live_type) == "text":
         return True
     if family(model_type) == family(live_type):
-        return True
+        # Sealed and long text does not fit a bounded column.
+        return not (model_type == "longtext" and live_type.startswith("varchar"))
     return dialect == "sqlite" and model_type == "timestamptz" and live_type == "text"
 
 

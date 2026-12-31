@@ -13,3 +13,11 @@ def same_site_origin(
 ) -> bool:
     """Compare browser Origin with Host after case and default-port normalization."""
     return core.same_site_origin(origin, fetch_site, host, scheme)
+
+
+def normalized_origin(origin: str) -> str:
+    """``origin`` in lower case without its scheme's default port, so that two
+    spellings of one origin compare equal."""
+    lowered = origin.lower()
+    port = ":443" if lowered.startswith("https://") else ":80"
+    return lowered.removesuffix(port)

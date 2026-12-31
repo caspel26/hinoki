@@ -230,10 +230,19 @@ class Lifespan:
         await manager.__aenter__()
         self._entered.append(manager)
 
+    async def _drain_sync_calls(self) -> None:
+        """Handlers and hooks still running, before their database closes."""
+        timeout = self.config.shutdown_timeout
+        database = self.ctx.find(Database)
+        waits = [self.executor.drain(timeout)]
+        if database is not None:
+            waits.append(database.drain_hooks(timeout))
+        await asyncio.gather(*waits)
+
     async def _close(self) -> list[BaseException]:
         causes: list[BaseException] = []
         await self._step(self.ctx.tasks.aclose(), causes)
-        await self._step(self.executor.drain(self.config.shutdown_timeout), causes)
+        await self._step(self._drain_sync_calls(), causes)
         while self._entered:
             manager = self._entered.pop()
             await self._step(manager.__aexit__(None, None, None), causes)

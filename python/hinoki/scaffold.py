@@ -77,7 +77,11 @@ the framework; add your own fields here and read them from ``app.settings``.
 from hinoki import settings
 
 
-class ProjectSettings(settings.AppSettings, prefix="{upper}_", dotenv=".env"{toml}):
+class ProjectSettings(
+    settings.AppSettings,
+    prefix="{upper}_",
+    dotenv=".env",{toml}
+):
 {fields}'''
 
 DOCS_FIELD = """    # Leave {upper}_DOCS__DOCS_URL empty to turn the page off.
@@ -114,14 +118,28 @@ from hinoki import rules
 
 project_rules = rules.RuleSet(
     # Anything not public on purpose names an access policy, and the policy names permissions.
-    rules.Actions.require_access(match="{name}.*", except_=["{name}.api.health"]),
-    rules.Actions.require_permissions(match="{name}.*", except_=["{name}.api.health"]),
+    rules.Actions.require_access(
+        match="{name}.*",
+        except_=["{name}.api.health"],
+    ),
+    rules.Actions.require_permissions(
+        match="{name}.*",
+        except_=["{name}.api.health"],
+    ),
     # Responses are concrete Schema types and lists are paginated.
-    rules.Actions.forbid_model_responses(match="{name}.*"),
-    rules.Actions.require_return_type(match="{name}.*"),
-    rules.Actions.require_pagination(match="{name}.*"),
+    rules.Actions.forbid_model_responses(
+        match="{name}.*",
+    ),
+    rules.Actions.require_return_type(
+        match="{name}.*",
+    ),
+    rules.Actions.require_pagination(
+        match="{name}.*",
+    ),
     # Responses keep security headers and a request id; exempt a probe with except_.
-    rules.Actions.require_security_headers(match="{name}.*"),
+    rules.Actions.require_security_headers(
+        match="{name}.*",
+    ),
     # Writes run in a transaction that rolls back before errors become HTTP.
     rules.Transactions.require_atomic(),
     # Secrets never reach a client, and request text is bounded.
@@ -336,7 +354,7 @@ def settings_source(name: str, database: str, server: str) -> str:
     return SETTINGS.format(
         name=name,
         upper=name.upper(),
-        toml=', toml="settings.toml"' if server == "granian" else "",
+        toml='\n    toml="settings.toml",' if server == "granian" else "",
         database_hint=(
             ""
             if database != "none"

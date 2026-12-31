@@ -83,8 +83,8 @@ from hinoki.admin.site import (
     allows,
     find_row,
     guarded,
+    locked_sql,
     parse_key,
-    row_lock,
     safe_admin_path,
 )
 from hinoki.admin.templates import Raw, escape
@@ -708,12 +708,11 @@ async def bulk_rows(
     )
     query = base.filter(**{f"{key_name}__in": keys})
     database = current_database()
-    sql, params = query.compile(dialect=database.dialect)
     # Custom callbacks can write by ID. Lock the scoped rows through the
     # callback's transaction so ownership and row permissions cannot change
     # between this check and the callback's writes. SQLite has no row locks:
     # its writer transaction already serialises.
-    sql += row_lock(entry.model.__table__, database.dialect)
+    sql, params = locked_sql(query, database.dialect)
     raw_rows = await stored_rows(database, sql, params)
     found = [query.build(row) for row in raw_rows]
     await query.load(found)
@@ -928,10 +927,14 @@ async def lifecycle_bulk_write(
     scope = entry.deleted_scope(principal)
     for row in rows:
         query = scope.filter(**{key: getattr(row, key)})
-        if selected_action == "restore":
-            await query.arestore()
-        else:
-            await query.ahard_delete()
+        try:
+            async with query.locked_for_write(getattr(row, key)) as writable:
+                if selected_action == "restore":
+                    await writable.arestore()
+                else:
+                    await writable.ahard_delete()
+        except entry.model.NotFound:
+            continue  # it left the scope since it was listed
         if site is not None:
             await record_model_audit(site, entry, model, selected_action, row)
 

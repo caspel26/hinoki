@@ -358,11 +358,20 @@ class FilterSet:
             )
 
     @classmethod
+    def check_readable(cls, model: type[Model], column: str) -> None:
+        if column in model.__encrypted_columns__:
+            raise RegistrationError(
+                f"{cls.__name__}: {model.__name__}.{column} is encrypted and cannot "
+                "be filtered, searched or ordered by"
+            )
+
+    @classmethod
     def check_column(cls, model: type[Model], column: str, kind: str) -> None:
         if column not in model.__columns__:
             raise RegistrationError(
                 f"{cls.__name__}: {model.__name__} has no column {column!r}"
             )
+        cls.check_readable(model, column)
         actual = model.__field_types__[column].kind
         if actual != kind:
             raise RegistrationError(
@@ -376,6 +385,7 @@ class FilterSet:
             raise RegistrationError(
                 f"{cls.__name__}.ordering: {model.__name__} has no column {column!r}"
             )
+        cls.check_readable(model, column)
         field_type = model.__field_types__[column]
         if field_type.kind not in ORDERABLE:
             raise RegistrationError(

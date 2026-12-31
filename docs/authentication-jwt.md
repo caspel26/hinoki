@@ -28,7 +28,7 @@ Cookie authentication requires a same-origin `Origin` or `Sec-Fetch-Site` signal
 ### Asymmetric keys: `RS256` and `ES256`
 
 Tokens signed by another service with its private key are verified with its public
-key, given as a [JWK](https://www.rfc-editor.org/rfc/rfc7517) mapping:
+key, given [as PEM](#sign-with-a-private-key-and-read-pem) or as a [JWK](https://www.rfc-editor.org/rfc/rfc7517) mapping:
 
 ```python
 # notes/idptokens.py
@@ -61,17 +61,49 @@ class IdpTokens(ClaimsJWTAuth):
   that list. A key with private or symmetric members, `use` other than `sig`,
   `key_ops` without `verify`, an `alg` that does not fit the key, or an unusable
   size raises `ValueError` with the reason. `x5c`, `x5u` and thumbprints are
-  ignored and never fetched. PEM files are not read.
+  ignored and never fetched.
 * The algorithm belongs to the key: the token's `alg` must equal it. Header
   members that name or carry a key (`jku`, `x5u`, `jwk`, `x5c`) are never used.
 * An `ES256` signature is not unique: `(r, s)` and `(r, n - s)` both verify. Do not
   revoke tokens by their text or hash; use a `jti` claim.
-* `RS256` and `ES256` keys only verify. With no key that can sign, `issue()`
-  raises `RuntimeError`.
+* `issue()` signs with the first private key. With only public keys it raises
+  `RuntimeError`.
 * A `kid` is 1 to 255 printable characters; with several keys each needs its own.
 * `key.public_jwk()` returns the public JWK of an `RS256`, `ES256` or `EdDSA` key.
 * An unmodified `ClaimsJWTAuth` with these keys is authenticated by Rust on the
   same routes as with HMAC keys.
+
+### Sign with a private key, and read PEM
+
+`JWTKey.from_pem(kid, pem)` reads one PEM block, given as text, bytes or a
+`Secret`. Keep a private key in a `settings.Secret` field, never in the code:
+
+<!-- doctest: skip reason="the private key comes from the deployment's secrets" -->
+```python
+from hinoki.crypto import ClaimsJWTAuth, JWTKey
+
+
+class Tokens(ClaimsJWTAuth):
+    keys = (JWTKey.from_pem("2026-12", settings.jwt_private_key),)
+    issuer = "https://api.example.com/"
+    audience = "notes"
+
+
+token = Tokens().issue({"sub": "ada"}, ttl=600)
+public = Tokens.keys[0].public_jwk()  # publish this in your JWKS
+```
+
+* The key says its algorithm: RSA signs `RS256`, P-256 `ES256`, Ed25519 `EdDSA`.
+  Pass `algorithm=` to refuse anything else.
+* A `PRIVATE KEY` (PKCS#8) or `RSA PRIVATE KEY` (PKCS#1) block signs and verifies;
+  a `PUBLIC KEY` block only verifies.
+* RSA private keys are 2048, 3072 or 4096 bits with exponent 65537 or more; public
+  keys are 2048 to 8192 bits.
+* A P-256 private key must include its public point, as `openssl` writes it unless
+  told `-no_public`.
+* Encrypted keys and `EC PRIVATE KEY` (SEC1) blocks are refused. Convert with
+  `openssl pkcs8 -topk8 -nocrypt -in key.pem`.
+* A `ValueError` says why a block is refused and never quotes the key.
 
 ### Keys from a JWKS endpoint
 

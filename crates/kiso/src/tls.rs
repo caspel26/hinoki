@@ -1,8 +1,7 @@
 //! TLS for the listener: certificate and key loading, and the acceptor.
 //!
-//! rustls only (no OpenSSL), the `ring` provider passed explicitly so nothing
-//! depends on a process-wide default, TLS 1.2 and 1.3 with rustls' safe default
-//! cipher suites, no client authentication, ALPN `http/1.1`, plus `h2` first when
+//! rustls only (no OpenSSL), with the provider of `hinoki-tls`, TLS 1.2 and 1.3
+//! with rustls' safe default cipher suites, no client authentication, ALPN `http/1.1`, plus `h2` first when
 //! HTTP/2 is on. The files are read once, when the server starts; the
 //! private key is never logged and errors name the file, never its content.
 
@@ -10,13 +9,8 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-// ring is deprecated for lacking post-quantum key exchange; changing provider is
-// a separate decision.
-#[allow(deprecated)]
-use rustls::crypto::ring::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::ServerConfig;
 pub use tokio_rustls::TlsAcceptor;
 
 /// Why a certificate or key could not be used.
@@ -38,7 +32,6 @@ fn failure(what: &str, path: &Path, reason: impl fmt::Display) -> TlsError {
 /// An acceptor for the PEM certificate chain in `cert` and the PEM private key
 /// (PKCS#8, PKCS#1 or SEC1) in `key`. With `http2` the ALPN offer is `h2` then
 /// `http/1.1`; without it, `http/1.1` only.
-#[allow(deprecated)]
 pub fn acceptor(cert: &Path, key: &Path, http2: bool) -> Result<TlsAcceptor, TlsError> {
     let chain = CertificateDer::pem_file_iter(cert)
         .map_err(|e| failure("cannot read the certificate", cert, e))?
@@ -49,9 +42,7 @@ pub fn acceptor(cert: &Path, key: &Path, http2: bool) -> Result<TlsAcceptor, Tls
     }
     let private =
         PrivateKeyDer::from_pem_file(key).map_err(|e| failure("cannot use the key", key, e))?;
-    let mut config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| TlsError(format!("TLS versions: {e}")))?
+    let mut config = hinoki_tls::server()
         .with_no_client_auth()
         .with_single_cert(chain, private)
         .map_err(|e| {

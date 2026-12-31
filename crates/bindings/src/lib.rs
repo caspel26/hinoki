@@ -10,6 +10,7 @@
 compile_error!("Hinoki supports Linux and macOS. On Windows, install and run it inside WSL2.");
 
 mod admintemplate;
+mod aead;
 mod cache;
 mod completion;
 mod compression;
@@ -22,6 +23,7 @@ mod driver;
 mod filelocate;
 mod filters;
 mod handoff;
+mod images;
 mod jsonvalue;
 mod jwk;
 mod jwt;
@@ -41,8 +43,11 @@ mod openapidiff;
 mod outbound;
 mod pagerender;
 mod pagetemplate;
+mod pem;
+mod phone;
 mod policy;
 mod pytypes;
+mod qr;
 mod query;
 mod ratelimit;
 mod recent;
@@ -161,6 +166,7 @@ impl PyRouter {
 
 #[pymodule]
 fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    hinoki_tls::install();
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add("CURSOR_MAX_TOKEN", cursor::MAX_TOKEN_CHARS)?;
     m.add_class::<PyRouter>()?;
@@ -260,6 +266,7 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(nativerun::continue_native, m)?)?;
     m.add_function(wrap_pyfunction!(handoff::handoff_batch, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::jwt_encode, m)?)?;
+    m.add_function(wrap_pyfunction!(pem::pem_key, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::jwt_decode, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::extract_cookie, m)?)?;
     m.add_function(wrap_pyfunction!(jwt::jwt_unverified, m)?)?;
@@ -285,6 +292,13 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mfa::totp_match, m)?)?;
     m.add_function(wrap_pyfunction!(mfa::aead_seal, m)?)?;
     m.add_function(wrap_pyfunction!(mfa::aead_open, m)?)?;
+    m.add_function(wrap_pyfunction!(aead::gcm_encrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(aead::gcm_decrypt, m)?)?;
+    m.add_function(wrap_pyfunction!(images::image_info, m)?)?;
+    m.add_function(wrap_pyfunction!(images::image_png, m)?)?;
+    m.add_function(wrap_pyfunction!(phone::phone_parse, m)?)?;
+    m.add_function(wrap_pyfunction!(qr::qr_text, m)?)?;
+    m.add_function(wrap_pyfunction!(qr::qr_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(web::encode_header, m)?)?;
     m.add_function(wrap_pyfunction!(web::checked_headers, m)?)?;
     m.add_function(wrap_pyfunction!(web::set_cookie_header, m)?)?;

@@ -41,6 +41,13 @@ def start(
     )
 
 
+def drain(process: subprocess.Popen[str]) -> None:
+    """Read the output while the process runs, for a test that only looks at
+    processes: a writer blocks on a full pipe, and an orphan would never exit."""
+    assert process.stdout is not None
+    threading.Thread(target=process.stdout.read, daemon=True).start()
+
+
 def children(pid: int) -> list[int]:
     command = ["pgrep", "-P", str(pid)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -141,6 +148,7 @@ def test_workers_stop_when_the_supervisor_is_killed(
     port = free_port()
     server = start("serve", TARGET, port, "--server", "kiso", "--workers", "2")
     served.append(server)
+    drain(server)
     wait_ready(port, "/health")
     workers = children(server.pid)
     os.kill(server.pid, signal.SIGKILL)
@@ -405,6 +413,7 @@ def test_workers_stop_when_the_supervisor_dies_while_they_import(
         "--workers", "2",
     )  # fmt: skip
     served.append(server)
+    drain(server)
     workers = spawn_pids(server, 2)
     time.sleep(1.5)  # past the parent check in main, inside the 3 s import
     os.kill(server.pid, signal.SIGKILL)
