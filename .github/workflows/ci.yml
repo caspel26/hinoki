@@ -202,7 +202,7 @@ jobs:
         with:
           pattern: python-coverage-*
           path: coverage-reports
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: >-
             coverage-reports/python-coverage-3.12/coverage.xml,
@@ -344,7 +344,7 @@ jobs:
         with:
           toolchain: stable
       # Prebuilt, checksum-verified binaries: compiling both tools took about 4 minutes.
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-audit,cargo-deny
       - name: Audit Cargo.lock against the RustSec advisory database
