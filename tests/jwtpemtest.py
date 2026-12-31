@@ -232,6 +232,8 @@ def test_an_rsa_size_that_cannot_sign_says_which_can() -> None:
 def test_an_rsa_key_that_cannot_sign_is_refused_when_read() -> None:
     rsa = openssl("genrsa", "2048")
     der = bytearray(openssl("rsa", "-outform", "DER", data=rsa))
+    if der[7] == 0x30:  # some versions write PKCS#8: unwrap the PKCS#1 key inside
+        der = der[26:]
     fields, at = [], 4  # after the outer SEQUENCE header
     while at < len(der):  # version, n, e, d, p, q, dP, dQ, qInv
         size, start = der[at + 1], at + 2
