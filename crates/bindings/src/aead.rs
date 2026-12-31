@@ -100,10 +100,17 @@ pub fn gcm_decrypt<'py>(
 mod tests {
     use super::*;
 
+    /// Fresh bytes, so no test holds a key or a payload in its source.
+    fn random(size: usize) -> Vec<u8> {
+        let mut bytes = vec![0; size];
+        getrandom::fill(&mut bytes).unwrap();
+        bytes
+    }
+
     #[test]
     fn every_key_size_round_trips_and_refuses_changes() {
         for size in [16, 24, 32] {
-            let key = vec![7_u8; size];
+            let key = random(size);
             let mut sealed = encrypt(&key, b"text", b"aad").unwrap();
             assert_eq!(sealed.len(), NONCE_LEN + 4 + TAG_LEN);
             assert_eq!(decrypt(&key, &sealed, b"aad").unwrap(), b"text");
@@ -111,11 +118,12 @@ mod tests {
             *sealed.last_mut().unwrap() ^= 1;
             assert_eq!(decrypt(&key, &sealed, b"aad"), Err(BAD_PAYLOAD));
         }
-        assert_eq!(encrypt(&[0; 20], b"", b""), Err(BAD_KEY));
-        assert_eq!(decrypt(&[0; 16], &[0; 27], b""), Err(BAD_PAYLOAD));
+        let key = random(16);
+        assert_eq!(encrypt(&random(20), b"", b""), Err(BAD_KEY));
+        assert_eq!(decrypt(&key, &random(27), b""), Err(BAD_PAYLOAD));
         let large = vec![0_u8; MAX_PLAINTEXT + NONCE_LEN + TAG_LEN + 1];
-        assert_eq!(decrypt(&[0; 16], &large, b""), Err(BAD_SIZE));
-        assert_eq!(decrypt(&[0; 16], &[0; 28], &large), Err(BAD_AAD));
-        assert_eq!(encrypt(&[0; 16], b"", &large), Err(BAD_AAD));
+        assert_eq!(decrypt(&key, &large, b""), Err(BAD_SIZE));
+        assert_eq!(decrypt(&key, &random(28), &large), Err(BAD_AAD));
+        assert_eq!(encrypt(&key, b"", &large), Err(BAD_AAD));
     }
 }
