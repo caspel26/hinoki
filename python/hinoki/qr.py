@@ -13,7 +13,7 @@ from typing import Literal, cast
 
 from hinoki import core
 
-__all__ = ["QrCode", "encode"]
+__all__ = ["Level", "QrCode", "encode"]
 
 Level = Literal["L", "M", "Q", "H"]
 
@@ -59,13 +59,20 @@ class QrCode:
         )
 
 
+def _modules(data: str | bytes, level: Level) -> tuple[int, str, bytes]:
+    if not isinstance(data, str):
+        return core.qr_bytes(data, level)
+    try:
+        return core.qr_text(data, level)
+    except UnicodeEncodeError:  # a lone surrogate; the exception holds the text
+        pass
+    raise ValueError("the text is not valid Unicode")
+
+
 def encode(data: str | bytes, level: Level = "M") -> QrCode:
     """The QR code of ``data``; ``ValueError`` when it does not fit. ``level``
     (``L`` < ``M`` < ``Q`` < ``H``) is the least error correction wanted."""
-    if isinstance(data, str):
-        size, used, modules = core.qr_text(data, level)
-    else:
-        size, used, modules = core.qr_bytes(data, level)
+    size, used, modules = _modules(data, level)
     rows = tuple(
         tuple(map(bool, modules[start : start + size]))
         for start in range(0, size * size, size)

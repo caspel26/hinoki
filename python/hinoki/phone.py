@@ -28,13 +28,20 @@ class PhoneNumber:
         return f"+{self.country_code}{self.national_number}"
 
 
+def _read(number: str, region: str | None) -> tuple[int, str, bool] | None:
+    try:
+        return core.phone_parse(number, region.upper() if region else None)
+    except UnicodeEncodeError:  # a lone surrogate; the exception holds the text
+        return None
+
+
 def parse(number: str, region: str | None = None) -> PhoneNumber:
     """The parts of ``number``; ``ValueError`` when it is not a phone number.
 
     Without ``region`` the number must start with ``+`` and the country code.
     With one (``"IT"``), a number as dialled there is read too. Parsing is not
     validation: check ``valid``."""
-    found = core.phone_parse(number, region.upper() if region else None)
+    found = _read(number, region)
     if found is None:
         raise ValueError("not a phone number")
     return PhoneNumber(*found)
@@ -42,5 +49,5 @@ def parse(number: str, region: str | None = None) -> PhoneNumber:
 
 def is_valid(number: str, region: str | None = None) -> bool:
     """Whether ``number`` parses and lies in a range in use."""
-    found = core.phone_parse(number, region.upper() if region else None)
+    found = _read(number, region)
     return found is not None and found[2]

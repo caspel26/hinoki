@@ -48,3 +48,17 @@ def test_text_that_is_not_a_number(text: str) -> None:
 def test_an_unknown_region_is_refused(region: str) -> None:
     with pytest.raises(ValueError, match="two letter"):
         phone.parse("347 123 4567", region)
+
+
+def test_text_that_is_not_unicode_is_not_a_number() -> None:
+    number = "+393471234567\ud800"
+    assert not phone.is_valid(number)
+    with pytest.raises(ValueError, match=r"^not a phone number$") as refused:
+        phone.parse(number)
+    assert refused.value.__context__ is None
+
+
+@pytest.mark.parametrize("region", ["AQ", "BV", "GS", "HM", "PN", "TF", "UM"])
+def test_a_country_without_numbers_gives_no_default_region(region: str) -> None:
+    assert phone.is_valid("+39 347 123 4567", region)
+    assert not phone.is_valid("347 123 4567", region)
