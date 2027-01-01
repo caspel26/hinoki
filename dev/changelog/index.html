@@ -636,7 +636,7 @@
         </header>
         
 <p>What each Hinoki release contains, newest first. <strong>Unreleased</strong> describes the features of the first release, planned as <code>0.1.0</code>, grouped by area. In the <code>0.1.x</code> line, documented Python, CLI, settings and runtime contracts, plus migration files, stay compatible across patch releases. A later <code>0.y.0</code> may include breaking changes, described in its release notes. The same text lives in <a href="https://github.com/caspel26/hinoki/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
-<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a><a class="cl__ver" href="#v-0-1-0rc3" data-target="v-0-1-0rc3">0.1.0rc3</a><a class="cl__ver" href="#v-0-1-0rc2" data-target="v-0-1-0rc2">0.1.0rc2</a><a class="cl__ver" href="#v-0-1-0rc1" data-target="v-0-1-0rc1">0.1.0rc1</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header><section class="cl__sec" data-kind="features"><h3>✨ New Features</h3><ul>
+<div class="cl" data-changelog><div class="cl__bar" data-search-exclude><nav class="cl__versions" aria-label="Versions"><a class="cl__ver" href="#v-unreleased" data-target="v-unreleased">Unreleased</a><a class="cl__ver" href="#v-0-1-0rc4" data-target="v-0-1-0rc4">0.1.0rc4</a><a class="cl__ver" href="#v-0-1-0rc3" data-target="v-0-1-0rc3">0.1.0rc3</a><a class="cl__ver" href="#v-0-1-0rc2" data-target="v-0-1-0rc2">0.1.0rc2</a><a class="cl__ver" href="#v-0-1-0rc1" data-target="v-0-1-0rc1">0.1.0rc1</a></nav><div class="cl__kinds" role="group" aria-label="Filter by type"><button type="button" class="cl__kind" data-kind="features" aria-pressed="false">New Features</button><button type="button" class="cl__kind" data-kind="docs" aria-pressed="false">Documentation</button></div></div><div class="cl__cards"><article class="cl__card" id="v-unreleased" data-version="v-unreleased"><header class="cl__head"><h2>Unreleased</h2><span class="cl__chip cl__chip--next">Next</span></header></article><article class="cl__card" id="v-0-1-0rc4" data-version="v-0-1-0rc4"><header class="cl__head"><h2>0.1.0rc4</h2><span class="cl__chip">Latest</span><time>2026-12-31</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc4">GitHub release</a></header><section class="cl__sec" data-kind="features"><h3>✨ New Features</h3><ul>
 <li>
 <p><strong>Text lookups</strong>: <code>startswith</code>, <code>endswith</code> and <code>iexact</code> join <code>contains</code> in <code>filter</code>, <code>exclude</code> and <code>Q</code>: case-insensitive, with <code>%</code> and <code>_</code> taken literally.</p>
 <blockquote>
@@ -744,7 +744,7 @@
 <p><code>docs/deployment.md</code></p>
 </blockquote>
 </li>
-</ul></section></article><article class="cl__card" id="v-0-1-0rc3" data-version="v-0-1-0rc3"><header class="cl__head"><h2>0.1.0rc3</h2><span class="cl__chip">Latest</span><time>2026-12-24</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc3">GitHub release</a></header><section class="cl__sec" data-kind="other"><h3>Upgrading from rc2</h3><ul>
+</ul></section></article><article class="cl__card" id="v-0-1-0rc3" data-version="v-0-1-0rc3"><header class="cl__head"><h2>0.1.0rc3</h2><time>2026-12-24</time><a class="cl__link" href="https://github.com/caspel26/hinoki/releases/tag/v0.1.0rc3">GitHub release</a></header><section class="cl__sec" data-kind="other"><h3>Upgrading from rc2</h3><ul>
 <li>Apply the new migrations of the apps you use: <code>jobs</code> 0002 (unique idempotency keys), <code>mailqueue</code> 0002 and <code>sessions</code> 0002 (case-sensitive comparisons on MySQL and MariaDB).</li>
 <li>A generated CRUD action with no policy of its own now inherits the access declared on the class.</li>
 <li><code>WSGIAdapter</code> refuses <code>server.trusted_proxies</code> with the default <code>x-forwarded</code> header family.</li>
@@ -1468,7 +1468,7 @@ hinoki routes       # every route with its access policy
         </ul>
       </nav>
       <div class="foot__bottom">
-        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc3</span></span>
+        <span class="foot__version">hinoki <span data-docs-version-footer>v0.1.0rc4</span></span>
         <a class="foot__credit" href="https://www.mkdocs.org/" target="_blank" rel="noopener noreferrer" aria-label="Built with MkDocs (opens in a new tab)">Built with MkDocs</a>
         <span>© 2026 caspel26</span>
       </div>
