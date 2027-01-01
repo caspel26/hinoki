@@ -21,7 +21,7 @@ PostgreSQL (`hinoki new shop --database postgresql`); replace `shop` and the
   wheels for glibc on x86_64 and aarch64, so the build needs no Rust toolchain.
   There is no musl wheel: on Alpine the install compiles from source.
 - A release candidate must be pinned exactly in `pyproject.toml`
-  (`"hinoki-api[granian]==0.1.0rc3"`).
+  (`"hinoki-api[granian]==0.1.0rc4"`).
 
 ## Dockerfile
 

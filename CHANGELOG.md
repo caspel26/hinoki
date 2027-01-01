@@ -4,6 +4,8 @@ What each Hinoki release contains, newest first.
 
 ## [Unreleased]
 
+## [0.1.0rc4] - 2026-12-31
+
 ### ✨ New Features
 
 - **Text lookups**: `startswith`, `endswith` and `iexact` join `contains` in `filter`, `exclude` and `Q`: case-insensitive, with `%` and `_` taken literally.
