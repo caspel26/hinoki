@@ -40,7 +40,7 @@ uv run hinoki version
 The last command confirms the installation:
 
 ```text
-hinoki 0.1.0-rc.3
+hinoki 0.1.0-rc.4
 ```
 
 Next: the [Quick start](https://hinoki.caspel.dev/dev/quick-start.md) creates and serves a project.
@@ -19131,7 +19131,7 @@ PostgreSQL (`hinoki new shop --database postgresql`); replace `shop` and the
   wheels for glibc on x86_64 and aarch64, so the build needs no Rust toolchain.
   There is no musl wheel: on Alpine the install compiles from source.
 - A release candidate must be pinned exactly in `pyproject.toml`
-  (`"hinoki-api[granian]==0.1.0rc3"`).
+  (`"hinoki-api[granian]==0.1.0rc4"`).
 
 ## Dockerfile
 
