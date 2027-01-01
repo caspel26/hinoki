@@ -15205,7 +15205,8 @@ holds the data.
   level was used.
 * Text picks the numeric, alphanumeric or byte mode by itself (UTF-8). `bytes`
   are always written in byte mode.
-* Data that does not fit raises `ValueError`; the message does not hold the data.
+* Data that does not fit, or text that is not valid Unicode (a lone surrogate),
+  raises `ValueError`; the message does not hold the data.
 
 ## Draw
 
@@ -15335,7 +15336,9 @@ assert not phone.is_valid("+39 1")
 
 * `parse(text, region=None)` returns a `PhoneNumber` or raises `ValueError`.
   Without `region` the text starts with `+` and the country code; `region` is a
-  two letter country code such as `IT`.
+  two letter country code such as `IT`. A country without numbers of its own
+  (`AQ`, `BV`, `GS`, `HM`, `PN`, `TF`, `UM`) gives no default; any other
+  unknown code raises `ValueError`, in `is_valid` too.
 * Parsing is not validation: `number.valid` says whether the number lies in a
   range in use. `is_valid(text, region=None)` does both.
 * `national_number` is text, and keeps the leading zeros that belong to the
@@ -15349,7 +15352,8 @@ assert not phone.is_valid("+39 1")
 There is no formatting other than E.164, and no carrier or location lookup.
 
 A Schema field stays `str`: validate it in the handler or in a
-[validator](https://hinoki.caspel.dev/dev/errors-validation.md), and store `number.e164` to compare numbers.
+[validator](https://hinoki.caspel.dev/dev/errors-validation.md), and store `number.e164` to compare numbers. Store it only when `number.valid`
+is true: an invalid number can be longer than the 15 digits of E.164.
 
 # Load your application's user
 

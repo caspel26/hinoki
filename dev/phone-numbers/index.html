@@ -629,7 +629,7 @@
           <h1 id="phone-numbers">Phone numbers<a class="headerlink" href="#phone-numbers" title="Permanent link">&para;</a></h1>
           
           <p class="page-meta" data-search-exclude>
-            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></span>
+            <span>Updated <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 10:53:37 UTC">January 1, 2027</span></span>
             <span>1 min read</span>
           </p>
           
@@ -651,7 +651,9 @@ Google's libphonenumber, compiled into Hinoki. It needs no other package.</p>
 <ul>
 <li><code>parse(text, region=None)</code> returns a <code>PhoneNumber</code> or raises <code>ValueError</code>.
   Without <code>region</code> the text starts with <code>+</code> and the country code; <code>region</code> is a
-  two letter country code such as <code>IT</code>.</li>
+  two letter country code such as <code>IT</code>. A country without numbers of its own
+  (<code>AQ</code>, <code>BV</code>, <code>GS</code>, <code>HM</code>, <code>PN</code>, <code>TF</code>, <code>UM</code>) gives no default; any other
+  unknown code raises <code>ValueError</code>, in <code>is_valid</code> too.</li>
 <li>Parsing is not validation: <code>number.valid</code> says whether the number lies in a
   range in use. <code>is_valid(text, region=None)</code> does both.</li>
 <li><code>national_number</code> is text, and keeps the leading zeros that belong to the
@@ -664,7 +666,8 @@ Google's libphonenumber, compiled into Hinoki. It needs no other package.</p>
 </ul>
 <p>There is no formatting other than E.164, and no carrier or location lookup.</p>
 <p>A Schema field stays <code>str</code>: validate it in the handler or in a
-<a href="../errors-validation/">validator</a>, and store <code>number.e164</code> to compare numbers.</p>
+<a href="../errors-validation/">validator</a>, and store <code>number.e164</code> to compare numbers. Store it only when <code>number.valid</code>
+is true: an invalid number can be longer than the 15 digits of E.164.</p>
         
       </article>
 
@@ -688,7 +691,7 @@ Google's libphonenumber, compiled into Hinoki. It needs no other package.</p>
         
         <dl class="titleblock">
           
-          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 31, 2026 11:07:11 UTC">December 31, 2026</span></dd></div>
+          <div><dt>Updated</dt><dd><span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="January 1, 2027 10:53:37 UTC">January 1, 2027</span></dd></div>
           <div><dt>Source</dt><dd><a href="https://github.com/caspel26/hinoki/edit/main/docs/phone-numbers.md">Edit on GitHub</a></dd></div>
         </dl>
       </div>
